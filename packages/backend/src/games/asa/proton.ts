@@ -1,4 +1,5 @@
-import { mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, readdir, readFile, readlink, rename, rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { extractTarGz } from '../../archive/tar.js';
 import { AppError } from '../../http/errors.js';
@@ -25,6 +26,16 @@ export async function installedProton(root: string): Promise<string | null> {
   const names = (await readdir(root).catch(() => [])).filter((name) => name.startsWith('GE-Proton')).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
   for (const name of names) if (await exists(path.join(root, name, 'proton'))) return path.join(root, name, 'proton');
   return null;
+}
+
+// GE-Proton 11 and later load the Vulkan loader at start (vulkan.py), even for a server without a graphics card; a
+// system without libvulkan.so.1 fails there with a Python traceback. Checked before the start for a clear message.
+const VULKAN_DIRS = ['/usr/lib/x86_64-linux-gnu', '/lib/x86_64-linux-gnu', '/usr/lib64', '/lib64', '/usr/lib', '/lib'];
+
+export async function requireVulkanLoader(protonScript: string, dirs: readonly string[] = VULKAN_DIRS): Promise<void> {
+  if (!(await exists(path.join(path.dirname(protonScript), 'vulkan.py')))) return;
+  for (const dir of dirs) if (await exists(path.join(dir, 'libvulkan.so.1'))) return;
+  throw new AppError(409, 'PROTON_VULKAN_MISSING', 'Proton needs the Vulkan loader (libvulkan.so.1). On Debian or Ubuntu install it with: sudo apt install libvulkan1');
 }
 
 export async function ensureProton(root: string, ctx: InstallContext, fetcher: typeof fetch = fetch): Promise<string> {
@@ -69,3 +80,70 @@ export async function ensureProton(root: string, ctx: InstallContext, fetcher: t
 }
 
 export const protonVersion = async (protonScript: string): Promise<string> => (await readFile(path.join(path.dirname(protonScript), 'version'), 'utf8').catch(() => path.basename(path.dirname(protonScript)))).trim();
+
+// ---- starting a Windows server with Proton's Wine ----
+//
+// `proton run` starts the game through Proton's steam.exe, which waits for a Steam client and a desktop that a
+// headless server does not have: the game never gets past loading. So the server runs through Proton's own Wine
+// (files/bin/wine) directly, in a prefix of its own, with three things a machine without a screen and without Steam
+// needs:
+// - the prefix exists (wineboot --init);
+// - Wine's "null" graphics driver, so the Windows desktop starts without a display (no Xvfb needed);
+// - the Linux steamclient.so of SteamCMD in HOME/.steam/sdk64, where Proton's Steam bridge (lsteamclient) looks for
+//   it; without it the game reports "Steamworks GameServer is not initialized".
+
+export const winePaths = (protonScript: string): { wine: string; wineserver: string } => {
+  const bin = path.join(path.dirname(protonScript), 'files', 'bin');
+  return { wine: path.join(bin, 'wine'), wineserver: path.join(bin, 'wineserver') };
+};
+
+export type WineRunner = (command: string, args: string[], env: Record<string, string>, timeoutMs: number) => Promise<void>;
+
+const runWineTool: WineRunner = (command, args, env, timeoutMs) =>
+  new Promise((resolve, reject) => {
+    execFile(command, args, { env: { ...process.env, ...env }, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, _stdout, stderr) => {
+      if (error === null) resolve();
+      else reject(new AppError(500, 'PROTON_PREFIX_FAILED', `Wine could not prepare the Windows environment of the server (${path.basename(command)} ${args[0] ?? ''}): ${String(stderr).trim().split('\n').slice(-3).join(' ') || error.message}`));
+    });
+  });
+
+const NULL_DRIVER = /"Graphics"="null"/;
+
+export interface WineLaunch {
+  command: string;
+  env: Record<string, string>;
+  prefix: string;
+  // creates the prefix and the Steam link; runs right before the start
+  prepare: () => Promise<void>;
+  // ends every process of the prefix (after the started start.exe was killed, the game itself still runs)
+  kill: () => Promise<void>;
+}
+
+export function wineLaunch(protonScript: string, serverDir: string, steamcmdDir: string, run: WineRunner = runWineTool): WineLaunch {
+  const { wine, wineserver } = winePaths(protonScript);
+  const prefix = path.join(serverDir, 'proton-prefix', 'pfx');
+  const home = path.join(serverDir, 'proton-home');
+  // fixme lines are Wine's notes about unfinished functions: thousands of them, none useful in the console
+  const env = { WINEPREFIX: prefix, HOME: home, WINEDEBUG: 'fixme-all' };
+  const prepare = async (): Promise<void> => {
+    const steamclient = path.join(steamcmdDir, 'linux64', 'steamclient.so');
+    if (!(await exists(steamclient))) {
+      throw new AppError(409, 'PROTON_STEAMCLIENT_MISSING', `The server needs steamclient.so from SteamCMD (${steamclient}). Please start the installation again.`);
+    }
+    const sdk = path.join(home, '.steam', 'sdk64');
+    await mkdir(sdk, { recursive: true });
+    const link = path.join(sdk, 'steamclient.so');
+    if ((await readlink(link).catch(() => null)) !== steamclient) {
+      await rm(link, { force: true });
+      await symlink(steamclient, link);
+    }
+    await mkdir(prefix, { recursive: true });
+    if (!(await exists(path.join(prefix, 'system.reg')))) await run(wine, ['wineboot', '--init'], env, 5 * 60_000);
+    const userReg = await readFile(path.join(prefix, 'user.reg'), 'utf8').catch(() => '');
+    if (!NULL_DRIVER.test(userReg)) await run(wine, ['reg', 'add', 'HKCU\\Software\\Wine\\Drivers', '/v', 'Graphics', '/d', 'null', '/f'], env, 2 * 60_000);
+    // the registry is written to disk once the Wine server of the prefix has ended
+    await run(wineserver, ['-w'], env, 60_000);
+  };
+  const kill = (): Promise<void> => run(wineserver, ['-k'], env, 30_000).catch(() => undefined);
+  return { command: wine, env, prefix, prepare, kill };
+}

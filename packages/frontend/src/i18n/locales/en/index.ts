@@ -25,11 +25,13 @@ import { ark } from './ark';
 import { thunderstore } from './thunderstore';
 import { usage } from './usage';
 import { hosted } from './hosted';
+import { guest } from './guest';
 
 export const en = {
   common,
   shell,
   login,
+  guest,
   errors,
   system,
   overview,

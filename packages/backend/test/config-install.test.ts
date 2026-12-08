@@ -67,6 +67,11 @@ describe('paths without a repository', () => {
     expect(config).toMatchObject({ dataDir: path.join(dir, 'd'), serversDir: path.join(dir, 's'), frontendDir: path.join(dir, 'f') });
   });
 
+  it('keeps the backups in the data folder unless BACKUP_DIR names another one', () => {
+    expect(loadConfig({ DATA_DIR: path.join(dir, 'd') }, { codeRoot: installedCodeRoot() }).backupsDir).toBeUndefined();
+    expect(loadConfig({ DATA_DIR: path.join(dir, 'd'), BACKUP_DIR: path.join(dir, 'nas') }, { codeRoot: installedCodeRoot() }).backupsDir).toBe(path.join(dir, 'nas'));
+  });
+
   it('resolves relative paths against the env file when CONFIG_FILE names one', () => {
     const file = path.join(dir, 'etc', 'craft.env');
     const config = loadConfig({ CONFIG_FILE: file, DATA_DIR: 'data', SERVERS_DIR: '../server-folder', FRONTEND_DIR: 'web' });

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import { AppShell } from './components/AppShell';
 import { Button, EmptyState, ErrorNotice, LoadingBlock } from './components/ui';
@@ -6,23 +6,35 @@ import { I18nProvider, useI18n } from './i18n';
 import { LiveProvider } from './live/LiveProvider';
 import { RouterProvider, useRouter } from './lib/router';
 import { GamesProvider } from './games/GamesProvider';
-import { CreateWizard } from './pages/CreateWizard';
-import { GamesPage } from './pages/Games';
 import { NewServer } from './pages/NewServer';
-import { ZomboidWizard } from './pages/ZomboidWizard';
-import { SatisfactoryWizard } from './pages/SatisfactoryWizard';
-import { ArkWizard } from './pages/ArkWizard';
-import { ImportWizard } from './pages/ImportWizard';
 import { Login } from './pages/Login';
+import { GuestHome } from './pages/GuestHome';
 import { Overview } from './pages/Overview';
-import { SystemPage } from './pages/System';
-import { UsagePage } from './pages/Usage';
 import { ServerPage } from './pages/ServerPage';
 import { SearchX } from 'lucide-react';
-import { HostedWizard } from './pages/HostedWizard';
 import { isHosted } from './games/hosted';
 
+// pages that are opened now and then load on first use; the overview and the server page are in the main bundle
+const CreateWizard = lazy(() => import('./pages/CreateWizard').then((module) => ({ default: module.CreateWizard })));
+const GamesPage = lazy(() => import('./pages/Games').then((module) => ({ default: module.GamesPage })));
+const ZomboidWizard = lazy(() => import('./pages/ZomboidWizard').then((module) => ({ default: module.ZomboidWizard })));
+const SatisfactoryWizard = lazy(() => import('./pages/SatisfactoryWizard').then((module) => ({ default: module.SatisfactoryWizard })));
+const ArkWizard = lazy(() => import('./pages/ArkWizard').then((module) => ({ default: module.ArkWizard })));
+const ImportWizard = lazy(() => import('./pages/ImportWizard').then((module) => ({ default: module.ImportWizard })));
+const SystemPage = lazy(() => import('./pages/System').then((module) => ({ default: module.SystemPage })));
+const UsagePage = lazy(() => import('./pages/Usage').then((module) => ({ default: module.UsagePage })));
+const HostedWizard = lazy(() => import('./pages/HostedWizard').then((module) => ({ default: module.HostedWizard })));
+
 function Routes(): ReactNode {
+  const { t } = useI18n();
+  return (
+    <Suspense fallback={<LoadingBlock label={t.common.loading} />}>
+      <Route />
+    </Suspense>
+  );
+}
+
+function Route(): ReactNode {
   const { route, visit, navigate } = useRouter();
   const { t } = useI18n();
   switch (route.name) {
@@ -57,7 +69,7 @@ function Routes(): ReactNode {
 }
 
 function Gate(): ReactNode {
-  const { phase, error, checkSession } = useAuth();
+  const { phase, role, error, checkSession } = useAuth();
   const { t } = useI18n();
 
   useEffect(() => {
@@ -73,6 +85,7 @@ function Gate(): ReactNode {
     );
   }
   if (phase === 'login') return <Login />;
+  if (role === 'guest') return <GuestHome />;
   return (
     <LiveProvider>
       <GamesProvider>

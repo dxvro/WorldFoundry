@@ -10,4 +10,5 @@ export const login = {
   retryIn: (seconds: number) => `You can try again in ${seconds} s.`,
   required: 'required',
   submit: 'Sign in',
+  guestHint: 'Guests sign in with the guest password they were given.',
 };

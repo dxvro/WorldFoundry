@@ -64,6 +64,31 @@ describe('the newer games', () => {
     expect(await screen.findByText('Saved. The change applies on the next start.')).toBeInTheDocument();
   });
 
+  it('saves planned restart times with the warning lead and switches them off again', async () => {
+    const planned = { times: ['04:00', '16:00'], timeZone: 'UTC', warnMinutes: 10 };
+    api = mockApi({
+      ...baseRoutes(valheim()),
+      'PATCH /api/servers/srv-1': () => ({ body: { server: valheim({ restartSchedule: planned, nextRestartAt: '2026-01-01T04:00:00.000Z' }), restartRequired: false } }),
+    });
+    window.history.replaceState(null, '', '/servers/srv-1/config');
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('switch', { name: 'Restart at set times' }));
+    const times = screen.getByLabelText('Times of day');
+    await user.clear(times);
+    await user.type(times, '16:00, 4:00, banana');
+    expect(screen.getByText(/Please enter the times as hours and minutes/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save restart times' })).toBeDisabled();
+    await user.clear(times);
+    await user.type(times, '16:00, 4:00');
+    await user.selectOptions(screen.getByLabelText('Warn the players'), '10 minutes before');
+    await user.click(screen.getByRole('button', { name: 'Save restart times' }));
+    await waitFor(() => expect(api.callsTo('PATCH /api/servers/srv-1')).toHaveLength(1));
+    const body = api.callsTo('PATCH /api/servers/srv-1')[0]?.body as { restartSchedule: { times: string[]; warnMinutes: number; timeZone: string } };
+    expect(body.restartSchedule).toMatchObject({ times: ['04:00', '16:00'], warnMinutes: 10 });
+    expect(typeof body.restartSchedule.timeZone).toBe('string');
+  });
+
   it('locks the game settings while the server runs', async () => {
     mockApi(baseRoutes(valheim({ status: { ...offline, state: 'online', pid: 1, startedAt: 1, port: 2456 } })));
     window.history.replaceState(null, '', '/servers/srv-1/config');

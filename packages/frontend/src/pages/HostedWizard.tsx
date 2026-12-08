@@ -1,3 +1,4 @@
+import { useExperimentalConsent } from '../games/ExperimentalConsent';
 import { Rocket } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { InstallPanel } from '../components/InstallPanel';
@@ -21,6 +22,7 @@ export function HostedWizard({ game }: { game: HostedGame }): ReactNode {
   const system = useQuery((signal) => systemApi.system(false, signal), []);
   const fields = HOSTED_FIELDS[game].filter((field) => field.create);
   const [name, setName] = useState('');
+  const experimental = useExperimentalConsent(game);
   const [values, setValues] = useState<Record<string, FieldValue>>(() => Object.fromEntries(fields.map((field) => [field.key, field.default])));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -84,7 +86,8 @@ export function HostedWizard({ game }: { game: HostedGame }): ReactNode {
             <HostedFieldInput key={field.key} game={game} field={field} value={values[field.key] ?? field.default} onChange={(value) => setValues((current) => ({ ...current, [field.key]: value }))} />
           ))}
         {error === null ? null : <ErrorNotice error={error} />}
-        <Button type="submit" variant="primary" icon={Rocket} loading={busy} disabled={name.trim() === ''}>
+        {experimental.consent}
+        <Button type="submit" variant="primary" icon={Rocket} loading={busy} disabled={name.trim() === '' || !experimental.ok}>
           {busy ? t.hosted.creating : t.hosted.create}
         </Button>
       </form>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AppError } from '../src/http/errors.js';
 import { IGNORE_UNRECOGNIZED_VM_OPTIONS, aikarFlags, buildJavaArgs } from '../src/process/command.js';
 import { LineAssembler, MAX_LINE_LENGTH, RingBuffer, TRUNCATION_MARK } from '../src/process/lines.js';
-import { MetricsSampler, parseCpuTime, parseProcStat, parseWindowsSamples, type RawSample } from '../src/process/metrics.js';
+import { MetricsSampler, parseCpuTime, parseProcStat, parseProcStatRow, parseWindowsSamples, sumProcessTrees, adoptWineProcesses, type RawSample } from '../src/process/metrics.js';
 import { classifyLine } from '../src/process/patterns.js';
 import { tokenizeArgs } from '../src/process/tokenize.js';
 
@@ -221,6 +221,18 @@ describe('metrics parsing', () => {
     expect(parseProcStat('garbage', 'x', 1)).toBeNull();
   });
 
+  it('counts a server with its child processes (a start script with the game under it, seen with Palworld)', () => {
+    const stat = (pid: number, ppid: number, ticks: number, pages: number): string =>
+      `${pid} (cmd x) S ${ppid} ${pid} ${pid} 0 -1 4194304 100 0 0 0 ${ticks} 0 0 0 20 0 30 0 100 1000000 ${pages} 18446744073709551615`;
+    const rows = [stat(100, 1, 10, 500), stat(101, 100, 300, 250_000), stat(102, 101, 100, 1000), stat(200, 1, 50, 9999)].map((line) => parseProcStatRow(line));
+    expect(rows[0]).toEqual({ pid: 100, ppid: 1, cpuMs: 100, rssBytes: 500 * 4096 });
+    const samples = sumProcessTrees(rows.filter((row) => row !== null), [100, 300], 5);
+    // the script, the game and its helper; not the unrelated process 200, and nothing for a pid that is gone
+    expect(samples.get(100)).toEqual({ cpuMs: 4100, rssBytes: 251_500 * 4096, atMs: 5 });
+    expect(samples.has(300)).toBe(false);
+    expect(parseProcStatRow('garbage')).toBeNull();
+  });
+
   it('parses ps cputime', () => {
     expect(parseCpuTime('0:01.50')).toBe(1500);
     expect(parseCpuTime('01:02:03')).toBe(3_723_000);
@@ -277,5 +289,26 @@ describe('MetricsSampler', () => {
     const sampler = new MetricsSampler(() => [], () => undefined, { read: async () => (reads++, new Map()) });
     await sampler.poll();
     expect(reads).toBe(0);
+  });
+});
+
+describe('Wine processes of a server', () => {
+  it('counts the detached processes with the server\'s WINEPREFIX under the server', async () => {
+    const rows = [
+      { pid: 100, ppid: 50, cpuMs: 10, rssBytes: 10 }, // start.exe, started by WorldFoundry
+      { pid: 101, ppid: 1, cpuMs: 500, rssBytes: 3000 }, // the game
+      { pid: 102, ppid: 1, cpuMs: 5, rssBytes: 20 }, // wineserver
+      { pid: 103, ppid: 1, cpuMs: 7, rssBytes: 700 }, // a process of another prefix
+      { pid: 104, ppid: 1, cpuMs: 9, rssBytes: 900 }, // not readable
+    ];
+    const environ: Record<number, string | null> = {
+      101: 'HOME=/x\0WINEPREFIX=/srv/a/proton-prefix/pfx\0',
+      102: 'WINEPREFIX=/srv/a/proton-prefix/pfx',
+      103: 'WINEPREFIX=/srv/b/proton-prefix/pfx\0',
+      104: null,
+    };
+    await adoptWineProcesses(rows, new Map([['/srv/a/proton-prefix/pfx', 100]]), async (pid) => environ[pid] ?? null);
+    const sample = sumProcessTrees(rows, [100], 1).get(100);
+    expect(sample).toEqual({ cpuMs: 515, rssBytes: 3030, atMs: 1 });
   });
 });

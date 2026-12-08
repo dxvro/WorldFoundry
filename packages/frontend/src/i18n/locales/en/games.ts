@@ -8,6 +8,13 @@ export const games = {
   loadFailed: 'The list of games could not be loaded',
   available: 'Available',
   planned: 'Planned',
+  experimentalChip: 'Experimental',
+  experimental: {
+    title: 'Experimental',
+    text: (game: string) =>
+      `WorldFoundry has not yet run ${game} against the real dedicated server, only against a simulated one. Installing, starting, stopping and backups may not work, and a world can be lost. Keep your own copy of anything important.`,
+    accept: 'I understand and want to try it',
+  },
   plannedHint: 'Support for this game is being built. Servers cannot be created yet.',
   serverCount: (n: number) => (n === 1 ? '1 server' : `${n} servers`),
   createServer: 'Create a server',

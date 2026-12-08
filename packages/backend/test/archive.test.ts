@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { entrySegments, resolveEntry, symlinkTargetInside } from '../src/archive/safe-path.js';
 import { extractTarGz, writeTarGz, type TarSource } from '../src/archive/tar.js';
 import { extractZip } from '../src/archive/zip.js';
+import { collectSources, snapshotSmallFiles } from '../src/backups/world.js';
 import { buildTarGz, buildZip } from './archive-builders.js';
 import { scratchDir } from './server-env.js';
 
@@ -250,5 +251,78 @@ describe('zip extraction', () => {
     }
     await extractZip(path.join(dir, 'sys.zip'), out(), limits);
     expect(await readFile(out('out/sub/file.txt'), 'utf8')).toBe('content');
+  });
+});
+
+describe('small files read at the flush', () => {
+  it('keeps the flushed level.dat when the game rewrites it during the copy', async () => {
+    const server = path.join(dir, 'server');
+    await mkdir(path.join(server, 'world', 'region'), { recursive: true });
+    await writeFile(path.join(server, 'world', 'level.dat'), 'flushed');
+    await writeFile(path.join(server, 'world', 'gone.dat'), 'x');
+    await writeFile(path.join(server, 'world', 'region', 'r.0.0.mca'), Buffer.alloc(2048, 1));
+    const collected = await collectSources(server, 'world', false);
+    const snap = await snapshotSmallFiles(collected, 1024);
+    // the autosave rewrites level.dat with another length and removes a file after the snapshot
+    await writeFile(path.join(server, 'world', 'level.dat'), 'rewritten by autosave');
+    await rm(path.join(server, 'world', 'gone.dat'));
+    const archive = path.join(dir, 'b.tar.gz');
+    await writeTarGz(archive, snap.sources);
+    await extractTarGz(archive, out(), limits);
+    expect(await readFile(out('out/world/level.dat'), 'utf8')).toBe('flushed');
+    expect((await readFile(out('out/world/region/r.0.0.mca'))).length).toBe(2048);
+    expect(snap.sources.find((s) => s.name === 'world/region/r.0.0.mca')?.kind).toBe('file');
+    expect(snap.fileCount).toBe(collected.fileCount);
+  });
+
+  it('reads player data into memory but leaves region files on disk, whatever their size', async () => {
+    const server = path.join(dir, 'server');
+    await mkdir(path.join(server, 'world', 'region'), { recursive: true });
+    await mkdir(path.join(server, 'world', 'playerdata'), { recursive: true });
+    await writeFile(path.join(server, 'world', 'region', 'r.0.0.mca'), Buffer.alloc(16, 1));
+    await writeFile(path.join(server, 'world', 'playerdata', 'p.dat_old'), 'before');
+    const collected = await collectSources(server, 'world', false);
+    const snap = await snapshotSmallFiles(collected);
+    // the game rotates the player file while a large world is still being copied
+    await writeFile(path.join(server, 'world', 'playerdata', 'p.dat_old'), 'x');
+    const archive = path.join(dir, 'p.tar.gz');
+    await writeTarGz(archive, snap.sources);
+    await extractTarGz(archive, out(), limits);
+    expect(await readFile(out('out/world/playerdata/p.dat_old'), 'utf8')).toBe('before');
+    expect(snap.sources.find((s) => s.name === 'world/region/r.0.0.mca')?.kind).toBe('file');
+  });
+
+  it('leaves out a file removed before the snapshot', async () => {
+    const server = path.join(dir, 'server');
+    await mkdir(path.join(server, 'world'), { recursive: true });
+    await writeFile(path.join(server, 'world', 'level.dat'), 'a');
+    await writeFile(path.join(server, 'world', 'old.dat'), 'bb');
+    const collected = await collectSources(server, 'world', false);
+    await rm(path.join(server, 'world', 'old.dat'));
+    const snap = await snapshotSmallFiles(collected);
+    expect(snap.sources.some((s) => s.name === 'world/old.dat')).toBe(false);
+    expect(snap.fileCount).toBe(collected.fileCount - 1);
+    expect(snap.rawBytes).toBe(1);
+  });
+});
+
+describe('rebuildable mod caches', () => {
+  it('leaves LOD caches out of the world and keeps everything else', async () => {
+    const server = path.join(dir, 'server');
+    await mkdir(path.join(server, 'world', 'vss-lod'), { recursive: true });
+    await mkdir(path.join(server, 'world', 'data'), { recursive: true });
+    await writeFile(path.join(server, 'world', 'level.dat'), 'level');
+    await writeFile(path.join(server, 'world', 'vss-lod', 'store.db'), 'cache');
+    await mkdir(path.join(server, 'world', 'lss-lod'), { recursive: true });
+    await writeFile(path.join(server, 'world', 'lss-lod', 'store.db'), 'cache');
+    await writeFile(path.join(server, 'world', 'data', 'DistantHorizons.sqlite'), 'cache');
+    await writeFile(path.join(server, 'world', 'data', 'DistantHorizons.sqlite-wal'), 'cache');
+    await writeFile(path.join(server, 'world', 'data', 'raids.dat'), 'raids');
+    const collected = await collectSources(server, 'world', false);
+    const names = collected.sources.map((s) => s.name);
+    expect(names).toContain('world/level.dat');
+    expect(names).toContain('world/data/raids.dat');
+    expect(names.some((n) => n.includes('vss-lod') || n.includes('lss-lod') || n.includes('DistantHorizons'))).toBe(false);
+    expect(collected.fileCount).toBe(2);
   });
 });

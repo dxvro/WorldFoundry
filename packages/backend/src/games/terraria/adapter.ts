@@ -119,6 +119,9 @@ export class TerrariaAdapter implements GameAdapter {
   readonly worldImport = terrariaWorldImport;
   // "exit" saves the world and quits
   readonly stopCommand = 'exit';
+  announce(text: string): string {
+    return `say ${text}`;
+  }
   readonly playerActions = [
     { id: 'kick', label: 'Kick', confirm: false, command: (name: string) => `kick ${name}` },
     { id: 'ban', label: 'Ban', confirm: true, command: (name: string) => `ban ${name}` },
@@ -246,6 +249,7 @@ export class TerrariaAdapter implements GameAdapter {
       configFiles: ['serverconfig.txt', 'banlist.txt'],
       configDirs: [],
       live: false,
+      saveCommand: 'save',
       validateLevel: (level) => {
         if (level !== 'worlds') throw new AppError(422, 'BACKUP_INVALID', 'The backup does not belong to a Terraria server.');
         return level;

@@ -32,10 +32,19 @@ export interface GamePort {
 }
 
 // The static facts of a game: what the interface shows before a server exists, and what the legal pages print.
+// Parts of the server API that only some games have; the name is the path part after /api/servers/:id/
+export const GAME_FEATURES = ['properties', 'players', 'world', 'mods', 'curseforge', 'icon'] as const;
+export type GameFeature = (typeof GAME_FEATURES)[number];
+
 export interface GameDefinition {
   id: GameId;
   name: string;
   availability: GameAvailability;
+  // true once a release has run the game against its real dedicated server (install, start, players, clean stop,
+  // backup and restore); false: built and tested only against a simulated server, so the interface asks first
+  tested: boolean;
+  // the optional parts of the server API this game has
+  features: GameFeature[];
   // owners of the game and its trademarks, as named in the disclaimer
   rightsHolders: string[];
   // The sentence shown wherever the game appears. WorldFoundry is not a product of any of the rights holders.
@@ -57,8 +66,10 @@ export interface GameDefinition {
 // ---- The adapter: everything the core needs from a game ----
 //
 // The core owns what is the same for every game: the install queue, its state and log, the process (spawn, console,
-// metrics, clean stop), ports, locks and the HTTP API. A game adapter supplies what differs. Backups, import/export,
-// player lists and mods are still Minecraft code paths; they move behind this interface when a second game needs them.
+// metrics, clean stop), ports, locks and the HTTP API. A game adapter supplies what differs: install, launch, ready
+// and player detection, the backup layout and save command, the chat command for announcements and its settings
+// (stored as JSON in servers.game_settings and checked with the adapter's own schema). server.properties, the
+// Minecraft player lists, the Minecraft world import and Modrinth mods are Minecraft only (GameDefinition.features).
 
 
 export type { LineEvent };
@@ -108,6 +119,11 @@ export interface LaunchPlan {
   env?: Record<string, string>;
   // asked every few seconds while the server starts; true means players can join (for games whose log has no clear line)
   readiness?: () => Promise<boolean>;
+  // Windows servers through Wine: the started process is Wine's start.exe, and the game runs beside it as a process of
+  // its own. The processes that carry this WINEPREFIX count for memory and CPU, and `afterKill` ends them all when
+  // the server has to be killed.
+  winePrefix?: string;
+  afterKill?: () => Promise<void>;
 }
 
 export type StartPlan =
@@ -133,6 +149,9 @@ export interface GameAdapter {
   classifyLine(line: string): LineEvent | null;
   // The console line that saves and exits; null when the game has none and the process gets `stopSignal`
   readonly stopCommand: string | null;
+  // The console command that shows a message to everyone in the game (a warning before a planned restart); absent
+  // when the game has none
+  announce?(text: string): string;
   // SIGTERM when absent; on Windows a signal ends the process at once
   readonly stopSignal?: NodeJS.Signals;
 

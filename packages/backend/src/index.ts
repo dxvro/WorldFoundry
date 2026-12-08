@@ -104,7 +104,7 @@ async function main(): Promise<void> {
   }
 
   app.log.info(
-    `Configuration: ${configFile === null ? 'no .env file, environment variables and defaults apply' : configFile}; data: ${config.dataDir}; servers: ${config.serversDir}`,
+    `Configuration: ${configFile === null ? 'no .env file, environment variables and defaults apply' : configFile}; data: ${config.dataDir}; servers: ${config.serversDir}${config.backupsDir === undefined ? '' : `; backups: ${config.backupsDir}`}`,
   );
   const { network: networkService } = app.services;
   app.log.info(`Web interface available at: ${describeAccess(listening.host, listening.port, networkService.detected(), networkService.hostname)}`);

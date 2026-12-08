@@ -1,5 +1,25 @@
 // Must mirror locales/de/system.ts exactly (a missing or extra key is a type error).
 export const system = {
+  notifications: {
+    title: 'Notifications',
+    description: 'A message to Discord, ntfy or any webhook when something needs attention while nobody looks at this page.',
+    loading: 'Loading the notification settings …',
+    url: 'Webhook address',
+    urlHint: 'Empty switches notifications off. Discord: Server settings > Integrations > Webhooks. ntfy: the address of a topic, for example https://ntfy.sh/my-topic.',
+    format: 'Format',
+    formats: { discord: 'Discord webhook', ntfy: 'ntfy topic', json: 'JSON (any other service)' },
+    events: {
+      crash: 'A server crashed',
+      crashGaveUp: 'A server crashed several times and stays down',
+      backupFailed: 'A backup failed',
+      update: 'A new WorldFoundry version, or a failed update',
+    },
+    save: 'Save notifications',
+    saved: 'Saved.',
+    test: 'Send a test message',
+    testSent: 'The test message was sent.',
+    saveFirst: 'Save the changes first',
+  },
   documentTitle: 'System · WorldFoundry',
   title: 'System',
   loadingUpdate: 'Loading update status …',

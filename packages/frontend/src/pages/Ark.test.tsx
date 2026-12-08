@@ -37,6 +37,10 @@ describe('ARK wizard', () => {
     const limit = screen.getByLabelText('Player limit');
     await user.clear(limit);
     await user.type(limit, '20');
+    // not run against the real server yet: creating needs the tick
+    expect(screen.getByText(/has not yet run ARK: Survival Evolved against the real dedicated server/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create and install' })).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'I understand and want to try it' }));
     await user.click(screen.getByRole('button', { name: 'Create and install' }));
     expect(api.callsTo('POST /api/servers').map((call) => call.body)).toEqual([{ game: 'ark', name: 'Dino Land', map: 'Ragnarok', maxPlayers: 20 }]);
   });

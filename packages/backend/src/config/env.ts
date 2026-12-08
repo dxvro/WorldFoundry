@@ -66,6 +66,7 @@ const envSchema = z.object({
   CONFIG_FILE: z.preprocess(nonEmpty, z.string().min(1).optional()),
   DATA_DIR: z.preprocess(nonEmpty, z.string().min(1).optional()),
   SERVERS_DIR: z.preprocess(nonEmpty, z.string().min(1).optional()),
+  BACKUP_DIR: z.preprocess(nonEmpty, z.string().min(1).optional()),
   FRONTEND_DIR: z.preprocess(nonEmpty, z.string().min(1).optional()),
   LOG_LEVEL: z.preprocess(nonEmpty, z.enum(LOG_LEVELS).default('info')),
   MODRINTH_USER_AGENT: z.preprocess(nonEmpty, z.string().min(3).max(200).optional()),
@@ -73,6 +74,7 @@ const envSchema = z.object({
   AUTH_TOKEN: z.preprocess(nonEmpty, z.string().min(8, 'at least 8 characters').max(200).optional()),
   ALLOWED_ORIGINS: z.preprocess(nonEmpty, z.string().optional()),
   ALLOWED_HOSTS: z.preprocess(nonEmpty, z.string().optional()),
+  TRUST_PROXY: z.preprocess(nonEmpty, z.string().max(1000).optional()),
   STOP_TIMEOUT_SECONDS: z.preprocess(nonEmpty, z.coerce.number().int().min(5).max(3600).default(120)),
   JAVA_AUTO_INSTALL: z.preprocess(nonEmpty, booleanText.default(true)),
   MOD_BACKUP_KEEP: z.preprocess(nonEmpty, z.coerce.number().int().min(1).max(100).default(3)),
@@ -90,6 +92,11 @@ export interface AppConfig {
   port: number;
   dataDir: string;
   serversDir: string;
+  // addresses of reverse proxies whose X-Forwarded-For/-Proto are believed (IPs, CIDR ranges or loopback,
+  // linklocal, uniquelocal); empty: none, the socket address is the client
+  trustProxy?: string[];
+  // world backups and the safety copies of restores; default <dataDir>/backups (a second disk or a NAS mount)
+  backupsDir?: string;
   // built frontend; undefined disables static serving (the API-only embedder case)
   frontendDir?: string;
   // the env file that was (or would be) read at start, resolved from CONFIG_FILE
@@ -181,6 +188,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env, options: Loa
     port: env.PORT,
     dataDir: path.resolve(base, env.DATA_DIR ?? path.join(home, 'data')),
     serversDir: path.resolve(base, env.SERVERS_DIR ?? path.join(home, 'servers')),
+    ...(env.BACKUP_DIR === undefined ? {} : { backupsDir: path.resolve(base, env.BACKUP_DIR) }),
     frontendDir: path.resolve(base, env.FRONTEND_DIR ?? defaultFrontendDir(codeRoot)),
     ...(configFile === undefined ? {} : { configFile }),
     logLevel: env.LOG_LEVEL,
@@ -189,6 +197,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env, options: Loa
     ...(env.STEAMCMD_PATH === undefined ? {} : { steamcmdPath: path.resolve(home, env.STEAMCMD_PATH) }),
     allowedOrigins: parseOrigins(env.ALLOWED_ORIGINS),
     allowedHosts: parseHosts(env.ALLOWED_HOSTS),
+    ...(env.TRUST_PROXY === undefined ? {} : { trustProxy: env.TRUST_PROXY.split(',').map((entry) => entry.trim()).filter((entry) => entry !== '') }),
     stopTimeoutMs: env.STOP_TIMEOUT_SECONDS * 1000,
     javaAutoInstall: env.JAVA_AUTO_INSTALL,
     modBackupKeep: env.MOD_BACKUP_KEEP,

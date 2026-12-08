@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifySaveLine } from '../src/process/patterns.js';
+import { classifyLine, classifySaveLine } from '../src/process/patterns.js';
 
 const vanilla = (message: string): string => `[12:00:00] [Server thread/INFO]: ${message}`;
 const paper = (message: string): string => `[12:00:00 INFO]: ${message}`;
@@ -12,6 +12,16 @@ describe('save command feedback', () => {
     expect(classifySaveLine(wrap('Saved the game'))).toBe('flushed');
     expect(classifySaveLine(wrap('Automatic saving is now enabled'))).toBe('on');
     expect(classifySaveLine(wrap('Could not save the game (is there enough disk space?)'))).toBe('failed');
+  });
+
+  it('knows the "System chat:" lines of Minecraft 26.x (seen on 26.3 with Fabric)', () => {
+    expect(classifySaveLine('[16:25:55] [Server thread/INFO]: System chat: Automatic saving is now disabled')).toBe('off');
+    expect(classifySaveLine(vanilla('System chat: Saved the game'))).toBe('flushed');
+    expect(classifySaveLine('[16:26:25] [Server thread/INFO]: System chat: Automatic saving is now enabled')).toBe('on');
+    expect(classifyLine(vanilla('System chat: Alex joined the game'))).toEqual({ type: 'join', name: 'Alex' });
+    expect(classifyLine(vanilla('System chat: Alex left the game'))).toEqual({ type: 'leave', name: 'Alex' });
+    // a player writing the words in chat is still chat
+    expect(classifySaveLine(vanilla('<Bob> System chat: Automatic saving is now disabled'))).toBeNull();
   });
 
   it('knows the wording of older versions and the "already" answers', () => {

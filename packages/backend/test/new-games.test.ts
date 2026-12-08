@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, readlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
@@ -113,6 +113,7 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
       thunderstoreApi: thunderstore.api,
       thunderstoreFetch: thunderstore.fetch,
       steamCmd: new SteamCmd({ dir: path.join(t.dir, 'steamcmd'), runner: createInstallerRunner(realSpawner), configuredPath: steamScript }),
+      saveTimings: { saveOffMs: 2000, flushMs: 2000, saveOnMs: 2000, quietMs: 300, quietMaxMs: 1500, pollMs: 50, stopWaitMs: 10_000 },
     });
     await app.ready();
   });
@@ -148,6 +149,44 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
     await waitFor(async () => (await server(id)).status.state === 'offline' || undefined, 10_000);
   };
   const dir = (id: string, ...parts: string[]): string => path.join(t.dir, 'servers', id, ...parts);
+
+  it('Valheim: a backup of a running server restarts it only when allowed, and a scheduled one waits for the players', async () => {
+    const created = await create({ game: 'valheim', name: 'Midgard', world: 'Yggdrasil', password: 'odin-rules' });
+    const id = created.id;
+    type Row = { id: string; status: string; kind: string; error: string | null };
+    const backups = async () => (await call<{ backups: Row[]; whileRunning: string }>('GET', `/api/servers/${id}/backups`)).body;
+    const online = async () => {
+      await waitFor(async () => (await server(id)).status.state === 'online' || undefined, 10_000);
+    };
+    expect((await call('POST', `/api/servers/${id}/start`)).status).toBe(200);
+    await online();
+    expect((await backups()).whileRunning).toBe('restart');
+
+    // without the permission the running server is left alone
+    expect((await call('POST', `/api/servers/${id}/backups`, {})).body).toMatchObject({ error: { code: 'BACKUP_NEEDS_STOP' } });
+    expect((await server(id)).status.state).toBe('online');
+
+    // with it: stop (SIGINT saves the world), back up, start again
+    const made = await call<{ backup: { id: string } }>('POST', `/api/servers/${id}/backups`, { restart: true });
+    expect(made.status).toBe(202);
+    await waitFor(async () => (await backups()).backups.find((row) => row.id === made.body.backup.id)?.status === 'ok' || undefined, 15_000);
+    await online();
+    const history = (await call<{ lines: Array<{ text: string }> }>('GET', `/api/servers/${id}/console/history`)).body.lines.map((line) => line.text);
+    expect(history.some((line) => line.includes('Stopping the server for the backup'))).toBe(true);
+    expect(history.some((line) => line.includes('Starting the server again after the backup'))).toBe(true);
+
+    // a scheduled backup waits while players are online, at most three hours past its time, then restarts the server
+    expect((await call('PATCH', `/api/servers/${id}/backups/schedule`, { mode: 'hours', intervalHours: 1 })).status).toBe(200);
+    const since = Date.now();
+    await waitFor(async () => ((await server(id)).status.playerCount ?? (await server(id)).status.players.length) > 0 || undefined, 10_000);
+    expect(await app.services.backups.runDue(since + 2 * 3_600_000)).toBe(0);
+    expect((await backups()).backups.filter((row) => row.kind === 'auto')).toEqual([]);
+    expect(await app.services.backups.runDue(since + 5 * 3_600_000)).toBe(1);
+    expect((await backups()).backups.find((row) => row.kind === 'auto')?.status).toBe('ok');
+    await online();
+    await call('POST', `/api/servers/${id}/stop`);
+    await waitFor(async () => (await server(id)).status.state === 'offline' || undefined, 10_000);
+  }, 60_000);
 
   it('Valheim: start line, password hidden, SIGINT saves the world, settings change while stopped', async () => {
     const created = await create({ game: 'valheim', name: 'Midgard', world: 'Yggdrasil', password: 'odin-rules' });
@@ -309,7 +348,28 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
     // a Proton that is already in place, so nothing is downloaded from GitHub
     const protonDir = path.join(t.dir, 'data', 'runtimes', 'proton', 'GE-Proton10-1');
     await mkdir(protonDir, { recursive: true });
-    await writeFile(path.join(protonDir, 'proton'), `#!/bin/bash\nexec "${process.execPath}" "${path.join(HERE, 'fake-vrising.mjs')}" "$@"\n`, { mode: 0o755 });
+    await writeFile(path.join(protonDir, 'proton'), '', { mode: 0o755 });
+    // the server runs through Proton's Wine; the fake creates the prefix and stands in for the game
+    const bin = path.join(protonDir, 'files', 'bin');
+    await mkdir(bin, { recursive: true });
+    await writeFile(
+      path.join(bin, 'wine'),
+      [
+        '#!/bin/bash',
+        'case "$1" in',
+        '  wineboot) mkdir -p "$WINEPREFIX"; : > "$WINEPREFIX/system.reg"; : > "$WINEPREFIX/user.reg"; echo boot >> "$WINEPREFIX/calls"; exit 0;;',
+        '  reg) echo "\\"Graphics\\"=\\"null\\"" >> "$WINEPREFIX/user.reg"; echo "reg $*" >> "$WINEPREFIX/calls"; exit 0;;',
+        'esac',
+        `exec "${process.execPath}" "${path.join(HERE, 'fake-vrising.mjs')}" "$@"`,
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    // records only -k (end every process of the prefix); -w (wait) has nothing to wait for here
+    await writeFile(path.join(bin, 'wineserver'), '#!/bin/bash\n[ "$1" = -k ] && echo "wineserver -k" >> "$WINEPREFIX/calls"\nexit 0\n', { mode: 0o755 });
+    // SteamCMD's Linux steamclient.so, which Proton's Steam bridge loads
+    await mkdir(path.join(t.dir, 'linux64'), { recursive: true });
+    await writeFile(path.join(t.dir, 'linux64', 'steamclient.so'), 'so');
     await writeFile(path.join(protonDir, 'version'), 'GE-Proton10-1');
 
     const created = await create({ game: 'vrising', name: 'Castle Dracul', saveName: 'night1', mode: 'StandardPvE', difficulty: 'Difficulty_Brutal', password: 'blood123', public: true });
@@ -330,10 +390,13 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
       expect(history.some((line) => line.includes('blood123'))).toBe(false);
       expect((await call<{ lines: string[] }>('POST', `/api/servers/${created.id}/command`, { command: 'version' })).status).toBe(200);
     });
-    const started = JSON.parse(await readFile(dir(created.id, 'data', 'fake-vrising-start.json'), 'utf8')) as { proton: boolean; exe: string; args: string[]; env: Record<string, string> };
-    expect(started.proton).toBe(true);
+    const started = JSON.parse(await readFile(dir(created.id, 'data', 'fake-vrising-start.json'), 'utf8')) as { exe: string; args: string[]; env: Record<string, string> };
     expect(started.exe).toBe(dir(created.id, 'server', 'VRisingServer.exe'));
-    expect(started.env['STEAM_COMPAT_DATA_PATH']).toBe(dir(created.id, 'proton-prefix'));
+    expect(started.env['WINEPREFIX']).toBe(dir(created.id, 'proton-prefix', 'pfx'));
+    expect(started.env['HOME']).toBe(dir(created.id, 'proton-home'));
+    // the prefix was created once, with the null graphics driver, and the Steam bridge finds steamclient.so
+    expect(await readFile(dir(created.id, 'proton-prefix', 'pfx', 'calls'), 'utf8')).toBe('boot\nreg reg add HKCU\\Software\\Wine\\Drivers /v Graphics /d null /f\n');
+    expect(await readlink(dir(created.id, 'proton-home', '.steam', 'sdk64', 'steamclient.so'))).toBe(path.join(t.dir, 'linux64', 'steamclient.so'));
     expect(started.args).toEqual([
       '-persistentDataPath', dir(created.id, 'data'),
       '-logFile', dir(created.id, 'data', 'VRisingServer.log'),
@@ -351,12 +414,18 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
       '-rconPort', String(rconPort),
       '-rconPassword', String(settings['rconPassword']),
     ]);
-    // SIGINT: the fake writes its save, which the backup takes along
+    // RCON shutdown: the fake writes its save, which the backup takes along
     expect(await readFile(dir(created.id, 'data', 'Saves', 'v4', 'night1', 'AutoSave_1', 'SaveGame.save'), 'utf8')).toBe('world');
     const changed = await call<{ server: ServerBody }>('PATCH', `/api/servers/${created.id}/game-settings`, { mode: 'custom', maxPlayers: 10 });
     expect(JSON.parse(changed.body.server.gameSettings)).toMatchObject({ mode: 'custom', maxPlayers: 10, password: 'blood123' });
     expect((await call('POST', `/api/servers/${created.id}/backups`, {})).status).toBe(202);
     await waitFor(async () => (await call<{ backups: Array<{ status: string }> }>('GET', `/api/servers/${created.id}/backups`)).body.backups[0]?.status === 'ok' || undefined, 10_000);
+    // killed: start.exe is gone, and every other process of the prefix is ended with it
+    expect((await call('POST', `/api/servers/${created.id}/start`)).status).toBe(200);
+    await waitFor(async () => (await server(created.id)).status.state === 'online' || undefined, 10_000);
+    expect((await call('POST', `/api/servers/${created.id}/kill`)).status).toBe(200);
+    await waitFor(async () => (await server(created.id)).status.state === 'offline' || undefined, 10_000);
+    expect(await readFile(dir(created.id, 'proton-prefix', 'pfx', 'calls'), 'utf8')).toMatch(/wineserver -k\n$/);
   }, 60_000);
 
   it('Terraria: newest server from terraria.org, config written on start, joins and leaves, "exit" saves', async () => {
@@ -369,7 +438,70 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
     const config = JSON.parse(await readFile(dir(created.id, 'fake-terraria-config.json'), 'utf8')) as Record<string, string>;
     expect(config).toMatchObject({ world: dir(created.id, 'worlds', 'Deep Caves.wld'), autocreate: '1', maxplayers: '4', port: '7777' });
     expect(await readFile(dir(created.id, 'worlds', 'Deep Caves.wld'), 'utf8')).toBe('world');
+
+    // a running server is backed up through "save"; a game that keeps writing during the copy fails after three tries
+    type Row = { id: string; status: string; errorRef: { key: string } | null };
+    const rows = async () => (await call<{ backups: Row[] }>('GET', `/api/servers/${created.id}/backups`)).body.backups;
+    const settled = async (backupId: string): Promise<Row> =>
+      waitFor(async () => {
+        const row = (await rows()).find((entry) => entry.id === backupId);
+        return row !== undefined && row.status !== 'running' ? row : undefined;
+      }, 20_000);
+    await call('POST', `/api/servers/${created.id}/start`);
+    await waitFor(async () => (await server(created.id)).status.state === 'online' || undefined, 10_000);
+    const quiet = await call<{ backup: { id: string } }>('POST', `/api/servers/${created.id}/backups`, {});
+    expect((await settled(quiet.body.backup.id)).status).toBe('ok');
+    expect(await readFile(dir(created.id, 'worlds', 'Deep Caves.wld'), 'utf8')).toBe('saved');
+    await call('POST', `/api/servers/${created.id}/command`, { command: 'busy' });
+    const noisy = await call<{ backup: { id: string } }>('POST', `/api/servers/${created.id}/backups`, {});
+    expect(await settled(noisy.body.backup.id)).toMatchObject({ status: 'failed', errorRef: { key: 'BACKUP_WORLD_BUSY' } });
+    expect((await server(created.id)).status.state).toBe('online');
+    await call('POST', `/api/servers/${created.id}/stop`);
+    await waitFor(async () => (await server(created.id)).status.state === 'offline' || undefined, 10_000);
+
     // Terraria and ARK: Survival Ascended both default to 7777: the second one moves on
     expect((await create({ game: 'asa', name: 'Next' })).port).toBe(7778);
+  }, 60_000);
+
+  it('Terraria: a planned restart warns the players in the game and restarts the running server', async () => {
+    const created = await create({ game: 'terraria', name: 'Planned', world: 'Plan', size: 1, maxPlayers: 4 });
+    expect((await call('PATCH', `/api/servers/${created.id}`, { restartSchedule: { times: ['25:00'], timeZone: 'UTC', warnMinutes: 5 } })).status).toBe(400);
+    const patched = await call<{ server: { restartSchedule: unknown; nextRestartAt: string | null } }>('PATCH', `/api/servers/${created.id}`, {
+      restartSchedule: { times: ['15:00', '03:00', '03:00'], timeZone: 'UTC', warnMinutes: 5 },
+    });
+    expect(patched.status).toBe(200);
+    expect(patched.body.server.restartSchedule).toEqual({ times: ['03:00', '15:00'], timeZone: 'UTC', warnMinutes: 5 });
+    expect(patched.body.server.nextRestartAt).not.toBeNull();
+
+    await call('POST', `/api/servers/${created.id}/start`);
+    await waitFor(async () => (await server(created.id)).status.state === 'online' || undefined, 10_000);
+    const lines = async (): Promise<string[]> => (await call<{ lines: Array<{ text: string }> }>('GET', `/api/servers/${created.id}/console/history`)).body.lines.map((line) => line.text);
+    const scheduler = app.services.restartScheduler;
+    const at = (hour: number, minute: number, second = 0): number => Date.UTC(2026, 0, 1, hour, minute, second);
+    // the first check only plans; a restart time that already passed is not caught up
+    expect(await scheduler.tick(at(2, 50))).toBe(0);
+    expect(await scheduler.tick(at(2, 54))).toBe(0);
+    expect((await lines()).some((line) => line.includes('restarts in'))).toBe(false);
+    expect(await scheduler.tick(at(2, 56))).toBe(0);
+    await waitFor(async () => ((await lines()).some((line) => line === ': say The server restarts in 4 minutes.') ? true : undefined), 5000);
+    expect(await lines()).toContain('Planned restart in 4 minutes.');
+    // the same step is not repeated; the last minute is announced once more
+    expect(await scheduler.tick(at(2, 57))).toBe(0);
+    expect(await scheduler.tick(at(2, 59, 30))).toBe(0);
+    await waitFor(async () => ((await lines()).some((line) => line === ': say The server restarts in 1 minute.') ? true : undefined), 5000);
+    expect((await lines()).filter((line) => line.startsWith(': say ')).length).toBe(2);
+
+    expect(await scheduler.tick(at(3, 0))).toBe(1);
+    await waitFor(async () => ((await lines()).includes('Planned restart: the server restarts now.') ? true : undefined), 5000);
+    await waitFor(async () => (await server(created.id)).status.state === 'online' || undefined, 10_000);
+    // the next one is at 15:00, nothing happens before
+    expect(await scheduler.tick(at(3, 1))).toBe(0);
+
+    // switched off: nothing is planned any more
+    const off = await call<{ server: { restartSchedule: unknown; nextRestartAt: string | null } }>('PATCH', `/api/servers/${created.id}`, { restartSchedule: null });
+    expect(off.body.server).toMatchObject({ restartSchedule: null, nextRestartAt: null });
+    expect(await scheduler.tick(at(15, 0))).toBe(0);
+    await call('POST', `/api/servers/${created.id}/stop`);
+    await waitFor(async () => (await server(created.id)).status.state === 'offline' || undefined, 10_000);
   }, 60_000);
 });

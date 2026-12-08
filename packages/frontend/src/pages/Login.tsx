@@ -83,6 +83,7 @@ export function Login(): ReactNode {
         <Button type="submit" variant="primary" className="w-full" loading={busy} disabled={token === '' || retryIn > 0}>
           {t.login.submit}
         </Button>
+        <p className="hint">{t.login.guestHint}</p>
       </form>
       <Disclaimer className="max-w-sm text-center" />
     </div>

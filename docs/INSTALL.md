@@ -26,7 +26,7 @@ This guide covers installing the ready-made packages on **Windows** and **Linux*
 
 ### 1.1 Hardware
 
-- **RAM:** The WorldFoundry process itself is small. Most memory is used by the Minecraft servers (Java processes). A new server starts with a minimum of 1024 MB and a maximum of 2048 MB. You can change both per server in the wizard and on the server page. Plan the computer's RAM as: operating system, plus the maximum RAM of all servers that run at the same time, plus a reserve.
+- **RAM:** The WorldFoundry process itself is small. Most memory is used by the game servers. A new Minecraft server starts with a minimum of 1024 MB and a maximum of 2048 MB; the other games take what they need (ARK, Satisfactory and Palworld often 8 GB or more). You can change both per server in the wizard and on the server page. Plan the computer's RAM as: operating system, plus the maximum RAM of all servers that run at the same time, plus a reserve.
   As a rough rule of thumb (not a project figure): a small vanilla server for a few players runs with 2 to 4 GB. Modpacks often need 6 to 8 GB or more per server.
 - **Disk space:** Servers, worlds, backups and Java runtimes. A Java runtime that WorldFoundry downloads is about 40 to 60 MB. Backups are stored as `.tar.gz` archives in the data folder, so plan room for several of them. WorldFoundry checks free space before it writes a backup.
 - **CPU:** No minimum is defined. The dashboard shows the CPU count and load.
@@ -100,12 +100,12 @@ Each package contains the official Node.js LTS runtime (only the executable, ver
 ### 2.2 Option A: installer (recommended)
 
 1. Open the releases page: <https://github.com/dxvro/WorldFoundry/releases>
-   Download `worldfoundry-0.1.0-setup.exe` (replace `0.1.0` with the version you want) and `SHA256SUMS.txt`.
+   Download `worldfoundry-0.4.0-setup.exe` (replace `0.4.0` with the version you want) and `SHA256SUMS.txt`.
 
 2. **Optional but recommended: check the checksum.** Open PowerShell in the download folder and run:
 
    ```powershell
-   Get-FileHash .\worldfoundry-0.1.0-setup.exe
+   Get-FileHash .\worldfoundry-0.4.0-setup.exe
    ```
 
    Compare the `Hash` value with the line for the setup file in `SHA256SUMS.txt`. Upper and lower case do not matter.
@@ -135,7 +135,7 @@ Each package contains the official Node.js LTS runtime (only the executable, ver
 **Silent installation (optional, administrator command prompt):**
 
 ```bat
-worldfoundry-0.1.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+worldfoundry-0.4.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 Without `/TASKS`, both tasks (firewall and Start menu) are enabled. To choose them yourself, use `/TASKS="firewall,startmenu"`, or `/TASKS=""` for none. A silent installation shows no token, so read `credentials.txt` afterwards.
@@ -144,7 +144,7 @@ Without `/TASKS`, both tasks (firewall and Start menu) are enabled. To choose th
 
 Use this if you do not want a service or an installation. Note that the portable version is local-only by default.
 
-1. Download `worldfoundry-0.1.0-win-x64.zip` and check its checksum as in step 2 of option A.
+1. Download `worldfoundry-0.4.0-win-x64.zip` and check its checksum as in step 2 of option A.
 2. Extract the ZIP to a folder where your user account can write, for example `C:\WorldFoundry`. Do not use `Program Files`, because the data is written next to the script.
 3. Double-click `start-portable.cmd`. On the first start, the script creates the folder `data` with the configuration, the data folders and `data\credentials.txt`, which contains the token.
 4. Open `http://localhost:3000` in your browser and log in.
@@ -174,13 +174,13 @@ If you change the web port in the web interface, the installer rule does not fol
 | Program (Node.js, application, service wrapper) | `C:\Program Files\WorldFoundry` |
 | Configuration (token, port, paths) | `C:\ProgramData\WorldFoundry\worldfoundry.env` |
 | Database, Java runtimes, backups | `C:\ProgramData\WorldFoundry\data` |
-| Minecraft servers | `C:\ProgramData\WorldFoundry\servers` |
+| Game servers | `C:\ProgramData\WorldFoundry\servers` |
 | Service logs | `C:\ProgramData\WorldFoundry\logs` |
 
 The product was called "WorldFoundry" before it was renamed to WorldFoundry. The program folder, the data folder, the update folder (`C:\ProgramData\WorldFoundry Update`), the Start menu folder and the Windows Firewall rule names keep the old name on purpose, so that existing installations are updated in place and keep their data.
 
 - **Service:** `worldfoundry` (display name "WorldFoundry"). It starts automatically with Windows.
-- **Service account:** `NT SERVICE\worldfoundry`, a virtual account without a password. It is not `SYSTEM`. Minecraft servers and mods run under the same account and have no administrator rights.
+- **Service account:** `NT SERVICE\worldfoundry`, a virtual account without a password. It is not `SYSTEM`. Game servers and mods run under the same account and have no administrator rights.
 - **Manage the service:** in `services.msc`, or in an administrator PowerShell:
 
   ```powershell
@@ -191,7 +191,7 @@ The product was called "WorldFoundry" before it was renamed to WorldFoundry. The
   ```
 
   Changes to the configuration file take effect after a service restart.
-- **Stopping:** when the service stops (also during an update and an uninstallation), the service wrapper WinSW first sends Ctrl+C to the application (`stopparentprocessfirst`) and waits up to 180 seconds (`stoptimeout`). In this time the application stops all Minecraft servers with `stop` (saves the world) and exits. Only after that is the process killed. If you raise `STOP_TIMEOUT_SECONDS` above about 160, also raise `<stoptimeout>` in `C:\Program Files\WorldFoundry\worldfoundry-service.xml` (and set up the service again, most simply by running the installer again). Windows gives services only limited time when shutting down or restarting, so if large worlds are running, stop the service yourself first.
+- **Stopping:** when the service stops (also during an update and an uninstallation), the service wrapper WinSW first sends Ctrl+C to the application (`stopparentprocessfirst`) and waits up to 180 seconds (`stoptimeout`). In this time the application stops all game servers cleanly (the world is saved) and exits. Only after that is the process killed. If you raise `STOP_TIMEOUT_SECONDS` above about 160, also raise `<stoptimeout>` in `C:\Program Files\WorldFoundry\worldfoundry-service.xml` (and set up the service again, most simply by running the installer again). Windows gives services only limited time when shutting down or restarting, so if large worlds are running, stop the service yourself first.
 - **Why a virtual service account:** `NT SERVICE\worldfoundry` is not shared with other services and limits the rights to exactly this folder. It can change only the data folder under `C:\ProgramData\WorldFoundry`; it can read the program files but not change them. The data folder is accessible only to `SYSTEM`, administrators and the service account, and the configuration file with the token is read-only for the service account.
 
 ### 2.6 Updating on Windows
@@ -274,7 +274,7 @@ Install `gzip` the same way if it is missing. `sha256sum`, `useradd`/`groupadd`,
 
 **Step 1: download the package.** Open <https://github.com/dxvro/WorldFoundry/releases> and download:
 
-- `worldfoundry-0.1.0-linux-x64.tar.gz` (Intel or AMD) **or** `worldfoundry-0.1.0-linux-arm64.tar.gz` (ARM 64-bit)
+- `worldfoundry-0.4.0-linux-x64.tar.gz` (Intel or AMD) **or** `worldfoundry-0.4.0-linux-arm64.tar.gz` (ARM 64-bit)
 - `SHA256SUMS.txt`
 
 Put both files in the same folder.
@@ -285,13 +285,13 @@ Put both files in the same folder.
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
-The output should contain `worldfoundry-0.1.0-linux-x64.tar.gz: OK` (or the arm64 file name). If it says `FAILED`, download the file again and do not install it.
+The output should contain `worldfoundry-0.4.0-linux-x64.tar.gz: OK` (or the arm64 file name). If it says `FAILED`, download the file again and do not install it.
 
 **Step 3: extract the archive.**
 
 ```bash
-tar -xzf worldfoundry-0.1.0-linux-x64.tar.gz
-cd worldfoundry-0.1.0-linux-x64
+tar -xzf worldfoundry-0.4.0-linux-x64.tar.gz
+cd worldfoundry-0.4.0-linux-x64
 ```
 
 **Step 4: run the installer.**
@@ -307,7 +307,7 @@ Options:
 | `--port 8080` | Web port for the **first** installation (default 3000). Ignored on updates. |
 | `--open-firewall` | Opens the web port and the default game server ports (see section 1.2) in `ufw` or `firewalld`, if one of them is active. |
 | `--no-start` | Sets up the service but does not start it. |
-| `--no-steam-libs` | Does not install the 32-bit libraries SteamCMD needs. Without this option `install.sh` installs them on x64 with apt (`lib32gcc-s1`, Debian, Ubuntu) or dnf (`glibc.i686`, `libstdc++.i686`, Fedora, RHEL); a failure only leaves a note in the summary. |
+| `--no-steam-libs` | Does not install the libraries SteamCMD and Proton need. Without this option `install.sh` installs them on x64 with apt (`lib32gcc-s1 libvulkan1`, Debian, Ubuntu) or dnf (`glibc.i686`, `libstdc++.i686`, `vulkan-loader`, Fedora, RHEL); a failure only leaves a note in the summary. Proton (V Rising, ARK: Survival Ascended) needs the Vulkan loader even on a machine without a graphics card. |
 
 The installer:
 
@@ -372,7 +372,7 @@ sudo firewall-cmd --reload
 | Program | `/opt/worldfoundry` |
 | Configuration | `/etc/worldfoundry/worldfoundry.env` |
 | Database, Java, backups | `/var/lib/worldfoundry` (`runtimes/`, `backups/`) |
-| Minecraft servers | `/var/lib/worldfoundry/servers` |
+| Game servers | `/var/lib/worldfoundry/servers` |
 | Log | `journalctl -u worldfoundry -f` |
 
 ```bash
@@ -382,7 +382,7 @@ sudo systemctl stop worldfoundry
 ```
 
 - The service restarts automatically after a crash (`Restart=on-failure`).
-- On stop, systemd gives WorldFoundry up to 180 seconds (`TimeoutStopSec=180`) to stop all Minecraft servers cleanly. `SIGTERM` goes only to the application (`KillMode=mixed`), which shuts down all Minecraft servers with `stop`; only after the timeout is the rest killed with `SIGKILL`. If `STOP_TIMEOUT_SECONDS` is above about 160, also raise `TimeoutStopSec` with `systemctl edit`.
+- On stop, systemd gives WorldFoundry up to 180 seconds (`TimeoutStopSec=180`) to stop all game servers cleanly. `SIGTERM` goes only to the application (`KillMode=mixed`), which shuts down all game servers cleanly; only after the timeout is the rest killed with `SIGKILL`. If `STOP_TIMEOUT_SECONDS` is above about 160, also raise `TimeoutStopSec` with `systemctl edit`.
 - The unit sets `NoNewPrivileges`, `ProtectSystem=strict` (write access only to `/var/lib/worldfoundry`), `ProtectHome`, `PrivateTmp`, and restricted address families and capabilities. It deliberately has **no** `MemoryDenyWriteExecute` and no system call filter, so that Java runs.
 - The unit is hardened. WorldFoundry can write only to `/var/lib/worldfoundry`. If you set `SERVERS_DIR` to another folder, add that path to the service with `sudo systemctl edit worldfoundry` (`ReadWritePaths=`).
 
@@ -392,8 +392,8 @@ sudo systemctl stop worldfoundry
 - **By hand:** download the new archive, check its checksum, extract it, and run the installer in the new folder:
 
   ```bash
-  tar -xzf worldfoundry-0.1.0-linux-x64.tar.gz
-  cd worldfoundry-0.1.0-linux-x64
+  tar -xzf worldfoundry-0.4.0-linux-x64.tar.gz
+  cd worldfoundry-0.4.0-linux-x64
   sudo ./install.sh
   ```
 

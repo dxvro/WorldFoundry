@@ -1,3 +1,5 @@
+import { RestartOnCrashToggle } from '../../components/RestartOnCrashToggle';
+import { RestartScheduleSettings } from '../../components/RestartScheduleSettings';
 import { Eye, EyeOff, Save } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button, ErrorNotice, Notice, Section, Toggle } from '../../components/ui';
@@ -68,6 +70,8 @@ export function ArkSettingsTab({ server, status }: { server: ServerView; status:
       <Section title={s.startTitle}>
         <div className="space-y-4">
           <Toggle checked={autoStart} onChange={setAutoStart} label={s.autostart} description={s.autostartHint} />
+          <RestartOnCrashToggle server={server} />
+          <RestartScheduleSettings server={server} />
           {error === null ? null : <ErrorNotice error={error} />}
           {saved ? <Notice tone="success">{s.saved}</Notice> : null}
           <Button variant="primary" icon={Save} loading={busy} onClick={() => void save()}>

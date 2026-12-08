@@ -2,12 +2,14 @@ import type { GamesInfo } from '@worldfoundry/backend/contract';
 import { request } from './api';
 import type {
   AuthStatus,
-  ChangePasswordInput,
+  GuestServerView,
   BackupListView,
   BackupSchedule,
   BackupView,
   Category,
+  ChangePasswordInput,
   CreateServerInput,
+  DiskInfo,
   HealthInfo,
   InstallLogView,
   InstallResultView,
@@ -17,19 +19,20 @@ import type {
   LoaderVersion,
   McVersion,
   ModBackupListView,
-  ModpackSearchResponse,
-  ModpackVersionDto,
   ModLogEntry,
   ModView,
+  ModpackSearchResponse,
+  ModpackVersionDto,
   NetworkInput,
   NetworkState,
+  NotificationSettings,
   OpInput,
   PlayersView,
   PropertiesEntriesPatch,
   PropertiesEntriesResult,
   PropertiesPatch,
-  PropertyCatalogEntry,
   PropertiesView,
+  PropertyCatalogEntry,
   RemoveResultView,
   RestartPlan,
   RestoreView,
@@ -39,7 +42,6 @@ import type {
   SearchIndex,
   SearchResponse,
   ServerView,
-  DiskInfo,
   SystemInfo,
   SystemUpdateState,
   ToggleView,
@@ -55,9 +57,21 @@ export const authApi = {
   status: (): Promise<AuthStatus> => request('/api/auth/status'),
   login: (token: string): Promise<AuthStatus> => request('/api/auth/login', { method: 'POST', body: { token }, ignoreUnauthorized: true }),
   logout: (): Promise<{ authenticated: false }> => request('/api/auth/logout', { method: 'POST', ignoreUnauthorized: true }),
+  // every browser, this one included, has to sign in again
+  logoutAll: (): Promise<{ authenticated: false }> => request('/api/auth/logout-all', { method: 'POST' }),
   // a wrong current password answers 403 (not 401), so this never looks like a lost session
   changePassword: (input: ChangePasswordInput): Promise<AuthStatus> => request('/api/auth/password', { method: 'POST', body: input }),
+  // the guest password: friends who may only start, stop and restart servers
+  guest: (signal?: AbortSignal): Promise<GuestAccess> => request('/api/auth/guest', signal === undefined ? {} : { signal }),
+  setGuest: (password: string | null): Promise<GuestAccess> => request('/api/auth/guest', { method: 'PUT', body: { password } }),
+  guestServers: (signal?: AbortSignal): Promise<{ servers: GuestServerView[] }> => request('/api/guest/servers', signal === undefined ? {} : { signal }),
 };
+
+export interface GuestAccess {
+  enabled: boolean;
+  // false without a login: guests need a password of the owner first
+  available: boolean;
+}
 
 export const networkApi = {
   state: (signal?: AbortSignal): Promise<NetworkState> => request('/api/system/network', signal === undefined ? {} : { signal }),
@@ -67,6 +81,13 @@ export const networkApi = {
 
 export const gamesApi = {
   list: (signal?: AbortSignal): Promise<GamesInfo> => request('/api/games', signal === undefined ? {} : { signal }),
+};
+
+export const notificationsApi = {
+  get: async (signal?: AbortSignal): Promise<NotificationSettings> => (await request<{ settings: NotificationSettings }>('/api/system/notifications', signal === undefined ? {} : { signal })).settings,
+  save: async (input: Partial<NotificationSettings>): Promise<NotificationSettings> =>
+    (await request<{ settings: NotificationSettings }>('/api/system/notifications', { method: 'PUT', body: input })).settings,
+  test: (): Promise<{ sent: true }> => request('/api/system/notifications/test', { method: 'POST' }),
 };
 
 export const systemApi = {
@@ -323,8 +344,14 @@ export const arkModsApi = {
 
 export const backupsApi = {
   list: (id: string, signal?: AbortSignal): Promise<BackupListView> => request(`${server(id)}/backups`, signal === undefined ? {} : { signal }),
-  create: async (id: string, includeConfig?: boolean): Promise<BackupView> =>
-    (await request<{ backup: BackupView }>(`${server(id)}/backups`, { method: 'POST', body: includeConfig === undefined ? {} : { includeConfig } })).backup,
+  // restart: a running server of a game without a save command may be stopped for the backup and started again
+  create: async (id: string, includeConfig?: boolean, restart?: boolean): Promise<BackupView> =>
+    (
+      await request<{ backup: BackupView }>(`${server(id)}/backups`, {
+        method: 'POST',
+        body: { ...(includeConfig === undefined ? {} : { includeConfig }), ...(restart === true ? { restart } : {}) },
+      })
+    ).backup,
   remove: (id: string, backupId: string): Promise<{ deleted: true }> => request(`${server(id)}/backups/${enc(backupId)}`, { method: 'DELETE' }),
   restore: (id: string, backupId: string): Promise<RestoreView> => request(`${server(id)}/backups/${enc(backupId)}/restore`, { method: 'POST' }),
   setSchedule: async (id: string, schedule: Partial<BackupSchedule>): Promise<BackupSchedule> =>

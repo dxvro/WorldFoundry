@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import os from 'node:os';
 
 export interface RawSample {
@@ -10,7 +10,9 @@ export interface RawSample {
   atMs: number;
 }
 
-export type SampleReader = (pids: readonly number[]) => Promise<Map<number, RawSample>>;
+// `adopt`: WINEPREFIX → pid of a server. Wine starts the Windows processes of a server detached (their parent is
+// pid 1); the ones that carry the server's prefix count as its descendants.
+export type SampleReader = (pids: readonly number[], adopt?: ReadonlyMap<string, number>) => Promise<Map<number, RawSample>>;
 
 export interface ProcessMetrics {
   cpuPercent: number;
@@ -63,18 +65,101 @@ export function parseProcStat(stat: string, statm: string, atMs: number): RawSam
   return { cpuMs: ((utime + stime) * 1000) / CLOCK_TICKS_PER_SECOND, rssBytes: residentPages * PAGE_SIZE, atMs };
 }
 
-async function readLinux(pids: readonly number[]): Promise<Map<number, RawSample>> {
+// One line of /proc/<pid>/stat: parent, cumulative CPU and resident memory (fields 4, 14+15 and 24 of proc(5))
+export interface ProcStatRow {
+  pid: number;
+  ppid: number;
+  cpuMs: number;
+  rssBytes: number;
+}
+
+export function parseProcStatRow(stat: string): ProcStatRow | null {
+  const pid = Number(stat.slice(0, stat.indexOf(' ')));
+  // the command name may contain spaces and parentheses, so cut after the last ')'
+  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+  const ppid = Number(fields[1]);
+  const utime = Number(fields[11]);
+  const stime = Number(fields[12]);
+  const rssPages = Number(fields[21]);
+  if (![pid, ppid, utime, stime, rssPages].every(Number.isFinite)) return null;
+  return { pid, ppid, cpuMs: ((utime + stime) * 1000) / CLOCK_TICKS_PER_SECOND, rssBytes: rssPages * PAGE_SIZE };
+}
+
+// A game server is often a start script (PalServer.sh, Proton, a shell wrapper) with the real game as a child:
+// each requested pid counts with all its descendants, so memory and CPU are those of the whole server.
+export function sumProcessTrees(rows: readonly ProcStatRow[], roots: readonly number[], atMs: number): Map<number, RawSample> {
+  const children = new Map<number, number[]>();
+  const byPid = new Map<number, ProcStatRow>();
+  for (const row of rows) {
+    byPid.set(row.pid, row);
+    const list = children.get(row.ppid);
+    if (list === undefined) children.set(row.ppid, [row.pid]);
+    else list.push(row.pid);
+  }
   const samples = new Map<number, RawSample>();
-  for (const pid of pids) {
-    try {
-      const [stat, statm] = await Promise.all([readFile(`/proc/${pid}/stat`, 'utf8'), readFile(`/proc/${pid}/statm`, 'utf8')]);
-      const sample = parseProcStat(stat, statm, Date.now());
-      if (sample !== null) samples.set(pid, sample);
-    } catch {
-      // process vanished between polls
+  for (const root of roots) {
+    if (!byPid.has(root)) continue;
+    let cpuMs = 0;
+    let rssBytes = 0;
+    const seen = new Set<number>();
+    const queue = [root];
+    while (queue.length > 0) {
+      const pid = queue.pop() as number;
+      if (seen.has(pid)) continue;
+      seen.add(pid);
+      const row = byPid.get(pid);
+      if (row === undefined) continue;
+      cpuMs += row.cpuMs;
+      rssBytes += row.rssBytes;
+      queue.push(...(children.get(pid) ?? []));
     }
+    samples.set(root, { cpuMs, rssBytes, atMs });
   }
   return samples;
+}
+
+const WINEPREFIX = /(?:^|\0)WINEPREFIX=([^\0]*)/;
+
+// hangs detached processes that carry an adopted WINEPREFIX under the server's pid
+export async function adoptWineProcesses(
+  rows: ProcStatRow[],
+  adopt: ReadonlyMap<string, number>,
+  environOf: (pid: number) => Promise<string | null>,
+): Promise<void> {
+  if (adopt.size === 0) return;
+  await Promise.all(
+    rows
+      .filter((row) => row.ppid === 1)
+      .map(async (row) => {
+        const prefix = WINEPREFIX.exec((await environOf(row.pid)) ?? '')?.[1];
+        const root = prefix === undefined ? undefined : adopt.get(prefix);
+        if (root !== undefined && root !== row.pid) row.ppid = root;
+      }),
+  );
+}
+
+async function readLinux(pids: readonly number[], adopt: ReadonlyMap<string, number> = new Map()): Promise<Map<number, RawSample>> {
+  const atMs = Date.now();
+  let entries: string[];
+  try {
+    entries = (await readdir('/proc')).filter((name) => /^\d+$/.test(name));
+  } catch {
+    entries = pids.map(String);
+  }
+  const rows: ProcStatRow[] = [];
+  await Promise.all(
+    entries.map(async (name) => {
+      try {
+        const row = parseProcStatRow(await readFile(`/proc/${name}/stat`, 'utf8'));
+        if (row !== null) rows.push(row);
+      } catch {
+        // process vanished while reading
+      }
+    }),
+  );
+  // a process of another user cannot be read and is left alone
+  await adoptWineProcesses(rows, adopt, (pid) => readFile(`/proc/${pid}/environ`, 'utf8').catch(() => null));
+  return sumProcessTrees(rows, pids, atMs);
 }
 
 export function parseCpuTime(text: string): number | null {
@@ -114,7 +199,7 @@ export class MetricsSampler {
   constructor(
     private readonly getPids: () => number[],
     private readonly onMetrics: (metrics: Map<number, ProcessMetrics>) => void,
-    private readonly options: { read?: SampleReader; intervalMs?: number; cores?: number; log?: (error: unknown) => void } = {},
+    private readonly options: { read?: SampleReader; adopt?: () => ReadonlyMap<string, number>; intervalMs?: number; cores?: number; log?: (error: unknown) => void } = {},
   ) {}
 
   start(): void {
@@ -144,7 +229,7 @@ export class MetricsSampler {
     }
     this.polling = true;
     try {
-      const samples = await (this.options.read ?? platformReader())(pids);
+      const samples = await (this.options.read ?? platformReader())(pids, this.options.adopt?.());
       const cores = this.options.cores ?? os.cpus().length;
       const result = new Map<number, ProcessMetrics>();
       for (const [pid, sample] of samples) {

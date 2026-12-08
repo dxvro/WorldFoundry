@@ -1,3 +1,5 @@
+import { RestartOnCrashToggle } from '../../components/RestartOnCrashToggle';
+import { RestartScheduleSettings } from '../../components/RestartScheduleSettings';
 import { ExternalLink, RefreshCw, Save } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section, Toggle } from '../../components/ui';
@@ -446,6 +448,8 @@ function GeneralSection({ server, onSaved }: { server: ServerView; onSaved: () =
           label={g.autoStart}
           description={g.autoStartHint}
         />
+        <RestartOnCrashToggle server={server} />
+        <RestartScheduleSettings server={server} />
         {error === null ? null : <ErrorNotice error={error} title={g.saveFailed} />}
         {saved ? <Notice tone="success">{t.config.saved}</Notice> : null}
         <Button type="submit" variant="primary" icon={Save} loading={saving} disabled={!dirty}>

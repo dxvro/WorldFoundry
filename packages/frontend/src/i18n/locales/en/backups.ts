@@ -22,6 +22,7 @@ export const backups = {
   schedule: {
     title: 'Schedule and retention',
     description: 'Automatic backups also run while the server is running. A stopped server whose world did not change is skipped. Manual and safety backups are never deleted automatically.',
+    restartHint: 'This game has no save command, so a running server is stopped for an automatic backup and started again right after it. While players are online the backup waits, at most 3 hours.',
     auto: 'Automatic backup',
     off: 'Off',
     modeHours: 'Every few hours',
@@ -49,12 +50,18 @@ export const backups = {
     save: 'Save schedule',
   },
   main: {
-    descriptionOffline: 'World, players and settings, backed up while the server is stopped.',
-    stopFirstTitle: 'Stop the server first: this game can only be backed up while it is stopped',
+    descriptionOffline: 'World, players and settings of the server.',
+    descriptionRunningSave: 'The server keeps running: it saves the world first, then the files are copied.',
+    descriptionRunningRestart: 'This game has no save command: for a backup the server stops briefly and starts again right after it.',
     title: 'World backups',
     descriptionRunning: 'The server keeps running; saving pauses briefly during the backup.',
     descriptionStopped: 'The world with the Nether and the End.',
     busyTitle: 'The server is starting or stopping',
+    restartDialog: {
+      title: 'Restart the server for the backup?',
+      body: 'The server stops (it saves the world while stopping), the backup is made and the server starts again. Players on the server are disconnected for a few minutes.',
+      confirm: 'Stop, back up and start',
+    },
     create: 'Create backup',
     includeConfig: 'Include configuration files',
     includeConfigHint: 'server.properties, the player lists and the config folder.',

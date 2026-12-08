@@ -1,15 +1,15 @@
-// Stand-in for VRisingServer.exe behind Proton: started as `proton run VRisingServer.exe <args>`, it records how it
+// Stand-in for VRisingServer.exe behind Proton's Wine: started as `wine VRisingServer.exe <args>`, it records how it
 // was started, answers Source RCON with -rconPassword and writes a save into -persistentDataPath on SIGINT.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 
 const all = process.argv.slice(2);
-const args = all[0] === 'run' ? all.slice(2) : all;
+const args = all.slice(1);
 const arg = (name) => args[args.indexOf(name) + 1];
 const data = arg('-persistentDataPath');
 mkdirSync(data, { recursive: true });
-writeFileSync(path.join(data, 'fake-vrising-start.json'), JSON.stringify({ proton: all[0] === 'run', exe: all[1], args, env: { STEAM_COMPAT_DATA_PATH: process.env.STEAM_COMPAT_DATA_PATH } }));
+writeFileSync(path.join(data, 'fake-vrising-start.json'), JSON.stringify({ exe: all[0], args, env: { WINEPREFIX: process.env.WINEPREFIX, HOME: process.env.HOME } }));
 console.log('Bootstrap - Fake V Rising server');
 
 const packet = (id, type, body) => {
@@ -38,17 +38,22 @@ setTimeout(() => {
             authed = body === arg('-rconPassword');
             socket.write(packet(authed ? id : -1, 2, ''));
           } else if (type === 2 && authed) {
-            socket.write(packet(id, 0, body === 'version' ? 'V Rising 1.1.0' : `Unknown command ${body}`));
+            if (body.startsWith('shutdown ')) {
+              socket.write(packet(id, 0, 'shutdown initiated'));
+              setTimeout(shutdown, 50);
+            } else socket.write(packet(id, 0, body === 'version' ? 'V Rising 1.1.0' : `Unknown command ${body}`));
           }
         }
       });
     })
     .listen(Number(arg('-rconPort')), '127.0.0.1');
 }, 30);
-process.on('SIGINT', () => {
+const shutdown = () => {
   const save = path.join(data, 'Saves', 'v4', arg('-saveName'), 'AutoSave_1');
   mkdirSync(save, { recursive: true });
   writeFileSync(path.join(save, 'SaveGame.save'), 'world');
   process.exit(0);
-});
+};
+// like the real game under Wine, a signal does not stop it; RCON "shutdown <minutes> <message>" does
+process.on('SIGINT', () => console.log('SIGINT ignored'));
 setInterval(() => undefined, 1000);

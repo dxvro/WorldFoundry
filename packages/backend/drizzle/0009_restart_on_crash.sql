@@ -1,0 +1,1 @@
+ALTER TABLE `servers` ADD `restart_on_crash` integer DEFAULT true NOT NULL;

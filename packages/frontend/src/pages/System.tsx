@@ -1,7 +1,9 @@
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { NetworkSection } from '../components/NetworkSettings';
+import { NotificationsSection } from '../components/NotificationSettings';
 import { PasswordSection } from '../components/PasswordSettings';
+import { GuestSection } from '../components/GuestSettings';
 import { ApplyUpdate, UpdateProgress, useUpdateActions } from '../components/UpdateControls';
 import { Button, ErrorNotice, LoadingBlock, Notice, Section, Toggle } from '../components/ui';
 import { renderOptionalRef, useI18n } from '../i18n';
@@ -59,6 +61,8 @@ export function SystemPage(): ReactNode {
         <h1 className="text-xl">{t.system.title}</h1>
         <NetworkSection />
         <PasswordSection />
+        <GuestSection />
+        <NotificationsSection />
         <LoadingBlock label={t.system.loadingUpdate} />
       </div>
     );
@@ -110,6 +114,10 @@ export function SystemPage(): ReactNode {
       <NetworkSection />
 
       <PasswordSection />
+
+      <GuestSection />
+
+      <NotificationsSection />
 
       <Section
         title={t.system.updates.title}

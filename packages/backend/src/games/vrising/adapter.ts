@@ -11,7 +11,7 @@ import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import type { Rcon } from '../ark/adapter.js';
-import { ensureProton, installedProton, protonVersion } from '../asa/proton.js';
+import { ensureProton, installedProton, protonVersion, requireVulkanLoader, wineLaunch } from '../asa/proton.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, allocateSingle, exists, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
@@ -129,6 +129,16 @@ export class VRisingAdapter implements GameAdapter {
   private target(server: Server): { port: number; password: string } {
     const settings = parseVRisingSettings(server);
     return { port: settings.rconPort, password: settings.rconPassword };
+  }
+
+  // "shutdown <minutes> <message>" warns the players, saves and exits; one minute is the shortest it takes. A signal
+  // does not reach the game: on Windows it ends the process at once, under Wine it only reaches start.exe.
+  async stop(server: Server): Promise<void> {
+    await this.rcon(this.target(server), 'shutdown 1 The server is shutting down.');
+  }
+
+  announce(text: string): string {
+    return `announce ${text}`;
   }
 
   // RCON knows announce, password, name and a few more; the answer is shown in the console
@@ -261,19 +271,23 @@ export class VRisingAdapter implements GameAdapter {
     }
     const proton = await installedProton(this.options.protonRoot);
     if (proton === null) throw new AppError(409, 'SERVER_FILES_MISSING', 'GE-Proton is missing. Please start the installation again.');
-    // Proton keeps its Windows environment per server; the client path only has to exist
-    const prefix = path.join(dir, 'proton-prefix');
-    const client = path.join(dir, 'proton-client');
-    await mkdir(prefix, { recursive: true });
-    await mkdir(client, { recursive: true });
+    await requireVulkanLoader(proton);
+    // Proton's Wine with a prefix of its own per server, so the save games of two servers stay apart
+    const wine = wineLaunch(proton, dir, this.options.steam.directory);
     return {
       kind: 'launch',
       plan: {
         ...common,
-        command: proton,
-        args: ['run', executable, ...this.startArgs(server, dir)],
+        command: wine.command,
+        args: [executable, ...this.startArgs(server, dir)],
         cwd: binaryDir(dir),
-        env: { STEAM_COMPAT_DATA_PATH: prefix, STEAM_COMPAT_CLIENT_INSTALL_PATH: client },
+        env: wine.env,
+        winePrefix: wine.prefix,
+        afterKill: wine.kill,
+        beforeSpawn: async () => {
+          await common.beforeSpawn();
+          await wine.prepare();
+        },
       },
     };
   }

@@ -1,0 +1,58 @@
+# Testing against real game servers
+
+The test suite runs every game against a simulated server. A game is only marked as tested (`tested: true` in `packages/backend/src/games/registry.ts`, no "Experimental" mark in the interface) once a release has gone through this list against the real dedicated server. Record the result per game at the end of this file.
+
+## Machine
+
+A Linux machine or VM with enough room for the games under test. Rough sizes (server files and memory of a small server):
+
+| Game | Disk | RAM | Notes |
+| --- | --- | --- | --- |
+| Minecraft | 1 GB | 2–4 GB | Java is installed by WorldFoundry |
+| Project Zomboid | 5 GB | 4–8 GB | SteamCMD |
+| Satisfactory | 10 GB | 8–12 GB | SteamCMD |
+| ARK: Survival Evolved | 20 GB | 8–12 GB | SteamCMD |
+| ARK: Survival Ascended | 15 GB | 12–16 GB | Windows server through GE-Proton |
+| Valheim | 2 GB | 2–4 GB | SteamCMD |
+| 7 Days to Die | 15 GB | 8–12 GB | SteamCMD |
+| Palworld | 5 GB | 8–16 GB | SteamCMD |
+| Terraria | 0.1 GB | 1–2 GB | download from terraria.org |
+| V Rising | 3 GB | 4–8 GB | Windows server through Proton |
+
+Run the big games one after another, not side by side. `scripts/deploy-vm.sh` installs the current build on a VM over SSH.
+
+## For every game
+
+Tick each step, and note the WorldFoundry version and the game build.
+
+1. **Install:** create the server in the wizard. The install log ends without errors; the files are in `SERVERS_DIR/<id>`.
+2. **Ports:** the ports the server page shows are the ones the game listens on (`ss -lntup`). The firewall rule is open.
+3. **Start and ready:** the state goes from "starting" to "online" on its own, not only after the start timeout.
+4. **Join:** a real client joins over the LAN address. The player appears in the player count or list, and disappears after leaving.
+5. **Console:** a console command reaches the game (for example a chat message), and its answer is shown.
+6. **Backup while running:** with a player online, make a backup. It ends as "ok"; for games with a save command the console shows that command. Games without one (Valheim, Satisfactory, V Rising) ask to restart and come back online.
+7. **Restore:** change something in the world, restore the backup, start again: the change is gone, the world loads.
+8. **Clean stop:** stop the server. It exits within the stop timeout, not by force, and the world contains what was built just before.
+9. **Crash restart:** kill the game process (`kill -9 <pid>`). WorldFoundry shows the crash, starts it again after 10 seconds, and it comes online.
+10. **Planned restart:** set a restart two or three minutes ahead with a one-minute warning. Players see the warning in the game where the game supports it; the server restarts and comes online.
+11. **Settings:** change a game setting while stopped (name, password, player limit). After the next start the game uses it.
+12. **Mods** (where the game has them in WorldFoundry): install one mod; the server starts with it and the client sees it.
+13. **Reboot:** with autostart on, reboot the machine. The server is online again afterwards.
+14. **Resources:** note memory and CPU while one player is online (usage page) and the size of one backup.
+
+Anything that fails goes into the issue tracker with the console lines and the install log.
+
+## Results
+
+| Game | Version | Date | Result |
+| --- | --- | --- | --- |
+| Minecraft | 0.4.0 (branch feat/backups-while-running), Fabric 0.20.1, Minecraft 26.3 | 2026-12-08 | Passed steps 1–14. Two fixes found on the way: rebuildable LOD caches (`lss-lod`, `vss-lod`) are left out of backups, and player data rewritten during a running backup no longer breaks it. A modded 18 GB world with one player: 1.7 GB RAM; running backup 10.2 GB, 6 minutes with saving paused. |
+| Project Zomboid | | | |
+| Satisfactory | | | |
+| ARK: Survival Evolved | | | |
+| ARK: Survival Ascended | | | |
+| Valheim | | | |
+| 7 Days to Die | | | |
+| Palworld | | | |
+| Terraria | | | |
+| V Rising | | | |

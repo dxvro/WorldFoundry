@@ -1,4 +1,4 @@
-import { lstat, readdir } from 'node:fs/promises';
+import { lstat, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { TarSource } from '../archive/tar.js';
 import { AppError } from '../http/errors.js';
@@ -8,6 +8,18 @@ export const MANIFEST_NAME = 'worldfoundry-backup.json';
 export const DEFAULT_LEVEL = 'world';
 // Held open and locked by a running server (Windows refuses to read it); the server recreates it at start
 const EXCLUDED_NAMES: ReadonlySet<string> = new Set(['session.lock']);
+// Caches that mods keep inside the world and rebuild on their own when missing. They can be far larger than the world
+// itself (a warmed LOD store reaches the size of the region files) and are written while saving is paused, so a copy
+// would be both huge and possibly torn. A restore replaces the whole world folder, so the mod starts from an empty cache.
+const REBUILDABLE_DIRS: ReadonlySet<string> = new Set([
+  // LOD Server Support (lod-server-support): store of prepared LOD columns (older versions used vss-lod)
+  'lss-lod',
+  'vss-lod',
+]);
+const REBUILDABLE_FILES = /^DistantHorizons\.sqlite(-wal|-shm|-journal)?$/;
+
+const leftOut = (name: string, isDir: boolean): boolean =>
+  EXCLUDED_NAMES.has(name) || (isDir ? REBUILDABLE_DIRS.has(name) : REBUILDABLE_FILES.test(name));
 const MAX_DEPTH = 64;
 
 // What "configuration" means for a backup: the files an admin edits, not the (large) data of plugins
@@ -84,7 +96,7 @@ async function walk(abs: string, rel: string, out: Collected, depth: number): Pr
   out.sources.push({ kind: 'dir', name: rel, mtimeMs: info.mtimeMs, mode: 0o755 });
   const entries = (await readdir(abs, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
   for (const entry of entries) {
-    if (EXCLUDED_NAMES.has(entry.name)) continue;
+    if (leftOut(entry.name, entry.isDirectory())) continue;
     const childRel = `${rel}/${entry.name}`;
     const childAbs = path.join(abs, entry.name);
     if (entry.isSymbolicLink()) {
@@ -114,8 +126,12 @@ export interface BackupLayout {
   worlds: (level: string) => string[];
   configFiles: readonly string[];
   configDirs: readonly string[];
-  // false: the game has no safe "pause saving", so a backup needs the server stopped
+  // true: the game can pause saving (Minecraft: save-off / save-all flush / save-on), so the archive is written while it runs
   live: boolean;
+  // A console command that saves the world while the server runs (ARK: SaveWorld). Without `live`, a running server is
+  // backed up by sending it and waiting until the save files stop changing. Absent: a running server has to stop for
+  // the backup (the core stops it, backs up and starts it again).
+  saveCommand?: string;
   validateLevel: (level: string) => string;
 }
 
@@ -185,8 +201,45 @@ export async function newestChange(serverDir: string, level: string, worlds: (le
     if (info === null) return;
     newest = Math.max(newest, info.mtimeMs);
     if (!info.isDirectory()) return;
-    for (const entry of await readdir(abs).catch(() => [])) if (!EXCLUDED_NAMES.has(entry)) await visit(path.join(abs, entry), depth + 1);
+    for (const entry of await readdir(abs, { withFileTypes: true }).catch(() => [])) {
+      if (!leftOut(entry.name, entry.isDirectory())) await visit(path.join(abs, entry.name), depth + 1);
+    }
   };
   for (const name of worlds(level)) await visit(path.join(serverDir, name), 0);
   return newest;
+}
+
+// Minecraft keeps writing some files while saving is paused: its autosave rewrites level.dat and level.dat_old, player
+// data (playerdata/*.dat and *.dat_old) is written when a player joins or leaves, and mods keep their own data files.
+// Only the region files (.mca, .mcc) stay still under save-off. Every other file is read into memory right after the
+// flush, so the archive holds the flushed state and a later rewrite cannot break a long copy of a large world.
+export const SNAPSHOT_FILE_MAX = 32 * 1024 * 1024;
+export const SNAPSHOT_TOTAL_MAX = 256 * 1024 * 1024;
+const REGION_FILE = /\.(mca|mcc)$/i;
+
+export async function snapshotSmallFiles(collected: Collected, fileMax = SNAPSHOT_FILE_MAX, totalMax = SNAPSHOT_TOTAL_MAX): Promise<Collected> {
+  let total = 0;
+  const sources: TarSource[] = [];
+  let fileCount = collected.fileCount;
+  let rawBytes = collected.rawBytes;
+  for (const source of collected.sources) {
+    if (source.kind !== 'file' || REGION_FILE.test(source.name) || source.size > fileMax || total + source.size > totalMax) {
+      sources.push(source);
+      continue;
+    }
+    let data: Buffer;
+    try {
+      data = await readFile(source.file);
+    } catch (error) {
+      // gone since the list was made: the flushed world no longer has it
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      fileCount--;
+      rawBytes -= source.size;
+      continue;
+    }
+    total += data.length;
+    rawBytes += data.length - source.size;
+    sources.push({ kind: 'bytes', name: source.name, data, mtimeMs: source.mtimeMs, mode: source.mode });
+  }
+  return { ...collected, sources, fileCount, rawBytes };
 }

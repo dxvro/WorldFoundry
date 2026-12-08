@@ -101,6 +101,8 @@ export type {
   WhitelistEntry,
 } from '@worldfoundry/backend/contract';
 export type { InstallMode, LatestRelease, SelfUpdateResult, UpdateHistoryEntry, UpdatePhase, UpdateProgress } from '@worldfoundry/backend/contract';
+export type { NotificationEvent, NotificationSettings } from '@worldfoundry/backend/contract';
+export type { AuthRole, GuestServerView } from '@worldfoundry/backend/contract';
 export type { BackupKind, BackupStatus, ConsoleStream, DependencyType, InstallState, Loader, ServerState, UpdateStatus } from '@worldfoundry/backend/contract';
 // Translatable texts: a message reference sits next to each English text (see contract.ts)
 export type { UsagePoint, ServerUsagePoint, UsageResponse } from '@worldfoundry/backend/contract';

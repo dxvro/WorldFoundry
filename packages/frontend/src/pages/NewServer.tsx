@@ -29,7 +29,14 @@ function GameChoice({ game }: { game: GameDefinition }): ReactNode {
           <span className={cx('block text-base font-medium', available ? 'text-ink' : 'text-dim')}>{game.name}</span>
           <span className="block text-sm leading-snug text-dim">{game.summary}</span>
         </div>
-        {available ? <ChevronRight aria-hidden className="mt-1 size-5 shrink-0 text-dim" /> : <span className="chip shrink-0">{t.games.planned}</span>}
+        {available ? (
+          <span className="mt-1 flex shrink-0 items-center gap-2">
+            {game.tested ? null : <span className="chip chip-busy">{t.games.experimentalChip}</span>}
+            <ChevronRight aria-hidden className="size-5 text-dim" />
+          </span>
+        ) : (
+          <span className="chip shrink-0">{t.games.planned}</span>
+        )}
       </div>
       <span className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-faint">
         <span className="num inline-flex items-center gap-1">

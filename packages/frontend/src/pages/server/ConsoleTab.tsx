@@ -7,9 +7,11 @@ import { followAfterScroll, unseenCount } from '../../console/scroll';
 import { CommandError } from '../../console/session';
 import { useConsole } from '../../console/useConsole';
 import { errorMessage, renderOptionalRef, renderRef, useI18n } from '../../i18n';
+import { serversApi } from '../../lib/endpoints';
 import { formatClock } from '../../lib/format';
 import type { ConsoleStream, RuntimeStatus, ServerView } from '../../lib/types';
 import { useLive } from '../../live/LiveProvider';
+import type { CrashInfo } from '../../live/reducer';
 
 const STREAMS: ConsoleStream[] = ['stdout', 'stderr', 'input', 'system'];
 const STREAM_MARK: Record<ConsoleStream | 'gap', string> = { stdout: ' ', stderr: '!', input: '›', system: '·', gap: '…' };
@@ -55,8 +57,21 @@ const Row = memo(function Row({ row, needle }: { row: ConsoleRow; needle: string
   );
 });
 
-export function CrashPanel({ status, lastLines }: { status: RuntimeStatus; lastLines: string[] }): ReactNode {
+export function CrashPanel({ serverId, status, lastLines, restart }: { serverId: string; status: RuntimeStatus; lastLines: string[]; restart?: CrashInfo['restart'] }): ReactNode {
   const { t } = useI18n();
+  const [cancelled, setCancelled] = useState(false);
+  const [cancelError, setCancelError] = useState<unknown>(null);
+  // a new restart announcement (the next attempt) shows the cancel button again
+  useEffect(() => setCancelled(false), [restart?.attempt]);
+  const cancel = async (): Promise<void> => {
+    setCancelError(null);
+    try {
+      await serversApi.stop(serverId);
+      setCancelled(true);
+    } catch (error) {
+      setCancelError(error);
+    }
+  };
   return (
     <section aria-label={t.console.crash.label} className="space-y-2 rounded-lg border border-bad/50 bg-bad/10 p-3">
       <h3 className="flex items-center gap-2 text-base text-bad">
@@ -66,6 +81,17 @@ export function CrashPanel({ status, lastLines }: { status: RuntimeStatus; lastL
       <p className="num text-dim">
         {status.exitCode === null ? t.console.crash.noExitCode : t.console.crash.exitCode(status.exitCode)} {renderOptionalRef(status.messageRef, t, status.message) ?? ''}
       </p>
+      {restart === undefined || cancelled ? null : restart.attempt === null ? (
+        <p>{t.console.crash.gaveUp(restart.max)}</p>
+      ) : (
+        <p className="flex flex-wrap items-center gap-3">
+          <span>{t.console.crash.restarting(restart.delaySeconds ?? 0, restart.attempt, restart.max)}</span>
+          <Button size="sm" onClick={() => void cancel()}>
+            {t.console.crash.cancelRestart}
+          </Button>
+        </p>
+      )}
+      {cancelError === null ? null : <Notice tone="error">{errorMessage(cancelError, t)}</Notice>}
       {lastLines.length === 0 ? null : (
         <>
           <p className="label">{t.console.crash.lastLines}</p>
@@ -172,7 +198,7 @@ export function ConsoleTab({ server, status }: { server: ServerView; status: Run
 
   return (
     <div className="space-y-3">
-      {status.state === 'crashed' ? <CrashPanel status={status} lastLines={crashLines} /> : null}
+      {status.state === 'crashed' ? <CrashPanel serverId={server.id} status={status} lastLines={crashLines} restart={crash?.restart} /> : null}
       {connectionText === null ? null : <Notice tone="warn">{connectionText}</Notice>}
 
       <div className="flex flex-wrap items-center gap-2">

@@ -30,6 +30,8 @@ describe('Satisfactory wizard', () => {
     expect(screen.getByText('Not an official Satisfactory product. Not approved by or associated with Coffee Stain Studios or Coffee Stain Publishing.')).toBeInTheDocument();
     await user.type(screen.getByLabelText('Server name'), 'Factory');
     await user.selectOptions(screen.getByLabelText('Steam branch'), 'experimental');
+    expect(screen.getByRole('button', { name: 'Create and install' })).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'I understand and want to try it' }));
     await user.click(screen.getByRole('button', { name: 'Create and install' }));
     expect(api.callsTo('POST /api/servers').map((call) => call.body)).toEqual([{ game: 'satisfactory', name: 'Factory', branch: 'experimental' }]);
   });

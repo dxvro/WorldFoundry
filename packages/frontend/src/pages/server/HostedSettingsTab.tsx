@@ -1,3 +1,5 @@
+import { RestartOnCrashToggle } from '../../components/RestartOnCrashToggle';
+import { RestartScheduleSettings } from '../../components/RestartScheduleSettings';
 import { Eye, EyeOff, Plus, Save, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button, ErrorNotice, Field, Notice, Section, Toggle } from '../../components/ui';
@@ -67,6 +69,8 @@ export function HostedSettingsTab({ server, status, game }: { server: ServerView
             </div>
           )}
           <Toggle checked={autoStart} onChange={setAutoStart} label={t.ark.settings.autostart} description={t.ark.settings.autostartHint} />
+          <RestartOnCrashToggle server={server} />
+          <RestartScheduleSettings server={server} />
           {error === null ? null : <ErrorNotice error={error} />}
           {saved ? <Notice tone="success">{t.hosted.saved}</Notice> : null}
           <Button variant="primary" icon={Save} loading={busy} disabled={!stopped} onClick={() => void save()}>

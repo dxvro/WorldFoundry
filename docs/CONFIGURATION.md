@@ -26,12 +26,14 @@ Optional, through environment variables or a configuration file (template: `.env
 | `PORT`                 | `3000`                           | HTTP port, can also be changed in the web interface                                       |
 | `CONFIG_FILE`          | `<project>/.env`                 | Path of the configuration file (only as a real environment variable, not inside the file itself) |
 | `DATA_DIR`             | `<project>/data`                 | Database, Java runtimes (`runtimes/`) and backups (`backups/`)                            |
-| `SERVERS_DIR`          | `<project>/servers`              | Folder of the Minecraft server instances (`<SERVERS_DIR>/<server ID>/`)                   |
+| `SERVERS_DIR`          | `<project>/servers`              | Folder of the game server instances (`<SERVERS_DIR>/<server ID>/`)                        |
+| `BACKUP_DIR`           | `<DATA_DIR>/backups`             | Folder of the world backups, for example a second disk or a mounted NAS share (`<BACKUP_DIR>/<server ID>/`). Existing backups are not moved: move the folder yourself while WorldFoundry is stopped. |
 | `LOG_LEVEL`            | `info`                           | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`                              |
 | `MODRINTH_USER_AGENT`  | `WorldFoundry/<version>`        | User agent for Modrinth and loader requests (do not enter personal data)                  |
 | `AUTH_TOKEN`           | (empty = a password is created)  | Access token, at least 8 characters. Enables the login for the whole API. At the same time the first password of the web interface and the machine access (`Authorization: Bearer`) for scripts and the update service, see [Password](#web-interface-password) |
 | `STEAMCMD_PATH`        | (empty = download into data)     | Existing SteamCMD for Steam game servers (Project Zomboid). Without it SteamCMD is downloaded from Valve into `<DATA_DIR>/steamcmd` |
 | `ALLOWED_ORIGINS`      | (empty)                          | Comma-separated additional origins (the Vite dev proxy needs no entry)                    |
+| `TRUST_PROXY`          | (empty)                          | Comma-separated addresses of reverse proxies (IPs, CIDR ranges, or `loopback`) whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed; see [HTTPS](#https-with-a-reverse-proxy) |
 | `ALLOWED_HOSTS`        | (empty)                          | Comma-separated additional host names without port, e.g. `craft.example.lan` (see [Security](#security)). More can be added in the web interface |
 | `FRONTEND_DIR`         | `<code>/../frontend/dist`        | Folder with the built web interface                                                       |
 | `JAVA_AUTO_INSTALL`    | `true`                           | Install a missing Java version automatically (`true`/`false`, also `1`/`0`, `ja`/`nein`)  |
@@ -49,16 +51,6 @@ The folders `data/` and `servers/` are created at start and are not part of the 
 
 ### World import and disk space
 
-A world of 50 GB or more can be imported and exported; the default  of 262144 (256 GB) only keeps absurd uploads out. What really limits an import is the free disk space and the time, and the space is checked before anything large is written (error  with the amount needed and the amount free):
-
-- **Upload:** needs about twice the archive size in the  folder of the data directory (the archive and then the unpacked world, which are both there for a while). The check uses the size announced by the browser, so a too small disk is reported before the first byte arrives.
-- **Unpacking:** for a ZIP the exact unpacked size is read from the archive first and checked against the free space (plus 128 MB). For a  the size inside is unknown; at least twice the archive size is checked, and a full disk during unpacking is still reported as . The unpacked size may be at most four times , and a ZIP that unpacks to more than 200 times its size is refused as a zip bomb. Entries and archives above 4 GiB (ZIP64, and tar sizes above 8 GiB) are supported.
-- **Replacing a world:** needs room for the safety backup of the old world (barely compressible, so assume about 90 percent of its size; it is stored with the backups) and, if the server folder is on another drive than the data directory, a full copy of the new world. Altogether a 50 GB world can need roughly three times its size (150 GB) free on one drive: the staged new world, the old world until the swap, and the safety backup.
-- **Export and backup:** write the archive to a temporary file first; about 90 percent of the world size must be free (Minecraft region files hardly compress).
-- **Time:** the upload is a single request without time limit. At 100 Mbit/s a 50 GB archive takes about 70 to 80 minutes, at 1 Gbit/s about 7 to 9 minutes, plus a few minutes for unpacking (the speed of the disk decides). Keep the browser tab open until the check is finished. A backup or export of 50 GB takes a quarter of an hour or more because of the compression.
-
-### World import and disk space
-
 A world of 50 GB or more can be imported, exported and backed up. The default `IMPORT_MAX_MB` of 262144 (256 GB) only keeps absurd uploads out. What really limits an import is the free disk space and the time. The space is checked before anything large is written, and the error `DISK_FULL` names the amount needed and the amount free:
 
 - **Upload:** needs about twice the archive size in the `tmp` folder of the data directory (the archive and, for a while, the unpacked world next to it). The check uses the size the browser announces, so a disk that is too small is reported before the first byte arrives.
@@ -66,6 +58,20 @@ A world of 50 GB or more can be imported, exported and backed up. The default `I
 - **Replacing a world:** needs room for the safety backup of the old world (Minecraft region files hardly compress, so assume about 90 percent of its size) and, if the server folder is on another drive than the data directory, a full copy of the new world. A 50 GB world can therefore need roughly three times its size (150 GB) on one drive: the staged new world, the old world until the swap, and the safety backup.
 - **Export and backup:** are written to a temporary file first; about 90 percent of the world size must be free.
 - **Time:** the upload is a single request without a time limit. At 100 Mbit/s a 50 GB archive takes about 70 to 80 minutes, at 1 Gbit/s about 7 to 9 minutes, plus a few minutes for unpacking (the speed of the disk decides). Keep the browser tab open until the check has finished. A backup or export of 50 GB takes a quarter of an hour or more because of the compression.
+
+### Backups on another disk
+
+`BACKUP_DIR` puts the world backups on another drive, which protects them from a failure of the main disk. The folder must be writable by the account WorldFoundry runs under. With the Linux service, which may only write to its own folders, allow it once:
+
+```sh
+sudo systemctl edit worldfoundry
+# add:
+# [Service]
+# ReadWritePaths=/mnt/backup/worldfoundry
+sudo systemctl restart worldfoundry
+```
+
+The free space shown on the backups page is the free space of that folder. Existing backups are not moved automatically: stop WorldFoundry, move the contents of the old folder (`<DATA_DIR>/backups`) to the new one, then start it again.
 
 ### Running without the project folder
 
@@ -89,9 +95,9 @@ The same addresses are shown under **System > Network & access**, at the end of 
 | Listen on | all network adapters (`0.0.0.0`), one of the detected addresses of this computer, or `127.0.0.1` (this computer only). An address that does not belong to the computer is rejected. |
 | Web-Port | 1 to 65535; must be free (a real bind test like when starting a Minecraft server) and must not belong to a Minecraft server. The port WorldFoundry is currently listening on does not count as occupied. |
 | Other allowed host names | e.g. `minecraft.fritz.box`; extends the host check (see [Security](#security)) in addition to `ALLOWED_HOSTS`. |
-| Öffentliche Adresse (Public address) | optional, shown to everyone as the address (`minecraft.fritz.box:3000` or a full `http://` address); its host name is allowed automatically. |
+| Public address (optional) | optional, shown to everyone as the address (`minecraft.fritz.box:3000` or a full `http://` address); its host name is allowed automatically. |
 
-Changes apply only after a restart. **Restart now** first shows the new address, stops all running Minecraft servers with the normal stop logic (the world is saved), remembers which ones were running, ends WorldFoundry with exit code 75 and starts the servers again after the restart. The browser switches to the new address by itself as soon as it answers. Who starts WorldFoundry again afterwards?
+Changes apply only after a restart. **Restart now** first shows the new address, stops all running game servers with the normal stop logic (the world is saved), remembers which ones were running, ends WorldFoundry with exit code 75 and starts the servers again after the restart. The browser switches to the new address by itself as soon as it answers. Who starts WorldFoundry again afterwards?
 
 | Installation | Restart after exit code 75 |
 | --- | --- |
@@ -110,7 +116,7 @@ Changes apply only after a restart. **Restart now** first shows the new address,
 New-NetFirewallRule -DisplayName "WorldFoundry" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -Profile Private
 ```
 
-On Linux with ufw `sudo ufw allow 3000/tcp`, with firewalld `sudo firewall-cmd --permanent --add-port=3000/tcp && sudo firewall-cmd --reload`. If the web port is changed in the interface, the rule must be created for the new port; the rule of the Windows installer ("WorldFoundry - Web") is aligned to the current port by the installer on a repeated run (also during an update). For the Minecraft servers themselves, the respective server port (default 25565) must also be opened.
+On Linux with ufw `sudo ufw allow 3000/tcp`, with firewalld `sudo firewall-cmd --permanent --add-port=3000/tcp && sudo firewall-cmd --reload`. If the web port is changed in the interface, the rule must be created for the new port; the rule of the Windows installer ("WorldFoundry - Web") is aligned to the current port by the installer on a repeated run (also during an update). For the game servers themselves, their own ports must also be opened (Minecraft 25565 TCP; the ports of the other games are shown on the server page).
 
 If the port is already in use at start (and no fallback is possible), start aborts with a message. In that case change `PORT` in the `.env`.
 
@@ -137,9 +143,36 @@ If the port is already in use at start (and no fallback is possible), start abor
 - **Without `AUTH_TOKEN` and without a password**, the first start creates a random password. It is printed once on the console (not into the log) and written to `initial-password.txt` in the data folder, readable only by the owner of that folder. Sign in with it and set your own under **System > Password**; the file is deleted as soon as another password is set.
 - **Forgotten?** Only on the computer itself, never over the network: Linux `sudo worldfoundry reset-password`, Windows Start menu **Reset Password** (asks for administrator rights), in general `node app/backend/dist/cli.js reset-password` with the rights of the service. The command writes a new random password to the database and displays it (`--password-stdin` reads your own from standard input). The running service does not need to be stopped for this: it re-reads the hash at every login and at least once per second, so all old sessions end immediately.
 
+## Guest access
+
+Friends can get a second password under **System > Guest access**. Someone who signs in with it sees only a list of the servers with their state, the number of players and the address, and can start, stop and restart them. Every other part of the API answers `403 GUEST_FORBIDDEN`: no settings, files, console, backups, mods or passwords. Guest access needs a login of the owner (a token or a password); a new guest password signs out every guest, and **Turn guest access off** makes the guest password stop working. To reach WorldFoundry from outside the home network, see [HTTPS with a reverse proxy](#https-with-a-reverse-proxy).
+
+## HTTPS with a reverse proxy
+
+WorldFoundry itself speaks plain HTTP. On the home network that is usually fine; for access from outside (friends, the phone on mobile data) put a reverse proxy with HTTPS in front of it, and never forward the web port itself in the router. A short example with [Caddy](https://caddyserver.com/) on the same machine, which gets a certificate by itself:
+
+```
+worldfoundry.example.org {
+	reverse_proxy 127.0.0.1:3000
+}
+```
+
+and in the configuration of WorldFoundry:
+
+```
+HOST=127.0.0.1
+TRUST_PROXY=loopback
+ALLOWED_HOSTS=worldfoundry.example.org
+```
+
+- `HOST=127.0.0.1` makes WorldFoundry reachable only through the proxy. Keep `0.0.0.0` if the LAN should still reach it directly.
+- `TRUST_PROXY` names the proxy. Only then does WorldFoundry believe its `X-Forwarded-For` (the client address for the login limit) and `X-Forwarded-Proto`; a browser that came in over HTTPS gets a session cookie with `Secure`, so it is never sent over plain HTTP. Without `TRUST_PROXY` these headers are ignored, so nobody can fake them.
+- `ALLOWED_HOSTS` lets the public name through the host check. The WebSockets of the console go through the same proxy; Caddy passes them on without extra settings (nginx needs `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connection "upgrade";`).
+- Set a password (**System > Password**) before the interface is reachable from outside. The game ports are forwarded separately, as each game needs.
+
 ## Security
 
 - **Host check (DNS rebinding):** Every request, also `GET` and WebSocket setup, needs a `Host` header with an IP address (IPv4/IPv6), `localhost`, `*.localhost`, the computer name (case-insensitive, also with `.local`, `.lan`, `.home`, `.home.arpa` or `.fritz.box`) or an entry from `ALLOWED_HOSTS`. Otherwise the API answers `403 HOST_FORBIDDEN`, likewise for a missing `Host`. This prevents a web page with redirected DNS resolution from reaching the API in the browser of a LAN user. The Vite dev proxy over `localhost` is allowed. Anyone who reaches the interface under a name of their own enters it in `ALLOWED_HOSTS`.
 - **Origin check:** For all requests except `GET`/`HEAD` and for every WebSocket setup, an existing `Origin` header must match the `Host` of the request, otherwise `403 ORIGIN_FORBIDDEN`. This prevents a foreign web page from controlling the server in the browser of a LAN user. Requests without `Origin` (curl, scripts) are allowed.
-- **Login (optional):** With `AUTH_TOKEN`, every route except `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login` and `POST /api/auth/logout` requires a login through `Authorization: Bearer <token>` or through an HttpOnly/SameSite=Strict cookie. `POST /api/auth/login` with `{ "token": "..." }` sets the cookie, `POST /api/auth/logout` deletes it. WebSockets use the same cookie or the bearer header. The token is compared in constant time. If a password is set in the web interface, it applies instead of the token for `POST /api/auth/login` (hash: scrypt, see [Password](#web-interface-password)); the bearer access with the token remains. After 5 wrong logins within 5 minutes, the IP address is blocked with `429 TOO_MANY_ATTEMPTS`. Without HTTPS the token is transmitted unencrypted on the LAN; the login protects against random access, not against eavesdroppers on the network. Without a login, `/api/health` returns only `status` and `database`.
+- **Login (optional):** With `AUTH_TOKEN`, every route except `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login` and `POST /api/auth/logout` requires a login through `Authorization: Bearer <token>` or through an HttpOnly/SameSite=Strict cookie. `POST /api/auth/login` with `{ "token": "..." }` opens a session and sets its cookie (a random value; the database keeps only its SHA-256). A session ends after 30 days without use, with `POST /api/auth/logout` (for good, also for a copy of the cookie), with `POST /api/auth/logout-all` (every browser; **System > Password > Sign out on all devices**) and with every change of the password or the token. WebSockets use the same cookie or the bearer header. The token is compared in constant time. If a password is set in the web interface, it applies instead of the token for `POST /api/auth/login` (hash: scrypt, see [Password](#web-interface-password)); the bearer access with the token remains. After 5 wrong logins within 5 minutes, the IP address is blocked with `429 TOO_MANY_ATTEMPTS`. Without HTTPS the token is transmitted unencrypted on the LAN; the login protects against random access, not against eavesdroppers on the network. For HTTPS see [HTTPS with a reverse proxy](#https-with-a-reverse-proxy). Without a login, `/api/health` returns only `status` and `database`.
 - The Java path of a server must point to a file named `java` or `java.exe` and answer `-version` (`422 JAVA_INVALID`), but it is executed. Anyone who is signed in can therefore start programs.

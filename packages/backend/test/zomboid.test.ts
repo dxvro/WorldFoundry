@@ -188,6 +188,7 @@ describe.runIf(linux)('a Project Zomboid server from creation to stop', () => {
       udpProbe: async () => true,
       workshopApi: { details: async (ids) => ids.map((id) => workshop.get(id) ?? { id, found: false, title: null, previewUrl: null, sizeBytes: null, updatedAt: null, modIds: [], mapFolders: [], forZomboid: false, appId: null }) },
       steamCmd: new SteamCmd({ dir: path.join(t.dir, 'steamcmd'), runner: createInstallerRunner(realSpawner), configuredPath: steamScript }),
+      saveTimings: { saveOffMs: 2000, flushMs: 2000, saveOnMs: 2000, quietMs: 300, quietMaxMs: 5000, pollMs: 50 },
     });
     await app.ready();
   });
@@ -258,7 +259,7 @@ describe.runIf(linux)('a Project Zomboid server from creation to stop', () => {
     expect((await call('GET', `/api/servers/${id}`)).status).toBe(404);
   }, 60_000);
 
-  it('backs up Server, Saves and db while stopped, refuses while running, and restores with a safety copy', async () => {
+  it('backs up Server, Saves and db while running (save command) and while stopped, and restores with a safety copy', async () => {
     const created = await call<{ server: { id: string } }>('POST', '/api/servers', { game: 'zomboid', name: 'Knox' });
     const id = created.body.server.id;
     const data = path.join(t.dir, 'servers', id, 'data');
@@ -269,13 +270,23 @@ describe.runIf(linux)('a Project Zomboid server from creation to stop', () => {
 
     await call('POST', `/api/servers/${id}/start`);
     await waitFor(async () => (await status()).state === 'online' || undefined, 10_000);
-    expect((await call('POST', `/api/servers/${id}/backups`, {})).body).toMatchObject({ error: { code: 'BACKUP_NEEDS_STOP' } });
+    const list = async () => (await call<{ backups: Array<{ id: string; status: string; kind: string; levelName: string; worlds: string[] }> }>('GET', `/api/servers/${id}/backups`)).body.backups;
+    // while it runs: the save command goes to the console, the copy is taken once the files are quiet, the server keeps running
+    expect((await call<{ whileRunning: string }>('GET', `/api/servers/${id}/backups`)).body.whileRunning).toBe('save');
+    const live = await call<{ backup: { id: string } }>('POST', `/api/servers/${id}/backups`, {});
+    expect(live.status).toBe(202);
+    await waitFor(async () => (await list()).find((row) => row.id === live.body.backup.id)?.status === 'ok' || undefined, 15_000);
+    expect((await status()).state).toBe('online');
+    const lines = (await call<{ lines: Array<{ text: string; stream: string }> }>('GET', `/api/servers/${id}/console/history`)).body.lines;
+    expect(lines.some((line) => line.stream === 'input' && line.text === 'save')).toBe(true);
+    expect(await readFile(path.join(data, 'Saves', 'Multiplayer', 'servertest', 'map_1_1.bin'), 'utf8')).toBe('saved-live');
+
     await call('POST', `/api/servers/${id}/stop`);
     await waitFor(async () => (await status()).state === 'offline' || undefined, 10_000);
+    await writeFile(path.join(data, 'Saves', 'Multiplayer', 'servertest', 'map_1_1.bin'), 'original');
 
     const started = await call<{ backup: { id: string } }>('POST', `/api/servers/${id}/backups`, {});
     expect(started.status).toBe(202);
-    const list = async () => (await call<{ backups: Array<{ id: string; status: string; kind: string; levelName: string; worlds: string[] }> }>('GET', `/api/servers/${id}/backups`)).body.backups;
     await waitFor(async () => (await list()).find((row) => row.id === started.body.backup.id)?.status === 'ok' || undefined, 10_000);
     expect((await list())[0]).toMatchObject({ levelName: 'servertest', worlds: ['Server', 'Saves', 'db'] });
 

@@ -1,0 +1,26 @@
+export const guest = {
+  documentTitle: 'Servers · WorldFoundry',
+  title: 'Servers',
+  intro: 'You are signed in as a guest: you can start, stop and restart the servers.',
+  empty: 'There are no servers yet.',
+  notInstalled: 'Not installed yet',
+  address: (address: string) => `Address: ${address}`,
+  players: (count: number) => (count === 1 ? '1 player' : `${count} players`),
+  start: 'Start',
+  stop: 'Stop',
+  restart: 'Restart',
+  signOut: 'Sign out',
+  // the owner's settings
+  settings: {
+    title: 'Guest access',
+    intro: 'Friends sign in with the guest password and can only start, stop and restart servers. They see no settings, files, console or passwords.',
+    needsLogin: 'Guests need a login first: set your own password above.',
+    on: 'Guest access is on.',
+    off: 'Guest access is off.',
+    label: 'Guest password',
+    hint: 'At least 8 characters and different from your own password. A new guest password signs out every guest.',
+    save: 'Set guest password',
+    turnOff: 'Turn guest access off',
+    saved: 'Saved.',
+  },
+};

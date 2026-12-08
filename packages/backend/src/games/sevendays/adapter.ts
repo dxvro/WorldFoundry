@@ -105,6 +105,9 @@ export class SevenDaysAdapter implements GameAdapter {
   readonly customMods = sevenDaysCustomMods;
   // the server reads no console input: commands, the player list and the clean stop go through telnet
   readonly stopCommand = null;
+  announce(text: string): string {
+    return `say "${text}"`;
+  }
   readonly stopSignal = 'SIGINT' as const;
   readonly playerActions = [
     { id: 'kick', label: 'Kick', confirm: false, command: (name: string) => `kick "${name}"` },
@@ -235,7 +238,9 @@ export class SevenDaysAdapter implements GameAdapter {
       plan: {
         command: executable,
         // "-logfile -" sends the Unity log to the console WorldFoundry reads
-        args: ['-quit', '-batchmode', '-nographics', '-dedicated', `-configfile=${configPath(dir)}`, '-logfile', '-'],
+        // -UserDataFolder: since 7 Days to Die 1.0 the save folder is a start parameter; the serverconfig.xml property is
+        // ignored there (logged as UNUSED_UserDataFolder) and saves would land in the home folder of the service account
+        args: ['-quit', '-batchmode', '-nographics', '-dedicated', `-configfile=${configPath(dir)}`, `-UserDataFolder=${dataDir(dir)}`, '-logfile', '-'],
         cwd: binaryDir(dir),
         port: server.port,
         startLine: msg('SERVER_STARTING_GAME', { game: '7 Days to Die', port: server.port }),
@@ -257,6 +262,7 @@ export class SevenDaysAdapter implements GameAdapter {
       configFiles: ['serverconfig.xml'],
       configDirs: [],
       live: false,
+      saveCommand: 'saveworld',
       validateLevel: (level) => {
         if (level !== 'Saves') throw new AppError(422, 'BACKUP_INVALID', 'The backup does not belong to a 7 Days to Die server.');
         return level;

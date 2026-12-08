@@ -64,6 +64,27 @@
       "when": 1795551947462,
       "tag": "0008_modpack",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796580407231,
+      "tag": "0009_restart_on_crash",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796580760716,
+      "tag": "0010_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796581708287,
+      "tag": "0011_restart_schedule",
+      "breakpoints": true
     }
   ]
 }

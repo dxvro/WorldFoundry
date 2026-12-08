@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useI18n } from '../../i18n';
+import { Notice } from '../../components/ui';
+import { renderOptionalRef, useI18n } from '../../i18n';
 import { backupsApi, consoleApi } from '../../lib/endpoints';
 import { formatBytes, formatDateTime, formatDuration, formatMb } from '../../lib/format';
 import { Link, serverPath, type ServerTab } from '../../lib/router';
@@ -27,14 +28,32 @@ export function OverviewTab({ server, status, modsTab }: { server: ServerView; s
   const running = status.state === 'online' || status.state === 'starting';
   // read again whenever the server changes state, so the lines and the last backup stay current
   const lines = useQuery((signal) => consoleApi.history(server.id, RECENT_LINES, signal), [server.id, status.state]);
-  const backups = useQuery((signal) => backupsApi.list(server.id, signal), [server.id, status.state]);
-  const last = (backups.data?.backups ?? []).filter((backup) => backup.status === 'ok').sort((a, b) => Number(new Date(b.createdAt)) - Number(new Date(a.createdAt)))[0];
-  const crash = useLive().state.crashes[server.id];
+  const live = useLive().state;
+  const backupTick = live.backupTicks[server.id] ?? 0;
+  const backups = useQuery((signal) => backupsApi.list(server.id, signal), [server.id, status.state, backupTick]);
+  const newestFirst = [...(backups.data?.backups ?? [])].sort((a, b) => Number(new Date(b.createdAt)) - Number(new Date(a.createdAt)));
+  const last = newestFirst.find((backup) => backup.status === 'ok');
+  // the newest finished backup failed: shown until a later one succeeds
+  const failed = newestFirst.find((backup) => backup.status !== 'running');
+  const crash = live.crashes[server.id];
   const players = status.players.length > 0 ? status.players.length : (status.playerCount ?? 0);
 
   return (
     <div className="space-y-5">
-      {status.state === 'crashed' ? <CrashPanel status={status} lastLines={crash?.lastLines ?? []} /> : null}
+      {status.state === 'crashed' ? <CrashPanel serverId={server.id} status={status} lastLines={crash?.lastLines ?? []} restart={crash?.restart} /> : null}
+      {failed?.status === 'failed' ? (
+        <Notice
+          tone="error"
+          title={s.backupFailed(formatDateTime(failed.createdAt))}
+          action={
+            <Link to={serverPath(server.id, 'backups')} className="text-sm">
+              {s.openBackups}
+            </Link>
+          }
+        >
+          {renderOptionalRef(failed.errorRef, t, failed.error) ?? ''}
+        </Notice>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label={s.stats.players}>{running ? players : '–'}</Stat>
         <Stat label={s.stats.running}>{running && status.startedAt !== null ? formatDuration(Date.now() - status.startedAt) : s.stats.stopped}</Stat>

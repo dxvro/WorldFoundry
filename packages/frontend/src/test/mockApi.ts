@@ -38,6 +38,9 @@ export const serverFixture = (overrides: Record<string, unknown> = {}): Record<s
   extraJvmArgs: '',
   eulaAccepted: true,
   autoStart: false,
+  restartOnCrash: true,
+  restartSchedule: null,
+  nextRestartAt: null,
   backupIntervalHours: null,
   backupKeepLast: 7,
   backupIncludeConfig: false,
@@ -83,6 +86,7 @@ const game = (id: string, name: string, availability: string, disclaimer: string
   id,
   name,
   availability,
+  tested: true,
   rightsHolders: ['Owner of ' + name],
   disclaimer,
   eula: { name: 'License of ' + name, url: 'https://example.invalid/eula' },
@@ -108,8 +112,8 @@ export const gamesFixture = (): Record<string, unknown> => ({
       ],
     }),
     game('zomboid', 'Project Zomboid', 'available', 'Not an official Project Zomboid product. Not approved by or associated with The Indie Stone.'),
-    game('satisfactory', 'Satisfactory', 'available', 'Not an official Satisfactory product. Not approved by or associated with Coffee Stain Studios or Coffee Stain Publishing.'),
-    game('ark', 'ARK: Survival Evolved', 'planned', 'Not an official ARK product. Not approved by or associated with Studio Wildcard or Snail Games.'),
+    game('satisfactory', 'Satisfactory', 'available', 'Not an official Satisfactory product. Not approved by or associated with Coffee Stain Studios or Coffee Stain Publishing.', { tested: false }),
+    game('ark', 'ARK: Survival Evolved', 'planned', 'Not an official ARK product. Not approved by or associated with Studio Wildcard or Snail Games.', { tested: false }),
   ],
 });
 
@@ -154,5 +158,7 @@ export const baseRoutes = (server: Record<string, unknown>, system: Record<strin
   'GET /api/system': () => ({ body: system }),
   // no update information unless a test asks for it (otherwise the longer /api/system route would answer)
   'GET /api/system/network': () => ({ body: networkFixture() }),
+  'GET /api/auth/guest': () => ({ body: { enabled: false, available: true } }),
+  'GET /api/system/notifications': () => ({ body: { settings: { url: null, format: 'discord', events: { crash: true, crashGaveUp: true, backupFailed: true, update: true } } } }),
   'GET /api/system/update': () => ({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'not found' } } }),
 });

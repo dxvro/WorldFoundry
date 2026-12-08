@@ -13,10 +13,12 @@ const VANILLA_PREFIX = String.raw`\[${TIME}\] \[[^\]\r\n/]{1,64}/${LEVEL}\](?: \
 const PAPER_PREFIX = String.raw`\[${TIME} ${LEVEL}\]: `;
 const PREFIX = `(?:${VANILLA_PREFIX}|${PAPER_PREFIX})`;
 const NAME = String.raw`[A-Za-z0-9_.]{1,32}`;
+// Minecraft 26.x logs system messages (command feedback, joins) as "System chat: <text>"; player chat never has it
+const SYSTEM = '(?:System chat: )?';
 
 const DONE = new RegExp(String.raw`^${PREFIX}Done \(\d+(?:[.,]\d+)?s\)! For help, type "help"(?: or "\?")?$`);
-const JOINED = new RegExp(String.raw`^${PREFIX}(${NAME}) joined the game$`);
-const LEFT = new RegExp(String.raw`^${PREFIX}(${NAME}) left the game$`);
+const JOINED = new RegExp(String.raw`^${PREFIX}${SYSTEM}(${NAME}) joined the game$`);
+const LEFT = new RegExp(String.raw`^${PREFIX}${SYSTEM}(${NAME}) left the game$`);
 
 export type LineEvent = { type: 'done' } | { type: 'join'; name: string } | { type: 'leave'; name: string };
 
@@ -35,7 +37,7 @@ export function classifyLine(line: string): LineEvent | null {
 // auto-saving" and "Saved the world", 1.13+ "Automatic saving is now disabled" and "Saved the game"), and
 // the console may wrap the text as "[Server: ...]". The patterns are anchored like the ones above, so chat
 // lines cannot trigger them.
-const WRAPPED = (text: string): string => String.raw`(?:\[(?:Server|Rcon): )?${text}\]?\.?\s*`;
+const WRAPPED = (text: string): string => String.raw`${SYSTEM}(?:\[(?:Server|Rcon): )?${text}\]?\.?\s*`;
 const SAVE_OFF = new RegExp(`^${PREFIX}${WRAPPED('(?:Automatic saving is now disabled|Saving is already turned off|Turned off world auto-saving)')}$`, 'i');
 const SAVE_FLUSHED = new RegExp(`^${PREFIX}${WRAPPED('(?:Saved the (?:game|world)|Save complete)')}$`, 'i');
 const SAVE_ON = new RegExp(`^${PREFIX}${WRAPPED('(?:Automatic saving is now enabled|Saving is already turned on|Turned on world auto-saving)')}$`, 'i');

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LOADERS } from '../db/enums.js';
 import { GAME_IDS } from '../games/types.js';
+import { RestartScheduleSchema } from '../restarts/types.js';
 
 export const MIN_RAM_MB = 256;
 
@@ -52,6 +53,8 @@ export const UpdateServerSchema = z
     extraJvmArgs: z.string().max(2000),
     eulaAccepted: z.boolean(),
     autoStart: z.boolean(),
+    restartOnCrash: z.boolean(),
+    restartSchedule: RestartScheduleSchema.nullable(),
   })
   .partial()
   .strict()

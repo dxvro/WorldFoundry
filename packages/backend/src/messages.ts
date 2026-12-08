@@ -53,6 +53,13 @@ const TEMPLATES = {
   JAVA_INSTALL_FAILED_GENERIC: () => 'The Java installation failed.',
   START_CANCELLED_JAVA: () => 'Start cancelled. The Java installation is being stopped.',
   SERVER_EXITED_UNEXPECTEDLY: (p: { code?: number; signal?: string }) => `The server exited unexpectedly (${exitText(p)}).`,
+  SERVER_CRASH_RESTART: (p: { seconds: number; attempt: number; max: number }) =>
+    `The server starts again in ${p.seconds} seconds (attempt ${p.attempt} of ${p.max}). "Stop" cancels it.`,
+  SERVER_CRASH_GIVE_UP: (p: { count: number; minutes: number }) =>
+    `The server crashed ${p.count} times within ${p.minutes} minutes and is not started again. Please look at the console lines above.`,
+  SERVER_CRASH_RESTART_CANCELLED: () => 'The restart after the crash was cancelled.',
+  SCHEDULED_RESTART_WARNING: (p: { minutes: number }) => (p.minutes === 1 ? 'Planned restart in 1 minute.' : `Planned restart in ${p.minutes} minutes.`),
+  SCHEDULED_RESTART: () => 'Planned restart: the server restarts now.',
   SERVER_STOPPED: (p: { code?: number; signal?: string }) => `Server stopped (${exitText(p)}).`,
   SERVER_STOP_TIMEOUT: (p: { seconds: number }) => `The server did not stop within ${p.seconds} seconds and is being killed.`,
   SERVER_NOT_REPORTED_STARTED: () =>
@@ -215,6 +222,11 @@ const TEMPLATES = {
   BACKUP_NOTE_BEFORE_RESTORE: (p: { fileName: string }) => `Created automatically before restoring ${p.fileName}.`,
   BACKUP_NOTE_BEFORE_IMPORT: () => 'Created automatically before the world was replaced by an import.',
   BACKUP_RESTORING: () => 'Restoring backup ...',
+  BACKUP_SAVING: () => 'Saving the world for the backup ...',
+  BACKUP_RESTART_STOPPING: () => 'Stopping the server for the backup. It starts again afterwards ...',
+  BACKUP_RESTART_STARTING: () => 'Starting the server again after the backup ...',
+  BACKUP_RESTART_FAILED: (p: { reason: Msg }) => `The server could not be started again after the backup: ${p.reason.text}`,
+  BACKUP_POSTPONED_PLAYERS: () => 'The scheduled backup waits until no players are online (at most 3 hours), because the server has to restart for it.',
   // ---- world import of games other than Minecraft ----
   GAME_IMPORT_NOTE: (p: { fileName: string }) => `Imported from ${p.fileName}.`,
   GAME_IMPORT_FIRST_OF_SEVERAL: (p: { count: number; name: string }) => `The file holds ${p.count} worlds; "${p.name}" was imported.`,

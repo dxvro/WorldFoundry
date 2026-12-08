@@ -1,3 +1,5 @@
+import { RestartOnCrashToggle } from '../../components/RestartOnCrashToggle';
+import { RestartScheduleSettings } from '../../components/RestartScheduleSettings';
 import { Eye, EyeOff, Save } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button, ErrorNotice, Notice, Section, Toggle } from '../../components/ui';
@@ -82,6 +84,8 @@ export function ZomboidSettingsTab({ server, status }: { server: ServerView; sta
         <div className="space-y-4">
           <MemoryRange label={t.zomboid.memory} value={Math.min(memory, max)} min={1024} max={max} step={512} onChange={(value) => setMemory(value)} />
           <Toggle checked={autoStart} onChange={setAutoStart} label={z.autostart} description={z.autostartHint} />
+          <RestartOnCrashToggle server={server} />
+          <RestartScheduleSettings server={server} />
           {error === null ? null : <ErrorNotice error={error} />}
           {saved ? <Notice tone="success">{z.saved}</Notice> : null}
           <Button variant="primary" icon={Save} loading={busy} onClick={() => void save()}>

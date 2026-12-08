@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import path from 'node:path';
 import { z } from 'zod';
 import type { AppContext } from '../../app.js';
+import type { GuestServerView } from '../../contract.js';
+import { gameDefinition } from '../../games/registry.js';
 import { DEFAULT_TAIL, MAX_TAIL, readInstallLog } from '../../installer/install-log.js';
 import { PROPERTY_CATALOG, PropertiesEntriesPatchSchema } from '../../properties/catalog.js';
 import { PropertiesPatchSchema } from '../../properties/typed.js';
@@ -19,6 +21,21 @@ export function registerServerRoutes(app: FastifyInstance, { services, config }:
   const { servers, manager, install, properties } = services;
 
   app.get('/api/servers', async () => ({ servers: await servers.list() }));
+
+  // what guests see: name, game, port and state, nothing from the settings (passwords, paths)
+  app.get('/api/guest/servers', async (): Promise<{ servers: GuestServerView[] }> => ({
+    servers: (await servers.list()).map((server) => ({
+      id: server.id,
+      name: server.name,
+      game: server.game,
+      gameName: gameDefinition(server.game).name,
+      port: server.port,
+      installed: server.installState === 'installed',
+      state: server.status.state,
+      players: server.status.players.length > 0 ? server.status.players.length : (server.status.playerCount ?? 0),
+      startedAt: server.status.startedAt,
+    })),
+  }));
 
   app.post('/api/servers', async (request, reply) => {
     const body = request.body as { game?: unknown } | null;

@@ -96,7 +96,7 @@ function modeOf(schedule: BackupSchedule): ScheduleMode {
 
 const VALID_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
-function ScheduleSection({ server, schedule, autoCount, onSaved }: { server: ServerView; schedule: BackupSchedule; autoCount: number; onSaved: () => void }): ReactNode {
+function ScheduleSection({ server, schedule, restarts, autoCount, onSaved }: { server: ServerView; schedule: BackupSchedule; restarts: boolean; autoCount: number; onSaved: () => void }): ReactNode {
   const { t } = useI18n();
   const s = t.backups.schedule;
   const savedMode = modeOf(schedule);
@@ -161,7 +161,7 @@ function ScheduleSection({ server, schedule, autoCount, onSaved }: { server: Ser
   };
 
   return (
-    <Section title={s.title} description={s.description}>
+    <Section title={s.title} description={restarts ? `${s.description} ${s.restartHint}` : s.description}>
       <form
         className="space-y-4"
         noValidate
@@ -345,15 +345,19 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
   const running = status.state === 'preparing' || status.state === 'starting' || status.state === 'online' || status.state === 'stopping';
   const writing = data?.running === true || backups.some((backup) => backup.status === 'running');
   const withConfig = includeConfig ?? data?.schedule.includeConfig ?? false;
-  // other games have no safe "pause saving": their backups run while the server is stopped
   const minecraft = server.game === 'minecraft';
-  const busyServer = status.state === 'preparing' || status.state === 'starting' || status.state === 'stopping' || (!minecraft && running);
+  // how a running server is backed up: Minecraft pauses saving, most games save first, the rest restart for it
+  const whileRunning = data?.whileRunning ?? (minecraft ? 'pause' : 'save');
+  const online = status.state === 'online';
+  const busyServer = status.state === 'preparing' || status.state === 'starting' || status.state === 'stopping';
+  const [confirmRestart, setConfirmRestart] = useState(false);
 
-  const create = async (): Promise<void> => {
+  const create = async (restart = false): Promise<void> => {
     setCreating(true);
     setError(null);
     try {
-      await backupsApi.create(server.id, withConfig);
+      await backupsApi.create(server.id, withConfig, restart);
+      setConfirmRestart(false);
       list.reload();
     } catch (cause) {
       setError(cause);
@@ -397,14 +401,32 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
       <Section
         title={m.title}
         description={
-          !minecraft
-            ? m.descriptionOffline
-            : running
+          online
+            ? whileRunning === 'pause'
               ? m.descriptionRunning
-              : m.descriptionStopped
+              : whileRunning === 'save'
+                ? m.descriptionRunningSave
+                : m.descriptionRunningRestart
+            : minecraft
+              ? m.descriptionStopped
+              : m.descriptionOffline
         }
         action={
-          <Button variant="primary" icon={Archive} loading={creating || writing} disabled={busyServer} title={busyServer ? (!minecraft && running ? m.stopFirstTitle : m.busyTitle) : undefined} onClick={() => void create()}>
+          <Button
+            variant="primary"
+            icon={Archive}
+            loading={creating || writing}
+            disabled={busyServer}
+            title={busyServer ? m.busyTitle : undefined}
+            onClick={() => {
+              if (online && whileRunning === 'restart') {
+                setError(null);
+                setConfirmRestart(true);
+              } else {
+                void create();
+              }
+            }}
+          >
             {m.create}
           </Button>
         }
@@ -490,7 +512,32 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
         <GameWorldTools server={server} status={status} exportBackup={exportTarget} onCloseBackupExport={() => setExportTarget(null)} onImported={list.reload} />
       )}
 
-      {data === undefined ? null : <ScheduleSection server={server} schedule={data.schedule} autoCount={data.backups.filter((entry) => entry.kind === 'auto' && entry.status === 'ok').length} onSaved={list.reload} />}
+      {data === undefined ? null : (
+        <ScheduleSection
+          server={server}
+          schedule={data.schedule}
+          restarts={data.whileRunning === 'restart'}
+          autoCount={data.backups.filter((entry) => entry.kind === 'auto' && entry.status === 'ok').length}
+          onSaved={list.reload}
+        />
+      )}
+
+      <Dialog
+        open={confirmRestart}
+        title={m.restartDialog.title}
+        onClose={() => setConfirmRestart(false)}
+        footer={
+          <>
+            <Button onClick={() => setConfirmRestart(false)}>{t.common.cancel}</Button>
+            <Button variant="primary" icon={Archive} loading={creating} onClick={() => void create(true)}>
+              {m.restartDialog.confirm}
+            </Button>
+          </>
+        }
+      >
+        <p>{m.restartDialog.body}</p>
+        {error === null ? null : <ErrorNotice error={error} title={m.createFailed} />}
+      </Dialog>
 
       <Dialog
         open={restoreTarget !== null}

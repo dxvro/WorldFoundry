@@ -30,6 +30,10 @@ export const servers = sqliteTable(
     extraJvmArgs: text('extra_jvm_args').notNull().default(''),
     eulaAccepted: integer('eula_accepted', { mode: 'boolean' }).notNull().default(false),
     autoStart: integer('auto_start', { mode: 'boolean' }).notNull().default(false),
+    // start again after a crash (a few times, see process/manager.ts)
+    restartOnCrash: integer('restart_on_crash', { mode: 'boolean' }).notNull().default(true),
+    // JSON of RestartSchedule (times of day, time zone, minutes of warning); null: no planned restarts
+    restartSchedule: text('restart_schedule'),
     backupIntervalHours: integer('backup_interval_hours'),
     backupKeepLast: integer('backup_keep_last').notNull().default(7),
     backupIncludeConfig: integer('backup_include_config', { mode: 'boolean' }).notNull().default(false),
@@ -159,6 +163,20 @@ export const updateHistory = sqliteTable(
     finishedAt: integer('finished_at', { mode: 'timestamp_ms' }).notNull(),
   },
   (t) => [index('update_history_finished_idx').on(t.finishedAt)],
+);
+
+// Signed-in browsers. The id is the SHA-256 of the cookie value, so the database never holds a usable cookie.
+// `credential` names the password (or token) the session was opened with: a new password invalidates every older one.
+export const sessions = sqliteTable(
+  'sessions',
+  {
+    id: text('id').primaryKey(),
+    credential: text('credential').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }).notNull(),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (t) => [index('sessions_expires_idx').on(t.expiresAt)],
 );
 
 export type Server = typeof servers.$inferSelect;

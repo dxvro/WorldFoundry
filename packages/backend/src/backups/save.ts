@@ -9,9 +9,24 @@ export interface SaveTimings {
   saveOffMs: number;
   flushMs: number;
   saveOnMs: number;
+  // Games with a save command (BackupLayout.saveCommand): how long the save files must stay unchanged before the
+  // archive is written, how long to wait for that at most, and how often the files are looked at
+  quietMs?: number;
+  quietMaxMs?: number;
+  pollMs?: number;
+  // the longest wait for a server that is stopped for a backup (the process manager kills it after STOP_TIMEOUT_SECONDS)
+  stopWaitMs?: number;
 }
 
-export const DEFAULT_SAVE_TIMINGS: SaveTimings = { saveOffMs: 30_000, flushMs: 300_000, saveOnMs: 30_000 };
+export const DEFAULT_SAVE_TIMINGS: SaveTimings = {
+  saveOffMs: 30_000,
+  flushMs: 300_000,
+  saveOnMs: 30_000,
+  quietMs: 5_000,
+  quietMaxMs: 180_000,
+  pollMs: 1_000,
+  stopWaitMs: 3_900_000,
+};
 
 interface Waiter {
   wanted: SaveEvent;

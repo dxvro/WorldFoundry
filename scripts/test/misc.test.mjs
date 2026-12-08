@@ -179,7 +179,7 @@ test('Test machine deployment: valid bash, a target is required, the first insta
 });
 
 // The part of install.sh that installs the 32-bit libraries of SteamCMD, run with a fake apt-get and dpkg-query
-test('install.sh: installs lib32gcc-s1 for SteamCMD once, retries after a package list update, never fails the install', { skip: process.platform === 'win32' }, async () => {
+test('install.sh: installs lib32gcc-s1 and libvulkan1 for SteamCMD and Proton once, retries after a package list update, never fails the install', { skip: process.platform === 'win32' }, async () => {
   const script = await readFile(path.join(ROOT, 'installer', 'linux', 'install.sh'), 'utf8');
   const start = script.indexOf('steam_note=""');
   const end = script.indexOf('if [ "$STEAM_LIBS" -eq 1 ]; then install_steam_libs; fi');
@@ -204,10 +204,10 @@ test('install.sh: installs lib32gcc-s1 for SteamCMD once, retries after a packag
       });
     const first = run({});
     assert.equal(first.status, 0, first.stderr);
-    assert.match(first.stdout, /NOTE:32-bit libraries for SteamCMD installed \(lib32gcc-s1\)\./);
+    assert.match(first.stdout, /NOTE:Libraries for SteamCMD and Proton installed \(lib32gcc-s1 libvulkan1\)\./);
     const calls = (await readFile(path.join(dir, 'calls'), 'utf8')).trim().split('\n');
     assert.equal(calls.length, 3, calls.join(' | '));
-    assert.match(calls[0] ?? '', /install -y -q --no-install-recommends lib32gcc-s1/);
+    assert.match(calls[0] ?? '', /install -y -q --no-install-recommends lib32gcc-s1 libvulkan1/);
     assert.match(calls[1] ?? '', /update/);
     // present: nothing to do, nothing to say
     const again = run({});
@@ -217,7 +217,7 @@ test('install.sh: installs lib32gcc-s1 for SteamCMD once, retries after a packag
     await rm(path.join(dir, 'installed'));
     const broken = run({ FAKE_APT: 'broken' });
     assert.equal(broken.status, 0, broken.stderr);
-    assert.match(broken.stdout, /NOTE:The 32-bit libraries for SteamCMD could not be installed\. Steam game servers need them: sudo apt install lib32gcc-s1/);
+    assert.match(broken.stdout, /NOTE:The libraries for SteamCMD and Proton could not be installed\. Steam game servers need them: sudo apt install lib32gcc-s1 libvulkan1/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

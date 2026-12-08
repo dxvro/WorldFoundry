@@ -22,6 +22,7 @@ import { withdrawEulaFile } from '../process/eula.js';
 import type { ProcessManager } from '../process/manager.js';
 import { tokenizeArgs } from '../process/tokenize.js';
 import { readIcon, removeIcon, writeIcon } from './icon.js';
+import { nextRestartOf, parseRestartSchedule, serializeRestartSchedule } from '../restarts/schedule.js';
 import { parseModpackRef, type ModpackService, type PreparedPack } from '../modpacks/service.js';
 import { CreateServerSchema, MIN_RAM_MB, UpdateServerSchema, type CreateServerInput, type UpdateServerInput } from './schemas.js';
 
@@ -59,6 +60,8 @@ export class ServerService {
       installErrorRef: parseRef(installErrorRef),
       launchSpec: parseLaunchSpec(row.launchSpec),
       modpack: parseModpackRef(row.modpack),
+      restartSchedule: parseRestartSchedule(row.restartSchedule),
+      nextRestartAt: nextRestartOf(row),
       status: this.options.manager.status(row.id),
     };
   }
@@ -200,6 +203,8 @@ export class ServerService {
           ...(input.extraJvmArgs === undefined ? {} : { extraJvmArgs: input.extraJvmArgs }),
           ...(input.eulaAccepted === undefined ? {} : { eulaAccepted: input.eulaAccepted }),
           ...(input.autoStart === undefined ? {} : { autoStart: input.autoStart }),
+          ...(input.restartOnCrash === undefined ? {} : { restartOnCrash: input.restartOnCrash }),
+          ...(input.restartSchedule === undefined ? {} : { restartSchedule: serializeRestartSchedule(input.restartSchedule) }),
           updatedAt: new Date(),
         })
         .where(eq(servers.id, id)),

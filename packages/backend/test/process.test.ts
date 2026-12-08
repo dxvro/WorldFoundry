@@ -436,6 +436,42 @@ describe('crashes', () => {
     await env.waitState(server.id, 'online');
   });
 
+  it('starts a crashed server again a few times, then leaves it down', async () => {
+    await env.close();
+    await setup({ crashRestartDelaysMs: [30, 30, 30] });
+    env.spawner.mode = 'crash';
+    const server = await env.addServer();
+    await start(server.id);
+    const restarts = () => events.filter((e): e is Extract<AppEvent, { type: 'server.crash-restart' }> => e.type === 'server.crash-restart');
+    await waitFor(() => restarts().some((e) => e.attempt === null) || undefined, 15_000);
+    expect(restarts().map((e) => [e.attempt, e.max])).toEqual([[1, 3], [2, 3], [3, 3], [null, 3]]);
+    expect(events.filter((e) => e.type === 'server.crashed')).toHaveLength(4);
+    expect(env.services.manager.status(server.id).state).toBe('crashed');
+    expect(env.services.manager.history(server.id).some((line) => line.textRef?.key === 'SERVER_CRASH_GIVE_UP')).toBe(true);
+  });
+
+  it('cancels the pending restart on "stop", and none happens with restartOnCrash off', async () => {
+    await env.close();
+    await setup({ crashRestartDelaysMs: [300] });
+    env.spawner.mode = 'crash';
+    const server = await env.addServer();
+    await start(server.id);
+    await waitFor(() => events.some((e) => e.type === 'server.crash-restart') || undefined);
+    expect(env.services.manager.pendingCrashRestart(server.id)).toBe(true);
+    expect((await env.call('POST', `/api/servers/${server.id}/stop`)).status).toBe(200);
+    expect(env.services.manager.pendingCrashRestart(server.id)).toBe(false);
+    await wait(500);
+    expect(events.filter((e) => e.type === 'server.crashed')).toHaveLength(1);
+    expect(env.services.manager.history(server.id).some((line) => line.textRef?.key === 'SERVER_CRASH_RESTART_CANCELLED')).toBe(true);
+
+    const other = await env.addServer();
+    expect((await env.call('PATCH', `/api/servers/${other.id}`, { restartOnCrash: false })).status).toBe(200);
+    await start(other.id);
+    await env.waitState(other.id, 'crashed');
+    await wait(500);
+    expect(events.some((e) => e.type === 'server.crash-restart' && e.serverId === other.id)).toBe(false);
+  });
+
   it('marks an exit before the server became ready as crashed', async () => {
     env.spawner.mode = 'crash-early';
     const server = await env.addServer();

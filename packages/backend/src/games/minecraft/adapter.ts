@@ -54,6 +54,9 @@ const aborted = (): AppError => new AppError(500, 'INSTALL_ABORTED', 'The instal
 export class MinecraftAdapter implements GameAdapter {
   readonly definition = gameDefinition('minecraft');
   readonly stopCommand = 'stop';
+  announce(text: string): string {
+    return `say ${text}`;
+  }
   private readonly platform: NodeJS.Platform;
   private readonly logger: Logger;
 

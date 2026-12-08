@@ -24,6 +24,7 @@ import type { Category, SearchIndex, VersionType } from './modrinth/types.js';
 import type { ConsoleLine, RuntimeStatus } from './process/types.js';
 import type { PropertiesPatch, TypedProperties } from './properties/typed.js';
 import type { CreateServerInput, UpdateServerInput } from './servers/schemas.js';
+import type { RestartSchedule } from './restarts/types.js';
 import type { ModpackHit, ModpackRef, ModpackSearchResponse, ModpackVersionDto } from './modpacks/types.js';
 import type { InstallMode, LatestRelease, SystemUpdateState, UpdateHistoryEntry, UpdatePhase, UpdateProgress } from './update/types.js';
 
@@ -56,6 +57,7 @@ export type {
 export type { ErrorParamsMap, MessageKey, MessageParams, MessageParamsMap, MessageRef } from './messages.js';
 export type { InstallMode, LatestRelease, SystemUpdateState, UpdateHistoryEntry, UpdatePhase, UpdateProgress };
 export type { SelfUpdateResult } from './db/enums.js';
+export type { RestartSchedule };
 export type { ConsoleStream, ServerState } from './process/types.js';
 export type { GameAvailability, GameDefinition, GameId, GamePort, HostPlatform, ModSourceInfo } from './games/types.js';
 export type * from './worldio/dto.js';
@@ -68,8 +70,12 @@ export interface ErrorBody {
 // One row of the mod update log; errorRef belongs to `error`
 export type ModUpdateLogEntry = Omit<ModUpdateLogRow, 'errorRef'> & { errorRef: MessageRef | null };
 
-export interface ServerDto extends Omit<Server, 'launchSpec' | 'installErrorRef' | 'modpack'> {
+export interface ServerDto extends Omit<Server, 'launchSpec' | 'installErrorRef' | 'modpack' | 'restartSchedule'> {
   launchSpec: LaunchSpec | null;
+  // restarts at set times of day with a warning in the game; null: none
+  restartSchedule: RestartSchedule | null;
+  // when the next planned restart happens (ISO time); null without a schedule
+  nextRestartAt: Date | null;
   // the Modrinth modpack the server was created from
   modpack: ModpackRef | null;
   // key and params for `installError`; null for errors stored before references existed
@@ -177,6 +183,24 @@ export interface AuthStatus {
   authenticated: boolean;
   // what the login asks for: the access token of the config file (until a password is set) or the password chosen in the UI
   credential: 'none' | 'token' | 'password';
+  // who is signed in: the owner (password or token) or a guest who may only start, stop and restart servers; null:
+  // not signed in. Without a login (no token and no password) everyone is the owner.
+  role: AuthRole | null;
+}
+
+export type AuthRole = 'owner' | 'guest';
+
+// GET /api/guest/servers: what a guest sees of a server, without settings or secrets
+export interface GuestServerView {
+  id: string;
+  name: string;
+  game: string;
+  gameName: string;
+  port: number;
+  installed: boolean;
+  state: RuntimeStatus['state'];
+  players: number;
+  startedAt: number | null;
 }
 
 export interface ChangePasswordInput {
@@ -392,6 +416,11 @@ export interface BackupSchedule {
 // PATCH body of the schedule: every field is optional
 export type BackupScheduleUpdate = Partial<Omit<BackupSchedule, 'nextRunAt'>>;
 
+// How a backup works while the server runs: 'pause' stops automatic saving for the moment of the copy (Minecraft),
+// 'save' sends the game's save command and copies once the save files are quiet, 'restart' stops the server for the
+// backup and starts it again afterwards (games without a save command).
+export type BackupWhileRunning = 'pause' | 'save' | 'restart';
+
 export interface BackupListResponse {
   backups: BackupDto[];
   schedule: BackupSchedule;
@@ -399,6 +428,7 @@ export interface BackupListResponse {
   freeBytes: number | null;
   // a backup of this server is being written right now
   running: boolean;
+  whileRunning: BackupWhileRunning;
 }
 
 export interface RestoreResponse {
@@ -538,4 +568,16 @@ export interface PlayersView {
   notice: string | null;
   // key (PLAYERS_PENDING) for `notice`
   noticeRef: MessageRef | null;
+}
+
+// ---- notifications (System > Notifications) ----
+
+export type NotificationEvent = 'crash' | 'crashGaveUp' | 'backupFailed' | 'update';
+
+export interface NotificationSettings {
+  // the webhook; null: notifications are off
+  url: string | null;
+  // discord: a Discord webhook; ntfy: a ntfy topic address (plain text); json: any address that takes a JSON POST
+  format: 'discord' | 'ntfy' | 'json';
+  events: Record<NotificationEvent, boolean>;
 }

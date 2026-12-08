@@ -1,11 +1,12 @@
 import path from 'node:path';
 import { AutostartService } from './autostart/service.js';
 import { BackupScheduler } from './backups/scheduler.js';
+import { RestartScheduler } from './restarts/schedule.js';
 import { BackupService } from './backups/service.js';
 import type { SaveTimings } from './backups/save.js';
 import { DEFAULT_IMPORT_MAX_MB, type AppConfig } from './config/env.js';
 import type { Db } from './db/client.js';
-import { PasswordStore } from './auth/store.js';
+import { GuestPasswordStore, PasswordStore, SessionStore } from './auth/store.js';
 import { EventBus } from './events/bus.js';
 import { Auth } from './http/auth.js';
 import type { ScryptCost } from './auth/password.js';
@@ -42,6 +43,7 @@ import { ModService } from './mods/service.js';
 import type { ServerRuntimeGuard } from './mods/runtime-guard.js';
 import type { ModrinthApi } from './modrinth/types.js';
 import { NetworkService } from './network/service.js';
+import { NotifyService } from './notify/service.js';
 import { ModpackService } from './modpacks/service.js';
 import { defaultDownloaderOptions } from './mods/downloader.js';
 import type { NetworkDefaults } from './network/settings.js';
@@ -90,9 +92,11 @@ export interface ServiceOptions {
   thunderstoreFetch?: typeof fetch;
   // downloads of ficsit.app files in tests
   ficsitFetch?: typeof fetch;
+  // the webhook calls of the notifications (tests)
+  notifyFetch?: typeof fetch;
   readinessIntervalMs?: number;
   logger?: Logger;
-  // Phase 2 compatibility: replaces the process manager as the guard seen by the mod service
+  // tests: replaces the process manager as the "is the server running" guard of the mod and config services
   runtimeGuard?: ServerRuntimeGuard;
   downloader?: DownloaderOptions;
   catalog?: LoaderCatalog;
@@ -126,9 +130,13 @@ export interface ServiceOptions {
     // how often the usage page samples the machine
     usageIntervalMs?: number;
     installerTimeoutMs?: number;
+    // waits before the restarts after a crash; their count is the limit
+    crashRestartDelaysMs?: number[];
     loginFailureDelayMs?: number;
     // 0 switches the periodic backup check off (tests call it directly)
     backupCheckMs?: number;
+    // how often planned restarts are checked; 0: never (tests call tick())
+    restartCheckMs?: number;
   };
 }
 
@@ -143,6 +151,7 @@ export interface Services {
   ficsit: FicsitService;
   thunderstore: ThunderstoreService;
   usage: UsageMonitor;
+  notify: NotifyService;
   gamePlayers: GamePlayersService;
   arkMods: ArkModsService;
   java: JavaService;
@@ -155,6 +164,7 @@ export interface Services {
   modpacks: ModpackService;
   backups: BackupService;
   backupScheduler: BackupScheduler;
+  restartScheduler: RestartScheduler;
   autostart: AutostartService;
   update: UpdateService;
   network: NetworkService;
@@ -273,6 +283,7 @@ export function createServices(options: ServiceOptions): Services {
     ...(timings.startWarningMs === undefined ? {} : { startWarningMs: timings.startWarningMs }),
     ...(timings.closeGraceMs === undefined ? {} : { closeGraceMs: timings.closeGraceMs }),
     ...(timings.metricsIntervalMs === undefined ? {} : { metricsIntervalMs: timings.metricsIntervalMs }),
+    ...(timings.crashRestartDelaysMs === undefined ? {} : { crashRestartDelaysMs: timings.crashRestartDelaysMs }),
     onStarted: (server) => {
       if (server.loader === 'vanilla' || hooks.modService === undefined) return;
       hooks.modService
@@ -329,7 +340,7 @@ export function createServices(options: ServiceOptions): Services {
   const backups = new BackupService({
     db,
     serversDir: config.serversDir,
-    backupsDir: path.join(config.dataDir, 'backups'),
+    backupsDir: config.backupsDir ?? path.join(config.dataDir, 'backups'),
     lock,
     bus,
     manager,
@@ -339,6 +350,7 @@ export function createServices(options: ServiceOptions): Services {
     ...(options.saveTimings === undefined ? {} : { saveTimings: options.saveTimings }),
   });
   const backupScheduler = new BackupScheduler(backups, timings.backupCheckMs, logger);
+  const restartScheduler = new RestartScheduler({ db, manager, games, logger, ...(timings.restartCheckMs === undefined ? {} : { checkMs: timings.restartCheckMs }) });
   const autostart = new AutostartService({ db, manager, logger });
   const servers = new ServerService({
     db,
@@ -367,6 +379,8 @@ export function createServices(options: ServiceOptions): Services {
   const auth = new Auth({
     token: config.authToken,
     store: new PasswordStore(db),
+    sessions: new SessionStore(db),
+    guestStore: new GuestPasswordStore(db),
     ...options.authOptions,
     ...(timings.loginFailureDelayMs === undefined ? {} : { failureDelayMs: timings.loginFailureDelayMs }),
   });
@@ -495,5 +509,6 @@ export function createServices(options: ServiceOptions): Services {
     timings.usageIntervalMs,
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
-  return { lock, bus, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, gamePlayers, arkMods, java, manager, install, servers, properties, players, mods, modpacks, backups, backupScheduler, autostart, update, network, restart, auth, exports: exportsService, imports, gameWorlds, customMods };
+  const notify = new NotifyService({ db, bus, logger, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
+  return { lock, bus, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, notify, gamePlayers, arkMods, java, manager, install, servers, properties, players, mods, modpacks, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, exports: exportsService, imports, gameWorlds, customMods };
 }

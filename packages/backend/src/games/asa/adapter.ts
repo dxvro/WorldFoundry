@@ -15,7 +15,7 @@ import { gameDefinition } from '../registry.js';
 import { allocatePorts, allocateSingle, exists, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, StartPlan, WorldImportSupport } from '../types.js';
 import { findDirs, moveInto, noWorld } from '../../worldio/game-world.js';
-import { ensureProton, installedProton, protonVersion } from './proton.js';
+import { ensureProton, installedProton, protonVersion, requireVulkanLoader, wineLaunch } from './proton.js';
 
 export const ASA_APP_ID = 2430930;
 export const DEFAULT_PORT = 7777;
@@ -98,6 +98,9 @@ export class AsaAdapter implements GameAdapter {
   readonly worldImport = asaWorldImport;
   // no console input: RCON for commands and players, SaveWorld + DoExit for a clean stop
   readonly stopCommand = null;
+  announce(text: string): string {
+    return `ServerChat ${text}`;
+  }
   readonly playerActions = [
     { id: 'kick', label: 'Kick', confirm: false, command: (id: string) => `KickPlayer ${id}` },
     { id: 'ban', label: 'Ban', confirm: true, command: (id: string) => `BanPlayer ${id}` },
@@ -230,19 +233,23 @@ export class AsaAdapter implements GameAdapter {
     await requireProgram(this.windowsExecutable(dir), 'start');
     const proton = await installedProton(this.options.protonRoot);
     if (proton === null) throw new AppError(409, 'SERVER_FILES_MISSING', 'GE-Proton is missing. Please start the installation again.');
-    // Proton keeps its Windows environment per server; the client path only has to exist
-    const prefix = path.join(dir, 'proton-prefix');
-    const client = path.join(dir, 'proton-client');
-    await mkdir(prefix, { recursive: true });
-    await mkdir(client, { recursive: true });
+    await requireVulkanLoader(proton);
+    // Proton's Wine with a prefix of its own per server, so the save games of two servers stay apart
+    const wine = wineLaunch(proton, dir, this.options.steam.directory);
     return {
       kind: 'launch',
       plan: {
         ...common,
-        command: proton,
-        args: ['run', this.windowsExecutable(dir), query, ...flags],
+        command: wine.command,
+        args: [this.windowsExecutable(dir), query, ...flags],
         cwd: path.dirname(this.windowsExecutable(dir)),
-        env: { STEAM_COMPAT_DATA_PATH: prefix, STEAM_COMPAT_CLIENT_INSTALL_PATH: client },
+        env: wine.env,
+        winePrefix: wine.prefix,
+        afterKill: wine.kill,
+        beforeSpawn: async () => {
+          await common.beforeSpawn();
+          await wine.prepare();
+        },
       },
     };
   }
@@ -255,6 +262,7 @@ export class AsaAdapter implements GameAdapter {
       configFiles: [],
       configDirs: ['Config'],
       live: false,
+      saveCommand: 'SaveWorld',
       validateLevel: (level) => {
         if (level !== 'SavedArks') throw new AppError(422, 'BACKUP_INVALID', 'The backup does not belong to an ARK: Survival Ascended server.');
         return level;

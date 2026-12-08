@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -121,16 +121,20 @@ describe('Project Zomboid Steam Workshop', () => {
 });
 
 describe('Project Zomboid backups', () => {
-  it('offers backups without the Minecraft options and only while stopped', async () => {
-    mockApi({
+  it('offers backups without the Minecraft options, also while running (the server saves first)', async () => {
+    const api = mockApi({
       ...baseRoutes(zomboidServer({ status: { ...offline, state: 'online', pid: 1, startedAt: 1, port: 16261 } })),
-      'GET /api/servers/srv-1/backups': () => ({ body: { backups: [], schedule: { mode: 'off', intervalHours: null, times: [], everyDays: 1, timeZone: 'UTC', keepLast: 7, includeConfig: false, nextRunAt: null }, totalBytes: 0, freeBytes: null, running: false } }),
+      'GET /api/servers/srv-1/backups': () => ({ body: { backups: [], schedule: { mode: 'off', intervalHours: null, times: [], everyDays: 1, timeZone: 'UTC', keepLast: 7, includeConfig: false, nextRunAt: null }, totalBytes: 0, freeBytes: null, running: false, whileRunning: 'save' } }),
+      'POST /api/servers/srv-1/backups': () => ({ status: 202, body: { backup: { id: 'b1', serverId: 'srv-1', kind: 'manual', status: 'running', fileName: 'b1.tar.gz', sizeBytes: 0, rawBytes: 0, includesConfig: false, levelName: 'servertest', worlds: [], note: null, error: null, createdAt: '2025-03-01T10:00:00.000Z', finishedAt: null } } }),
     });
     window.history.replaceState(null, '', '/servers/srv-1/backups');
+    const user = userEvent.setup();
     render(<App />);
-    expect(await screen.findByText(/backed up while the server is stopped/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Create backup' })).toBeDisabled();
+    expect(await screen.findByText(/it saves the world first/)).toBeInTheDocument();
     expect(screen.queryByText(/Include configuration files/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create backup' }));
+    await waitFor(() => expect(api.callsTo('POST /api/servers/srv-1/backups')).toHaveLength(1));
+    expect(screen.queryByText(/Restart the server for the backup/)).not.toBeInTheDocument();
   });
 });
 

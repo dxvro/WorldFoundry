@@ -101,6 +101,9 @@ export class ZomboidAdapter implements GameAdapter {
   readonly worldImport = zomboidWorldImport;
   readonly customMods = zomboidCustomMods;
   readonly stopCommand = 'quit';
+  announce(text: string): string {
+    return `servermsg "${text}"`;
+  }
   // admin commands of the server console; names are quoted, so spaces work
   readonly playerActions = [
     { id: 'kick', label: 'Kick', confirm: false, command: (name: string) => `kickuser "${name}"` },
@@ -126,6 +129,7 @@ export class ZomboidAdapter implements GameAdapter {
       configFiles: [],
       configDirs: [],
       live: false,
+      saveCommand: 'save',
       validateLevel: (level) => {
         if (!/^[A-Za-z0-9_-]{1,64}$/.test(level)) throw new AppError(422, 'BACKUP_INVALID', 'The backup belongs to an invalid profile name.');
         return level;

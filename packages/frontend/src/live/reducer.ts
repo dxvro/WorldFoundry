@@ -62,6 +62,8 @@ export interface CrashInfo {
   lastLines: string[];
   // parallel to lastLines: the reference of a system line, null for the server's own output (absent in older events)
   lastLinesRefs?: Array<MessageRef | null>;
+  // the automatic restart after the crash: attempt null means it crashed too often and stays down
+  restart?: { attempt: number | null; max: number; delaySeconds: number | null };
 }
 
 export interface ModUpdateInfo {
@@ -140,6 +142,10 @@ function reduceEvent(state: LiveState, event: AppEvent): LiveState {
     }
     case 'server.crashed':
       return { ...state, crashes: { ...state.crashes, [event.serverId]: { exitCode: event.exitCode, lastLines: event.lastLines, lastLinesRefs: event.lastLinesRefs } } };
+    case 'server.crash-restart': {
+      const crash = state.crashes[event.serverId] ?? { exitCode: null, lastLines: [] };
+      return { ...state, crashes: { ...state.crashes, [event.serverId]: { ...crash, restart: { attempt: event.attempt, max: event.max, delaySeconds: event.delaySeconds } } } };
+    }
     case 'server.changed':
       if (event.reason !== 'deleted') return state;
       return {

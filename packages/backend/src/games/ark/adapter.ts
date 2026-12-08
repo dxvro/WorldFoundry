@@ -107,6 +107,9 @@ export class ArkAdapter implements GameAdapter {
   readonly worldImport = arkWorldImport;
   readonly customMods = arkCustomMods((dir) => this.gameUserSettings(dir));
   readonly stopCommand = null;
+  announce(text: string): string {
+    return `ServerChat ${text}`;
+  }
   readonly stopSignal = 'SIGINT' as const;
   private readonly platform: NodeJS.Platform;
   private readonly rcon: Rcon;
@@ -285,6 +288,7 @@ export class ArkAdapter implements GameAdapter {
       configFiles: [],
       configDirs: ['Config'],
       live: false,
+      saveCommand: 'SaveWorld',
       validateLevel: (level) => {
         if (level !== 'SavedArks') throw new AppError(422, 'BACKUP_INVALID', 'The backup does not belong to an ARK server.');
         return level;

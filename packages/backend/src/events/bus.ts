@@ -8,6 +8,9 @@ export type AppEvent =
   | { type: 'server.metrics'; serverId: string; cpuPercent: number | null; rssBytes: number | null }
   | { type: 'server.changed'; serverId: string; reason: 'created' | 'updated' | 'deleted' }
   | { type: 'server.crashed'; serverId: string; exitCode: number | null; lastLines: string[]; lastLinesRefs: Array<MessageRef | null> }
+  // after a crash: a restart is due in delaySeconds (attempt 1, 2, ...), or, with attempt null, the server crashed too
+  // often and stays down
+  | { type: 'server.crash-restart'; serverId: string; attempt: number | null; max: number; delaySeconds: number | null }
   | { type: 'install.state'; serverId: string; installState: InstallState; installError: string | null; installErrorRef: MessageRef | null }
   | { type: 'install.progress'; serverId: string; phase: string; percent: number | null; message: string; messageRef: MessageRef | null }
   // seq is the zero-based line number in install.log, so a reader can merge the file with live events

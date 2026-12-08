@@ -65,7 +65,56 @@ describe('password strength hint', () => {
   });
 });
 
+describe('guest access', () => {
+  it('sets a guest password and turns guest access off again', async () => {
+    setup();
+    api.set('PUT /api/auth/guest', (call) => ({ body: { enabled: (call.body as { password: string | null }).password !== null, available: true } }));
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByText('Guest access is off.')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Guest password'), 'friends-pass-1');
+    await user.click(screen.getByRole('button', { name: 'Set guest password' }));
+    expect(await screen.findByText('Guest access is on.')).toBeInTheDocument();
+    expect(api.callsTo('PUT /api/auth/guest')[0]?.body).toEqual({ password: 'friends-pass-1' });
+    await user.click(screen.getByRole('button', { name: 'Turn guest access off' }));
+    expect(await screen.findByText('Guest access is off.')).toBeInTheDocument();
+    expect(api.callsTo('PUT /api/auth/guest')[1]?.body).toEqual({ password: null });
+  });
+
+  it('shows guests only their servers with start, stop and restart', async () => {
+    const guestServer = (state: string) => ({ id: 'srv-1', name: 'Survival', game: 'minecraft', gameName: 'Minecraft: Java Edition', port: 25565, installed: true, state, players: 2, startedAt: 1 });
+    let state = 'offline';
+    api = mockApi({
+      'GET /api/auth/status': () => ({ body: { authRequired: true, authenticated: true, credential: 'password', role: 'guest' } }),
+      'GET /api/guest/servers': () => ({ body: { servers: [guestServer(state)] } }),
+      'POST /api/servers/srv-1/start': () => {
+        state = 'online';
+        return { body: { status: {}, warnings: [] } };
+      },
+    });
+    window.history.replaceState(null, '', '/');
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Survival' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'System' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(api.callsTo('POST /api/servers/srv-1/start')).toHaveLength(1));
+    expect(await screen.findByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    expect(screen.getByText(/2 players/)).toBeInTheDocument();
+  });
+});
+
 describe('password section', () => {
+  it('signs out every device and then asks this browser to sign in again', async () => {
+    setup();
+    api.set('POST /api/auth/logout-all', () => ({ body: { authenticated: false } }));
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Sign out on all devices' }));
+    await waitFor(() => expect(api.callsTo('POST /api/auth/logout-all')).toHaveLength(1));
+    expect(await screen.findByRole('heading', { name: 'Sign-in required' })).toBeInTheDocument();
+  });
+
   it('changes the password with the current one and keeps the session', async () => {
     setup();
     const user = userEvent.setup();
@@ -205,5 +254,27 @@ describe('network section', () => {
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Restart now' }));
     expect(await screen.findByText('Please restart WorldFoundry by hand now')).toBeInTheDocument();
+  });
+});
+
+describe('notifications section', () => {
+  it('saves a webhook with its format and events, then sends a test message', async () => {
+    setup();
+    api.set('PUT /api/system/notifications', (call) => ({ body: { settings: { url: 'https://ntfy.sh/castle', format: 'ntfy', events: { crash: true, crashGaveUp: true, backupFailed: true, update: false }, ...(call.body as object) } } }));
+    api.set('POST /api/system/notifications/test', () => ({ body: { sent: true } }));
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeInTheDocument();
+    await screen.findByLabelText('Webhook address');
+    const test = screen.getByRole('button', { name: 'Send a test message' });
+    expect(test).toBeDisabled();
+    await user.type(screen.getByLabelText('Webhook address'), 'https://ntfy.sh/castle');
+    await user.selectOptions(screen.getByLabelText('Format'), 'ntfy');
+    await user.click(screen.getByRole('switch', { name: 'A new WorldFoundry version, or a failed update' }));
+    await user.click(screen.getByRole('button', { name: 'Save notifications' }));
+    await waitFor(() => expect(api.callsTo('PUT /api/system/notifications')).toHaveLength(1));
+    expect(api.callsTo('PUT /api/system/notifications')[0]?.body).toEqual({ url: 'https://ntfy.sh/castle', format: 'ntfy', events: { crash: true, crashGaveUp: true, backupFailed: true, update: false } });
+    await user.click(screen.getByRole('button', { name: 'Send a test message' }));
+    expect(await screen.findByText('The test message was sent.')).toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-import { KeyRound } from 'lucide-react';
+import { KeyRound, LogOut } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n';
@@ -27,7 +27,19 @@ function StrengthMeter({ password }: { password: string }): ReactNode {
 
 export function PasswordSection(): ReactNode {
   const { t } = useI18n();
-  const { authRequired, credential, checkSession } = useAuth();
+  const { authRequired, credential, checkSession, logoutAll } = useAuth();
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<unknown>(null);
+  const signOutEverywhere = async (): Promise<void> => {
+    setSigningOut(true);
+    setSignOutError(null);
+    try {
+      await logoutAll();
+    } catch (cause) {
+      setSignOutError(cause);
+      setSigningOut(false);
+    }
+  };
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [repeat, setRepeat] = useState('');
@@ -95,6 +107,16 @@ export function PasswordSection(): ReactNode {
             {authRequired ? t.password.change : t.password.set}
           </Button>
         </form>
+        {authRequired ? (
+          <div className="space-y-2 border-t border-line pt-4">
+            <p className="font-medium">{t.password.signOutAllTitle}</p>
+            <p className="hint">{t.password.signOutAllText}</p>
+            {signOutError === null ? null : <ErrorNotice error={signOutError} />}
+            <Button icon={LogOut} loading={signingOut} onClick={() => void signOutEverywhere()}>
+              {t.password.signOutAll}
+            </Button>
+          </div>
+        ) : null}
         <p className="hint">
           {t.password.tokenNoteStart}
           <code>Authorization: Bearer …</code>

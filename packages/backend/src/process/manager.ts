@@ -47,7 +47,13 @@ export interface ProcessManagerOptions {
   readSamples?: SampleReader;
   logger?: Logger;
   onStarted?: (server: Server) => void;
+  // waits before the 1st, 2nd and 3rd restart after a crash (servers with restartOnCrash); their count is the limit
+  crashRestartDelaysMs?: readonly number[];
 }
+
+// Restart after a crash: at most CRASH_RESTART_DELAYS_MS.length times within CRASH_WINDOW_MS, then the server stays down
+export const CRASH_RESTART_DELAYS_MS: readonly number[] = [10_000, 30_000, 60_000];
+export const CRASH_WINDOW_MS = 30 * 60_000;
 
 export interface StartResult {
   status: RuntimeStatus;
@@ -76,6 +82,9 @@ class Instance {
   playerTimer: NodeJS.Timeout | null = null;
   // never shown in the console (an admin password on the command line)
   redact: string[] = [];
+  // Wine: the prefix whose processes belong to the server, and how to end them (LaunchPlan)
+  winePrefix: string | null = null;
+  afterKill: (() => Promise<void>) | null = null;
 
   status: RuntimeStatus = offlineStatus();
   readonly buffer = new RingBuffer<ConsoleLine>(HISTORY_SIZE);
@@ -92,6 +101,9 @@ class Instance {
   closeTimer: NodeJS.Timeout | null = null;
   finalized = true;
   readonly assemblers: LineAssembler[] = [];
+  // when the last crashes happened, and the pending restart after one
+  crashTimes: number[] = [];
+  restartTimer: NodeJS.Timeout | null = null;
 
   get active(): boolean {
     return ACTIVE_STATES.has(this.status.state);
@@ -136,6 +148,7 @@ export class ProcessManager implements ServerRuntimeGuard {
       {
         ...(options.readSamples === undefined ? {} : { read: options.readSamples }),
         ...(options.metricsIntervalMs === undefined ? {} : { intervalMs: options.metricsIntervalMs }),
+        adopt: () => this.winePrefixes(),
         log: (error) => this.logger.warn({ err: error }, 'Measuring CPU and memory failed'),
       },
     );
@@ -187,6 +200,7 @@ export class ProcessManager implements ServerRuntimeGuard {
 
   forget(serverId: string): void {
     const instance = this.instances.get(serverId);
+    if (instance !== undefined) this.cancelCrashRestart(instance);
     if (instance !== undefined && !instance.active) this.instances.delete(serverId);
   }
 
@@ -204,6 +218,12 @@ export class ProcessManager implements ServerRuntimeGuard {
 
   async stop(serverId: string): Promise<RuntimeStatus> {
     const instance = this.instances.get(serverId);
+    // "stop" during the wait for a restart after a crash cancels that restart
+    if (instance !== undefined && !instance.active && instance.restartTimer !== null) {
+      this.cancelCrashRestart(instance);
+      this.pushSystem(instance, msg('SERVER_CRASH_RESTART_CANCELLED'));
+      return this.snapshot(instance);
+    }
     if (instance === undefined || !instance.active) throw notRunning();
     this.requestStop(instance, msg('SERVER_STOPPING'));
     return this.snapshot(instance);
@@ -260,6 +280,7 @@ export class ProcessManager implements ServerRuntimeGuard {
   // Graceful stop of everything, force kill of whatever is left. Safe to call more than once.
   async shutdown(timeoutMs: number): Promise<void> {
     this.shuttingDown = true;
+    for (const instance of this.instances.values()) this.cancelCrashRestart(instance);
     const active = [...this.instances.values()].filter((instance) => instance.active);
     for (const instance of active) this.requestStop(instance, msg('SERVER_STOPPING_APP_SHUTDOWN'));
     const settled = Promise.all(active.map((instance) => this.waitForExit(instance)));
@@ -341,6 +362,8 @@ export class ProcessManager implements ServerRuntimeGuard {
       instance.server = server;
       instance.dir = serverDir;
       instance.redact = plan.redact ?? [];
+      instance.winePrefix = plan.winePrefix ?? null;
+      instance.afterKill = plan.afterKill ?? null;
       this.pushSystem(instance, plan.startLine);
       for (const warning of plan.notes) this.pushSystem(instance, msg('START_NOTE', { note: warning }));
       await this.spawnServer(instance, plan.command, plan.args, plan.cwd ?? serverDir, port, plan.env);
@@ -627,7 +650,54 @@ export class ProcessManager implements ServerRuntimeGuard {
       .finally(() => {
         this.settle(instance);
         if (this.activeServerIds().length === 0) this.sampler.stop();
+        if (crashed) void this.restartAfterCrash(instance);
       });
+  }
+
+  // ---- restart after a crash ---------------------------------------------------------------
+
+  pendingCrashRestart(serverId: string): boolean {
+    return (this.instances.get(serverId)?.restartTimer ?? null) !== null;
+  }
+
+  private cancelCrashRestart(instance: Instance): void {
+    if (instance.restartTimer === null) return;
+    clearTimeout(instance.restartTimer);
+    instance.restartTimer = null;
+  }
+
+  // A crashed server with restartOnCrash comes back after a short wait, a few times; a server that keeps crashing
+  // (a broken mod, a damaged world) is left down with a note, so it does not restart forever.
+  private async restartAfterCrash(instance: Instance): Promise<void> {
+    if (this.shuttingDown || instance.restartTimer !== null) return;
+    const row = await this.loadServer(instance.serverId).catch(() => null);
+    if (row === null || !row.restartOnCrash || this.shuttingDown || instance.active) return;
+    const delays = this.options.crashRestartDelaysMs ?? CRASH_RESTART_DELAYS_MS;
+    const now = Date.now();
+    instance.crashTimes = instance.crashTimes.filter((time) => now - time < CRASH_WINDOW_MS);
+    if (instance.crashTimes.length >= delays.length) {
+      this.pushSystem(instance, msg('SERVER_CRASH_GIVE_UP', { count: delays.length, minutes: CRASH_WINDOW_MS / 60_000 }));
+      this.options.bus.emit({ type: 'server.crash-restart', serverId: instance.serverId, attempt: null, max: delays.length, delaySeconds: null });
+      return;
+    }
+    instance.crashTimes.push(now);
+    const attempt = instance.crashTimes.length;
+    const delayMs = delays[attempt - 1] as number;
+    const seconds = Math.round(delayMs / 1000);
+    this.pushSystem(instance, msg('SERVER_CRASH_RESTART', { seconds, attempt, max: delays.length }));
+    this.options.bus.emit({ type: 'server.crash-restart', serverId: instance.serverId, attempt, max: delays.length, delaySeconds: seconds });
+    instance.restartTimer = setTimeout(() => {
+      instance.restartTimer = null;
+      void (async () => {
+        const current = await this.loadServer(instance.serverId).catch(() => null);
+        if (current === null || !current.restartOnCrash || this.shuttingDown || instance.active) return;
+        await this.start(instance.serverId).catch((error: unknown) => {
+          this.logger.warn({ err: error, serverId: instance.serverId }, 'Restart after a crash failed');
+          this.pushSystem(instance, msg('START_FAILED_REASON', { reason: errorMsg(error, msg('UNEXPECTED_ERROR')) }));
+        });
+      })();
+    }, delayMs);
+    instance.restartTimer.unref?.();
   }
 
   private settle(instance: Instance): void {
@@ -697,6 +767,7 @@ export class ProcessManager implements ServerRuntimeGuard {
     } catch (error) {
       this.logger.error({ err: error }, 'The server process could not be stopped');
     }
+    await instance.afterKill?.();
   }
 
   // ---- state + output ----------------------------------------------------------------------
@@ -818,6 +889,14 @@ export class ProcessManager implements ServerRuntimeGuard {
       if (instance.active && instance.status.pid !== null) pids.push(instance.status.pid);
     }
     return pids;
+  }
+
+  private winePrefixes(): Map<string, number> {
+    const prefixes = new Map<string, number>();
+    for (const instance of this.instances.values()) {
+      if (instance.active && instance.status.pid !== null && instance.winePrefix !== null) prefixes.set(instance.winePrefix, instance.status.pid);
+    }
+    return prefixes;
   }
 
   private applyMetrics(metrics: Map<number, ProcessMetrics>): void {

@@ -1,3 +1,4 @@
+import { useExperimentalConsent } from '../games/ExperimentalConsent';
 import { Rocket } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { InstallPanel } from '../components/InstallPanel';
@@ -20,6 +21,7 @@ export function ArkWizard(): ReactNode {
   const { state } = useLive();
   const system = useQuery((signal) => systemApi.system(false, signal), []);
   const [name, setName] = useState('');
+  const experimental = useExperimentalConsent('ark');
   const [map, setMap] = useState('TheIsland');
   const [maxPlayers, setMaxPlayers] = useState(70);
   const [busy, setBusy] = useState(false);
@@ -93,7 +95,8 @@ export function ArkWizard(): ReactNode {
           {(props) => <input {...props} className="input num w-32" type="number" min={1} max={200} value={maxPlayers} onChange={(event) => setMaxPlayers(Number(event.target.value))} />}
         </Field>
         {error === null ? null : <ErrorNotice error={error} />}
-        <Button type="submit" variant="primary" icon={Rocket} loading={busy} disabled={!valid}>
+        {experimental.consent}
+        <Button type="submit" variant="primary" icon={Rocket} loading={busy} disabled={!valid || !experimental.ok}>
           {busy ? a.creating : a.create}
         </Button>
       </form>

@@ -7,7 +7,7 @@
 <service>
   <id>worldfoundry</id>
   <name>WorldFoundry</name>
-  <description>Manages Minecraft servers through a web interface (WorldFoundry).</description>
+  <description>Manages game servers through a web interface (WorldFoundry).</description>
 
   <executable>%BASE%\node\node.exe</executable>
   <arguments>"%BASE%\app\backend\dist\index.js"</arguments>

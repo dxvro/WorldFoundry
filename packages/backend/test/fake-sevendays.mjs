@@ -11,7 +11,10 @@ const xml = readFileSync(configFile, 'utf8');
 const prop = (name) => new RegExp(`name="${name}"\\s+value="([^"]*)"`).exec(xml)?.[1];
 let saved = false;
 const save = () => {
-  const dir = path.join(prop('UserDataFolder'), 'Saves', prop('GameWorld'), prop('GameName'));
+  // like 7 Days to Die 1.0 and later: the save folder comes from -UserDataFolder=, the property in serverconfig.xml is ignored
+  const userData = args.find((arg) => arg.startsWith('-UserDataFolder='))?.slice('-UserDataFolder='.length);
+  if (userData === undefined) throw new Error('-UserDataFolder= is missing');
+  const dir = path.join(userData, 'Saves', prop('GameWorld'), prop('GameName'));
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, 'main.ttw'), 'world');
   saved = true;

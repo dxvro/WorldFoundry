@@ -74,11 +74,16 @@ let env: ServerEnv;
 let port: number;
 const url = (path: string): string => `ws://127.0.0.1:${port}${path}`;
 
+let busBase = 0;
 async function startEnv(options: Parameters<typeof ServerEnv.create>[0] = {}): Promise<void> {
   env = await ServerEnv.create(options);
   await env.app.listen({ host: '127.0.0.1', port: 0 });
   port = (env.app.server.address() as { port: number }).port;
+  // the application's own subscribers (notifications); what the tests count are the sockets on top of them
+  busBase = env.services.bus.listenerCount;
 }
+// bus subscribers of the open sockets
+const socketListeners = (): number => env.services.bus.listenerCount - busBase;
 
 beforeEach(async () => {
   await startEnv();
@@ -182,7 +187,7 @@ describe('console socket', () => {
       await client.close();
     }
     await waitFor(() => env.services.manager.listenerCount(server.id) === 0 || undefined);
-    expect(env.services.bus.listenerCount).toBe(0);
+    expect(socketListeners()).toBe(0);
   });
 });
 
@@ -191,7 +196,7 @@ describe('events socket', () => {
     const client = await new Client(url('/api/events')).open();
     const snapshot = await client.find((m) => m.type === 'snapshot');
     expect(snapshot['servers']).toEqual([]);
-    expect(env.services.bus.listenerCount).toBe(1);
+    expect(socketListeners()).toBe(1);
 
     const server = await env.addServer();
     await env.services.manager.start(server.id);
@@ -210,7 +215,7 @@ describe('events socket', () => {
 
     await client.close();
     await late.close();
-    await waitFor(() => env.services.bus.listenerCount === 0 || undefined);
+    await waitFor(() => socketListeners() === 0 || undefined);
   });
 
   it('answers malformed messages with an error and pings with a pong', async () => {

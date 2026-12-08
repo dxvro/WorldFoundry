@@ -3,6 +3,9 @@ export const password = {
   title: 'Password',
   describeChange: 'Change the password of the web interface',
   describeSet: 'Protect the web interface from unauthorised access',
+  signOutAllTitle: 'Signed-in devices',
+  signOutAllText: 'Every browser that is signed in has to sign in again, this one included. Use it for a lost phone or a computer others use. Scripts with the access token keep working.',
+  signOutAll: 'Sign out on all devices',
   noPasswordTitle: 'No password is set',
   noPasswordText:
     'Anyone who can reach this computer on the network can start servers, run console commands and change settings. Please set a password.',

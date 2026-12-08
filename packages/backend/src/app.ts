@@ -8,7 +8,7 @@ import { registerHostGuard } from './http/host.js';
 import { registerOriginGuard } from './http/origin.js';
 import { registerBackupRoutes } from './http/routes/backups.js';
 import { registerGameRoutes } from './http/routes/games.js';
-import { registerMinecraftOnlyGuard } from './http/minecraft-only.js';
+import { registerGameFeatureGuard } from './http/game-features.js';
 import { registerHealthRoutes } from './http/routes/health.js';
 import { registerJavaRoutes } from './http/routes/java.js';
 import { registerModRoutes } from './http/routes/mods.js';
@@ -22,6 +22,7 @@ import { registerCustomModRoutes } from './http/routes/custom-mods.js';
 import { registerGamePlayerRoutes } from './http/routes/game-players.js';
 import { registerArkModRoutes } from './http/routes/ark-mods.js';
 import { registerNetworkRoutes } from './http/routes/network.js';
+import { registerNotificationRoutes } from './http/routes/notifications.js';
 import { registerPlayerRoutes } from './http/routes/players.js';
 import { registerServerRoutes } from './http/routes/servers.js';
 import { registerSystemRoutes } from './http/routes/system.js';
@@ -51,6 +52,8 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   const app = Fastify({
     logger: { level: config.logLevel },
     forceCloseConnections: true,
+    // behind a reverse proxy (HTTPS): the client address for the login limit and the protocol for the Secure cookie
+    ...(config.trustProxy === undefined || config.trustProxy.length === 0 ? {} : { trustProxy: config.trustProxy }),
     // A world upload of 50 GB or more runs for hours: neither the whole request (Node's default is 5 minutes, Fastify's
     // 0) nor an idle-looking socket may be cut off. Pinned here so a changed default cannot silently break big imports.
     requestTimeout: 0,
@@ -93,11 +96,12 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     for (const client of app.websocketServer?.clients ?? []) client.close(4401, 'Session invalid');
   });
   registerWebSocketRoutes(app, context);
+  registerGameFeatureGuard(app, db);
   registerHealthRoutes(app, context);
   registerGameRoutes(app);
-  registerMinecraftOnlyGuard(app, db);
   registerSystemRoutes(app, context);
   registerNetworkRoutes(app, context);
+  registerNotificationRoutes(app, services.notify);
   registerUpdateRoutes(app, context);
   registerJavaRoutes(app, context);
   registerBackupRoutes(app, context);
@@ -139,7 +143,9 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     services.exports.start();
     services.imports.start();
     services.backupScheduler.start();
+    services.restartScheduler.start();
     services.usage.start();
+    services.notify.start();
     void services.update.start().catch((error: unknown) => app.log.error({ err: error }, 'Starting the update check failed'));
     // after a deliberate restart (network settings) the servers that ran before come back once the autostart is through
     void services.autostart
@@ -156,7 +162,9 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   // safety net for embedders: closing the app never leaves a server process behind
   app.addHook('onClose', async () => {
     services.backupScheduler.stop();
+    services.restartScheduler.stop();
     services.usage.stop();
+    services.notify.stop();
     services.update.stop();
     await services.manager.shutdown(config.stopTimeoutMs + 15_000);
     await services.exports.shutdown();

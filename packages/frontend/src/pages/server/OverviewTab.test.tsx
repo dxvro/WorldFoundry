@@ -43,6 +43,24 @@ describe('the overview of a server', () => {
     expect(within(region).getByRole('link', { name: /Add a mod/ })).toHaveAttribute('href', '/servers/srv-1/mods');
   });
 
+  it('warns when the newest backup failed, until a later one succeeds', async () => {
+    const failed = { ...backups.backups[0], id: 'b2', status: 'failed', kind: 'auto', createdAt: '2026-11-11T08:00:00.000Z', error: 'The world kept changing.', errorRef: { key: 'BACKUP_WORLD_BUSY', params: {} } };
+    mockApi({ ...baseRoutes(serverFixture()), 'GET /api/servers/srv-1/backups': () => ({ body: { ...backups, backups: [backups.backups[0], failed] } }) });
+    render(<App />);
+    const alert = (await screen.findByText(/The last backup failed/)).closest('[role="alert"]') as HTMLElement;
+    expect(alert).toHaveTextContent(/The game kept writing its save files/);
+    expect(within(alert).getByRole('link', { name: 'Open backups' })).toHaveAttribute('href', '/servers/srv-1/backups');
+  });
+
+  it('shows no warning when an older backup failed and a newer one is fine', async () => {
+    const failed = { ...backups.backups[0], id: 'b0', status: 'failed', createdAt: '2026-11-01T08:00:00.000Z', error: 'x', errorRef: null };
+    mockApi({ ...baseRoutes(serverFixture()), 'GET /api/servers/srv-1/backups': () => ({ body: { ...backups, backups: [failed, backups.backups[0]] } }) });
+    render(<App />);
+    const region = await screen.findByRole('region', { name: 'Overview' });
+    await waitFor(() => expect(within(region).getByText('Last backup').nextElementSibling).not.toHaveTextContent('None yet'));
+    expect(screen.queryByText(/The last backup failed/)).not.toBeInTheDocument();
+  });
+
   it('keeps one main button and puts restart and force stop into the "…" menu', async () => {
     api = mockApi({ ...baseRoutes(serverFixture({ status: online })), 'POST /api/servers/srv-1/restart': () => ({ body: { status: online, warnings: [] } }) });
     const user = userEvent.setup();

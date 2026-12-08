@@ -8,6 +8,9 @@ export const console = {
     exitCode: (code: number) => `Exit code ${code}.`,
     lastLines: 'Last lines',
     lastLinesLabel: 'Last lines before the crash',
+    restarting: (seconds: number, attempt: number, max: number) => `It starts again automatically in ${seconds} seconds (attempt ${attempt} of ${max}).`,
+    cancelRestart: 'Cancel restart',
+    gaveUp: (max: number) => `It crashed ${max} times in a row and is not started again automatically.`,
   },
   connection: {
     connecting: 'Console connecting …',

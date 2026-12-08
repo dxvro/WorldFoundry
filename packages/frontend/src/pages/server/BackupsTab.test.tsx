@@ -26,7 +26,7 @@ const backup = (id: string, overrides: Record<string, unknown> = {}): Record<str
 
 const OFF_SCHEDULE = { mode: 'off', intervalHours: null, times: [], everyDays: 1, timeZone: 'UTC', keepLast: 7, includeConfig: false, nextRunAt: null };
 const listBody = (backups: Array<Record<string, unknown>>, schedule: Record<string, unknown> = OFF_SCHEDULE): { body: unknown } => ({
-  body: { backups, schedule, totalBytes: backups.reduce((sum, entry) => sum + Number(entry['sizeBytes']), 0), freeBytes: 50 * 1024 ** 3, running: false },
+  body: { backups, schedule, totalBytes: backups.reduce((sum, entry) => sum + Number(entry['sizeBytes']), 0), freeBytes: 50 * 1024 ** 3, running: false, whileRunning: 'pause' },
 });
 
 let api: MockApi;
@@ -142,6 +142,25 @@ describe('backups tab', () => {
     expect(within(manual).getByRole('button', { name: 'Restore' })).toBeDisabled();
     expect(screen.getByText(/saving pauses briefly/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create backup' })).toBeEnabled();
+  });
+
+  it('asks before a backup that restarts a running server of a game without a save command', async () => {
+    api = mockApi({
+      ...baseRoutes(serverFixture({ game: 'valheim', loader: 'vanilla', mcVersion: '', loaderVersion: null, port: 2456, status: { ...offline, state: 'online', pid: 1, startedAt: Date.now(), port: 2456 } })),
+      'GET /api/servers/srv-1/backups': () => ({ body: { ...(listBody([]).body as object), whileRunning: 'restart', schedule: { ...OFF_SCHEDULE, mode: 'hours', intervalHours: 6 } } }),
+      'POST /api/servers/srv-1/backups': () => ({ status: 202, body: { backup: backup('b9', { status: 'running' }) } }),
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByText(/the server stops briefly/)).toBeInTheDocument();
+    expect(screen.getByText(/the backup waits, at most 3 hours/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create backup' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Restart the server for the backup?' });
+    expect(api.callsTo('POST /api/servers/srv-1/backups')).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Stop, back up and start' }));
+    await waitFor(() => expect(api.callsTo('POST /api/servers/srv-1/backups')).toHaveLength(1));
+    expect(api.callsTo('POST /api/servers/srv-1/backups')[0]?.body).toEqual({ includeConfig: false, restart: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('refuses to start a backup while the server starts or stops', async () => {

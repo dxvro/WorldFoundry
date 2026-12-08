@@ -152,6 +152,9 @@ export class PalworldAdapter implements GameAdapter {
   readonly customMods = palworldCustomMods;
   // no console input: save and shutdown go through the REST API, SIGINT is the fallback
   readonly stopCommand = null;
+  announce(text: string): string {
+    return `broadcast ${text}`;
+  }
   readonly stopSignal = 'SIGINT' as const;
   readonly playerActions = [
     { id: 'kick', label: 'Kick', confirm: false, command: (name: string) => `kick ${name}` },
@@ -333,6 +336,7 @@ export class PalworldAdapter implements GameAdapter {
       configFiles: [],
       configDirs: ['Config'],
       live: false,
+      saveCommand: 'save',
       validateLevel: (level) => {
         if (level !== 'SaveGames') throw new AppError(422, 'BACKUP_INVALID', 'The backup does not belong to a Palworld server.');
         return level;

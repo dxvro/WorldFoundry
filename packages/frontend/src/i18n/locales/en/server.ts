@@ -24,6 +24,8 @@ export const server = {
     lastBackup: 'Last backup',
     noBackup: 'None yet',
   },
+  backupFailed: (time: string) => `The last backup failed (${time}).`,
+  openBackups: 'Open backups',
   recent: 'Last console lines',
   recentEmpty: 'No output yet. The lines appear here once the server runs.',
   openConsole: 'Open console',

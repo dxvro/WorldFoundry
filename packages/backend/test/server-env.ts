@@ -152,11 +152,14 @@ export interface EnvOptions {
   portProbe?: ServiceOptions['portProbe'];
   installerTimeoutMs?: number;
   startWarningMs?: number;
+  crashRestartDelaysMs?: number[];
   // replaces the fake Java service, e.g. one with a managed-runtime installer
   javaService?: (dataDir: string) => JavaService;
   freeSpace?: ServiceOptions['freeSpace'];
   saveTimings?: ServiceOptions['saveTimings'];
+  notifyFetch?: typeof fetch;
   backupCheckMs?: number;
+  restartCheckMs?: number;
   config?: Partial<AppConfig>;
   // network settings (interfaces, host name, config-file defaults), restart handler and password hashing cost
   network?: ServiceOptions['network'];
@@ -211,6 +214,7 @@ export class ServerEnv {
       java: options.javaService?.(config.dataDir) ?? fakeJava(options.java ?? DEFAULT_JAVA),
       ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
       ...(options.saveTimings === undefined ? {} : { saveTimings: options.saveTimings }),
+      ...(options.notifyFetch === undefined ? {} : { notifyFetch: options.notifyFetch }),
       spawner,
       installerRunner: installer.runner,
       ...(options.update === undefined ? {} : { update: options.update }),
@@ -227,8 +231,10 @@ export class ServerEnv {
         metricsIntervalMs: 200,
         loginFailureDelayMs: 0,
         backupCheckMs: options.backupCheckMs ?? 0,
+        restartCheckMs: options.restartCheckMs ?? 0,
         ...(options.installerTimeoutMs === undefined ? {} : { installerTimeoutMs: options.installerTimeoutMs }),
         ...(options.startWarningMs === undefined ? {} : { startWarningMs: options.startWarningMs }),
+        ...(options.crashRestartDelaysMs === undefined ? {} : { crashRestartDelaysMs: options.crashRestartDelaysMs }),
       },
     });
     const env = new ServerEnv(t, app, config, javaPath, spawner, upstream, installer, modrinth);

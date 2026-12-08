@@ -6,7 +6,7 @@ import { PasswordStore } from '../src/auth/store.js';
 import { runCli, type CliIo } from '../src/cli.js';
 import { openDb } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrate.js';
-import { LoginLimiter } from '../src/http/auth.js';
+import { Auth, LoginLimiter, SESSION_IDLE_MS, type SessionRecord, type SessionSource } from '../src/http/auth.js';
 import { ServerEnv, scratchDir, waitFor } from './server-env.js';
 
 interface ErrorBody {
@@ -85,7 +85,7 @@ describe('web password and machine token', () => {
 
   it('starts with the token as the web password and reports which credential the login asks for', async () => {
     await start();
-    expect((await env.call('GET', '/api/auth/status')).body).toEqual({ authRequired: true, authenticated: false, credential: 'token' });
+    expect((await env.call('GET', '/api/auth/status')).body).toEqual({ authRequired: true, authenticated: false, credential: 'token', role: null });
     const ok = await login(TOKEN);
     expect(ok.status).toBe(200);
     expect(cookieOf(ok.headers)).toMatch(/^cm_session=[0-9a-f]{64}$/);
@@ -96,11 +96,11 @@ describe('web password and machine token', () => {
     await start();
     const sessionA = cookieOf((await login(TOKEN)).headers);
     const sessionB = cookieOf((await login(TOKEN)).headers);
-    expect(sessionA).toBe(sessionB); // same credential, same cookie value: this is what the change revokes
+    expect(sessionA).not.toBe(sessionB); // every sign-in is a session of its own; the change revokes them all
 
     const res = await change({ currentPassword: TOKEN, newPassword: 'a new password' }, { Cookie: sessionA });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ authRequired: true, authenticated: true, credential: 'password' });
+    expect(res.body).toEqual({ authRequired: true, authenticated: true, credential: 'password', role: 'owner' });
     const fresh = cookieOf(res.headers);
     expect(fresh).toMatch(/^cm_session=[0-9a-f]{64}$/);
     expect(fresh).not.toBe(sessionA);
@@ -108,7 +108,7 @@ describe('web password and machine token', () => {
     // the old cookie (own earlier cookie and "other browsers" alike) is dead, the new one works
     expect((await env.call<ErrorBody>('GET', '/api/servers', undefined, { Cookie: sessionB })).status).toBe(401);
     expect((await env.call('GET', '/api/servers', undefined, { Cookie: fresh })).status).toBe(200);
-    expect((await env.call('GET', '/api/auth/status', undefined, { Cookie: fresh })).body).toEqual({ authRequired: true, authenticated: true, credential: 'password' });
+    expect((await env.call('GET', '/api/auth/status', undefined, { Cookie: fresh })).body).toEqual({ authRequired: true, authenticated: true, credential: 'password', role: 'owner' });
 
     // the token no longer opens the web login, the password does
     const refused = await login(TOKEN);
@@ -168,7 +168,7 @@ describe('web password and machine token', () => {
 
   it('lets an open installation (no token) choose a first password, which switches the login on', async () => {
     await start({ token: null });
-    expect((await env.call('GET', '/api/auth/status')).body).toEqual({ authRequired: false, authenticated: true, credential: 'none' });
+    expect((await env.call('GET', '/api/auth/status')).body).toEqual({ authRequired: false, authenticated: true, credential: 'none', role: 'owner' });
     expect((await env.call('GET', '/api/servers')).status).toBe(200);
     const set = await change({ newPassword: 'my first password' }, {});
     expect(set.status).toBe(200);
@@ -310,5 +310,159 @@ describe('command line reset', () => {
     } finally {
       await env.close();
     }
+  });
+});
+
+describe('sessions', () => {
+  class MemorySessions implements SessionSource {
+    rows = new Map<string, SessionRecord>();
+    load = async (): Promise<SessionRecord[]> => [...this.rows.values()].map((row) => ({ ...row }));
+    insert = async (record: SessionRecord): Promise<void> => {
+      this.rows.set(record.id, { ...record });
+    };
+    touch = async (id: string, lastSeenAt: number, expiresAt: number): Promise<void> => {
+      const row = this.rows.get(id);
+      if (row !== undefined) this.rows.set(id, { ...row, lastSeenAt, expiresAt });
+    };
+    remove = async (ids: readonly string[]): Promise<void> => {
+      for (const id of ids) this.rows.delete(id);
+    };
+    removeAll = async (): Promise<void> => {
+      this.rows.clear();
+    };
+  }
+  const request = (cookie: string) => ({ headers: { cookie } }) as unknown as Parameters<Auth['isAuthenticated']>[0];
+  const cookieValue = (header: string): string => (header.split(';')[0] ?? '').split('=')[1] ?? '';
+
+  it('survives a restart, ends after 30 idle days, and use moves the end', async () => {
+    let now = 1_000_000;
+    const store = new MemorySessions();
+    const first = new Auth({ token: TOKEN, sessions: store, now: () => now });
+    const value = cookieValue(await first.loginCookie());
+    expect(value).toMatch(/^[0-9a-f]{64}$/);
+    // only the hash is stored, never the cookie value
+    expect([...store.rows.keys()]).not.toContain(value);
+
+    const second = new Auth({ token: TOKEN, sessions: store, now: () => now });
+    await second.refreshIfStale();
+    expect(second.isAuthenticated(request(`cm_session=${value}`))).toBe(true);
+
+    now += SESSION_IDLE_MS - 1000;
+    expect(second.isAuthenticated(request(`cm_session=${value}`))).toBe(true);
+    now += SESSION_IDLE_MS - 1000;
+    expect(second.isAuthenticated(request(`cm_session=${value}`))).toBe(true);
+    now += SESSION_IDLE_MS + 1;
+    expect(second.isAuthenticated(request(`cm_session=${value}`))).toBe(false);
+  });
+
+  it('a token change in the configuration ends the sessions of the old token', async () => {
+    const store = new MemorySessions();
+    const value = cookieValue(await new Auth({ token: TOKEN, sessions: store }).loginCookie());
+    const changed = new Auth({ token: 'another-token-123', sessions: store });
+    await changed.refreshIfStale();
+    expect(changed.isAuthenticated(request(`cm_session=${value}`))).toBe(false);
+  });
+});
+
+describe('signing out', () => {
+  let env: ServerEnv;
+  afterEach(async () => {
+    await env?.close();
+  });
+  const cookieOf = (headers: Record<string, unknown>): string => {
+    const header = headers['set-cookie'];
+    return (Array.isArray(header) ? String(header[0]) : String(header)).split(';')[0] ?? '';
+  };
+
+  it('logout ends that session for good, logout-all ends every session but keeps the token', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN });
+    const login = async (): Promise<string> => cookieOf((await env.call('POST', '/api/auth/login', { token: TOKEN })).headers);
+    const a = await login();
+    const b = await login();
+    const c = await login();
+    expect((await env.call('POST', '/api/auth/logout', undefined, { cookie: a })).status).toBe(200);
+    // a copy of the cookie kept somewhere does not work after the logout
+    expect((await env.call('GET', '/api/servers', undefined, { cookie: a })).status).toBe(401);
+    expect((await env.call('GET', '/api/servers', undefined, { cookie: b })).status).toBe(200);
+
+    expect((await env.call('POST', '/api/auth/logout-all', undefined, { cookie: a })).status).toBe(401);
+    expect((await env.call('POST', '/api/auth/logout-all', undefined, { cookie: b })).status).toBe(200);
+    for (const cookie of [b, c]) expect((await env.call('GET', '/api/servers', undefined, { cookie })).status).toBe(401);
+    expect((await env.call('GET', '/api/servers', undefined, { authorization: `Bearer ${TOKEN}` })).status).toBe(200);
+    expect((await env.call('GET', '/api/servers', undefined, { cookie: await login() })).status).toBe(200);
+  });
+
+  it('marks the cookie Secure only when a trusted proxy says the browser used HTTPS', async () => {
+    const setCookie = async (headers: Record<string, string>): Promise<string> => {
+      const res = await env.app.inject({ method: 'POST', url: '/api/auth/login', payload: { token: TOKEN }, headers: { host: 'localhost', ...headers } });
+      return String(res.headers['set-cookie']);
+    };
+    env = await ServerEnv.create({ authToken: TOKEN });
+    // without TRUST_PROXY the header of anyone is ignored
+    expect(await setCookie({ 'x-forwarded-proto': 'https' })).not.toMatch(/Secure/);
+    await env.close();
+    env = await ServerEnv.create({ authToken: TOKEN, config: { trustProxy: ['127.0.0.1'] } });
+    expect(await setCookie({ 'x-forwarded-proto': 'https' })).toMatch(/; Secure$/);
+    expect(await setCookie({})).not.toMatch(/Secure/);
+  });
+});
+
+describe('guests', () => {
+  let env: ServerEnv;
+  afterEach(async () => {
+    await env?.close();
+  });
+  const cookieOf = (headers: Record<string, unknown>): string => {
+    const header = headers['set-cookie'];
+    return (Array.isArray(header) ? String(header[0]) : String(header)).split(';')[0] ?? '';
+  };
+
+  it('sign in with their own password and may only see servers and start, stop or restart them', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN });
+    const owner = { authorization: `Bearer ${TOKEN}` };
+    expect((await env.call('GET', '/api/auth/guest', undefined, owner)).body).toEqual({ enabled: false, available: true });
+    expect((await env.call('POST', '/api/auth/login', { password: 'friends-pass-1' })).status).toBe(401);
+    expect((await env.call('PUT', '/api/auth/guest', { password: 'abc' }, owner)).status).toBe(422);
+    expect((await env.call('PUT', '/api/auth/guest', { password: TOKEN }, owner)).body).toMatchObject({ error: { code: 'GUEST_PASSWORD_SAME' } });
+    expect((await env.call('PUT', '/api/auth/guest', { password: 'friends-pass-1' }, owner)).body).toEqual({ enabled: true, available: true });
+
+    const login = await env.call<{ role: string }>('POST', '/api/auth/login', { password: 'friends-pass-1' });
+    expect(login.body.role).toBe('guest');
+    const guest = { cookie: cookieOf(login.headers) };
+    expect((await env.call('GET', '/api/auth/status', undefined, guest)).body).toMatchObject({ authenticated: true, role: 'guest' });
+    // nothing that shows settings or changes them
+    for (const [method, url] of [
+      ['GET', '/api/servers'],
+      ['GET', '/api/system'],
+      ['GET', '/api/auth/guest'],
+      ['PUT', '/api/auth/guest'],
+      ['POST', '/api/auth/password'],
+      ['POST', '/api/auth/logout-all'],
+      ['POST', '/api/servers'],
+      ['GET', '/api/servers/x/console/history'],
+      ['POST', '/api/servers/x/command'],
+      ['DELETE', '/api/servers/x'],
+      ['GET', '/api/nothing-here'],
+    ] as const) {
+      expect((await env.call(method, url, method === 'GET' || method === 'DELETE' ? undefined : {}, guest)).status, url).toBe(403);
+    }
+    expect((await env.call<{ servers: unknown[] }>('GET', '/api/guest/servers', undefined, guest)).status).toBe(200);
+    // start is allowed: an unknown server is simply not found
+    expect((await env.call('POST', '/api/servers/x/start', undefined, guest)).status).toBe(404);
+
+    // a new guest password ends the guest sessions; the owner stays signed in
+    const ownerCookie = { cookie: cookieOf((await env.call('POST', '/api/auth/login', { token: TOKEN })).headers) };
+    await env.call('PUT', '/api/auth/guest', { password: 'friends-pass-2' }, owner);
+    expect((await env.call('GET', '/api/guest/servers', undefined, guest)).status).toBe(401);
+    expect((await env.call('GET', '/api/servers', undefined, ownerCookie)).status).toBe(200);
+    // switched off: the guest password no longer works
+    await env.call('PUT', '/api/auth/guest', { password: null }, owner);
+    expect((await env.call('POST', '/api/auth/login', { password: 'friends-pass-2' })).status).toBe(401);
+  });
+
+  it('do not exist without a login', async () => {
+    env = await ServerEnv.create();
+    expect((await env.call('GET', '/api/auth/guest')).body).toEqual({ enabled: false, available: false });
+    expect((await env.call('PUT', '/api/auth/guest', { password: 'friends-pass-1' })).body).toMatchObject({ error: { code: 'GUEST_NEEDS_LOGIN' } });
   });
 });

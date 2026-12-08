@@ -137,13 +137,16 @@ fi
 
 # SteamCMD (Valheim, V Rising, Project Zomboid, ARK, Palworld, 7 Days to Die, Satisfactory) is a 32-bit program on
 # Linux and does not start without the 32-bit C libraries, which a fresh server system often lacks. They are installed
-# with the package manager where WorldFoundry knows the names. This never stops the installation or the update: when
-# it fails, the summary says how to do it by hand.
+# with the package manager where WorldFoundry knows the names. The games that only have a Windows server (V Rising,
+# ARK: Survival Ascended) run through GE-Proton, which needs the Vulkan loader (libvulkan.so.1) even without a GPU.
+# This never stops the installation or the update: when it fails, the summary says how to do it by hand.
 steam_note=""
+APT_GAME_LIBS="lib32gcc-s1 libvulkan1"
+DNF_GAME_LIBS="glibc.i686 libstdc++.i686 vulkan-loader"
 steam_libs_present() {
   case "$1" in
-    apt) dpkg-query -W -f='${Status}' lib32gcc-s1 2>/dev/null | grep -q 'install ok installed' ;;
-    dnf) rpm -q glibc.i686 libstdc++.i686 >/dev/null 2>&1 ;;
+    apt) for pkg in $APT_GAME_LIBS; do dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' || return 1; done ;;
+    dnf) rpm -q $DNF_GAME_LIBS >/dev/null 2>&1 ;;
     *) return 1 ;;
   esac
 }
@@ -151,28 +154,28 @@ install_steam_libs() {
   [ "$machine_target" = linux-x64 ] || return 0
   if command -v apt-get >/dev/null 2>&1 && command -v dpkg-query >/dev/null 2>&1; then
     steam_libs_present apt && return 0
-    info "Installing the 32-bit libraries for SteamCMD (lib32gcc-s1) ..."
+    info "Installing the libraries for SteamCMD and Proton ($APT_GAME_LIBS) ..."
     # an empty package list (fresh system, container) needs one update first
-    if ! DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -q --no-install-recommends lib32gcc-s1 >/dev/null 2>&1; then
+    if ! DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -q --no-install-recommends $APT_GAME_LIBS >/dev/null 2>&1; then
       DEBIAN_FRONTEND=noninteractive timeout 600 apt-get update -q >/dev/null 2>&1 || true
-      DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -q --no-install-recommends lib32gcc-s1 >/dev/null 2>&1 || true
+      DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -q --no-install-recommends $APT_GAME_LIBS >/dev/null 2>&1 || true
     fi
     if steam_libs_present apt; then
-      steam_note="32-bit libraries for SteamCMD installed (lib32gcc-s1)."
+      steam_note="Libraries for SteamCMD and Proton installed ($APT_GAME_LIBS)."
     else
-      steam_note="The 32-bit libraries for SteamCMD could not be installed. Steam game servers need them: sudo apt install lib32gcc-s1"
+      steam_note="The libraries for SteamCMD and Proton could not be installed. Steam game servers need them: sudo apt install $APT_GAME_LIBS"
     fi
   elif command -v dnf >/dev/null 2>&1 && command -v rpm >/dev/null 2>&1; then
     steam_libs_present dnf && return 0
-    info "Installing the 32-bit libraries for SteamCMD (glibc.i686, libstdc++.i686) ..."
-    timeout 600 dnf install -y -q glibc.i686 libstdc++.i686 >/dev/null 2>&1 || true
+    info "Installing the libraries for SteamCMD and Proton ($DNF_GAME_LIBS) ..."
+    timeout 600 dnf install -y -q $DNF_GAME_LIBS >/dev/null 2>&1 || true
     if steam_libs_present dnf; then
-      steam_note="32-bit libraries for SteamCMD installed (glibc.i686, libstdc++.i686)."
+      steam_note="Libraries for SteamCMD and Proton installed ($DNF_GAME_LIBS)."
     else
-      steam_note="The 32-bit libraries for SteamCMD could not be installed. Steam game servers need them: sudo dnf install glibc.i686 libstdc++.i686"
+      steam_note="The libraries for SteamCMD and Proton could not be installed. Steam game servers need them: sudo dnf install $DNF_GAME_LIBS"
     fi
   else
-    steam_note="Steam game servers need the 32-bit C libraries of your distribution for SteamCMD (on Debian and Ubuntu: lib32gcc-s1)."
+    steam_note="Steam game servers need the 32-bit C libraries of your distribution for SteamCMD and the Vulkan loader for Proton (on Debian and Ubuntu: lib32gcc-s1 libvulkan1)."
   fi
 }
 if [ "$STEAM_LIBS" -eq 1 ]; then install_steam_libs; fi

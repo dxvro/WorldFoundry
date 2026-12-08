@@ -5,7 +5,7 @@ import { lstat, mkdir, readFile, readdir, rm, rmdir, stat, writeFile } from 'nod
 import path from 'node:path';
 import { z } from 'zod';
 import { extractTarGz, writeTarGz, type TarSource } from '../archive/tar.js';
-import type { BackupDto, BackupListResponse, BackupSchedule } from '../contract.js';
+import type { BackupDto, BackupListResponse, BackupSchedule, BackupWhileRunning } from '../contract.js';
 import { errorMsg } from '../http/errors.js';
 import { joinMsgs, msg, parseRef, serializeRef, type MessageRef, type Msg, type Text } from '../messages.js';
 import type { Db } from '../db/client.js';
@@ -21,7 +21,7 @@ import { rethrowFsError } from '../mods/fs-errors.js';
 import type { ProcessManager } from '../process/manager.js';
 import { MAX_EVERY_DAYS, MAX_TIMES_PER_DAY, TIME_OF_DAY, isTimeZone, localDay, nextSlot, normalizeTimes, parseCalendar, systemTimeZone, type BackupCalendar } from './calendar.js';
 import { DEFAULT_SAVE_TIMINGS, SaveSession, type SaveTimings } from './save.js';
-import { MANIFEST_NAME, collectLayout, hasLayoutData, minecraftLayout, newestChange, type BackupLayout } from './world.js';
+import { MANIFEST_NAME, collectLayout, hasLayoutData, minecraftLayout, newestChange, snapshotSmallFiles, type BackupLayout, type Collected } from './world.js';
 
 export const BACKUP_SCHEDULE_MODES = ['off', 'hours', 'times'] as const;
 export type BackupScheduleMode = (typeof BACKUP_SCHEDULE_MODES)[number];
@@ -57,6 +57,26 @@ const MIB = 1024 * 1024;
 const COMPRESSION_ESTIMATE = WORLD_COMPRESSION_ESTIMATE;
 const KEEP_FAILED_AUTO = 5;
 const BUSY_STATES: ReadonlySet<string> = new Set(['preparing', 'starting', 'stopping']);
+// how often a backup through the game's save command is tried when the game writes its files during the copy
+const SAVE_ATTEMPTS = 3;
+// a scheduled backup that needs a restart waits this long at most while players are online
+export const RESTART_POSTPONE_MAX_MS = 3 * 3_600_000;
+
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function whileRunningOf(layout: Pick<BackupLayout, 'live' | 'saveCommand'>): BackupWhileRunning {
+  if (layout.live) return 'pause';
+  return layout.saveCommand === undefined ? 'restart' : 'save';
+}
+
+const needsStop = (): AppError =>
+  new AppError(409, 'BACKUP_NEEDS_STOP', 'This game has no save command: the server has to restart for a backup. Stop it first, or allow the short restart.');
+
+// the game rewrote or replaced a file while it was copied
+function changedDuringCopy(error: unknown): boolean {
+  if (error instanceof AppError) return error.code === 'ARCHIVE_SOURCE_CHANGED';
+  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
+}
 
 export interface BackupServiceOptions {
   db: Db;
@@ -109,6 +129,8 @@ const stamp = (date: Date): string => date.toISOString().replace(/\.\d{3}Z$/, 'Z
 
 export class BackupService {
   private readonly jobs = new Map<string, Promise<void>>();
+  // servers whose scheduled backup waits for the players to leave (announced once)
+  private readonly postponed = new Set<string>();
   private readonly logger: Logger;
   private readonly freeSpace: FreeSpaceReader;
   private readonly timings: SaveTimings;
@@ -211,6 +233,9 @@ export class BackupService {
       totalBytes: rows.reduce((sum, row) => sum + row.sizeBytes, 0),
       freeBytes: await this.freeSpace(this.options.backupsDir),
       running: this.jobs.has(serverId),
+      // a damaged layout (an invalid level-name) must not hide the list; the start of a backup reports it. "restart"
+      // is the careful guess: the interface asks first, and the backend decides by the real layout anyway.
+      whileRunning: await this.layoutOf(server).then(whileRunningOf, (): BackupWhileRunning => (server.game === 'minecraft' ? 'pause' : 'restart')),
     };
   }
 
@@ -250,8 +275,9 @@ export class BackupService {
 
   // ---- creating ----------------------------------------------------------------------------
 
-  // Validates, records the backup as "running" and returns at once; the archive is written in the background
-  async start(serverId: string, kind: Exclude<BackupKind, 'safety'>, includeConfig?: boolean): Promise<BackupDto> {
+  // Validates, records the backup as "running" and returns at once; the archive is written in the background.
+  // `restart`: a running server of a game without a save command may be stopped for the backup and started again.
+  async start(serverId: string, kind: Exclude<BackupKind, 'safety'>, includeConfig?: boolean, options: { restart?: boolean } = {}): Promise<BackupDto> {
     if (this.abort.signal.aborted) throw new AppError(503, 'SHUTTING_DOWN', 'The application is shutting down.');
     if (this.jobs.has(serverId)) throw new AppError(409, 'BACKUP_IN_PROGRESS', 'A backup is already running for this server.');
     let release: () => void = () => undefined;
@@ -268,10 +294,10 @@ export class BackupService {
       const layout = await this.layoutOf(server);
       const withConfig = (includeConfig ?? server.backupIncludeConfig) && layout.configFiles.length + layout.configDirs.length > 0;
       const level = layout.levelName;
-      if (!layout.live && this.options.manager.isRunning(serverId)) {
-        throw new AppError(409, 'BACKUP_NEEDS_STOP', 'This game can only be backed up while the server is stopped. Please stop it first.');
-      }
-      if (!(await hasLayoutData(layout, level, withConfig))) {
+      const restart = whileRunningOf(layout) === 'restart' && this.options.manager.isRunning(serverId);
+      if (restart && options.restart !== true) throw needsStop();
+      // a server that is stopped for the backup may write its world only while stopping; process() checks again then
+      if (!restart && !(await hasLayoutData(layout, level, withConfig))) {
         throw new AppError(
           409,
           'BACKUP_NOTHING_TO_SAVE',
@@ -279,8 +305,8 @@ export class BackupService {
         );
       }
       const row = await this.insertRow(server, kind, withConfig, null);
-      const job: Promise<void> = this.options.lock
-        .run(serverId, () => this.process(row))
+      const run = (): Promise<unknown> => this.options.lock.run(serverId, () => this.process(row));
+      const job: Promise<void> = (restart ? this.withRestart(row, run) : run())
         .then(
           () => undefined,
           () => undefined,
@@ -301,8 +327,8 @@ export class BackupService {
   }
 
   // runs one backup to completion (scheduler)
-  async startAndWait(serverId: string, kind: Exclude<BackupKind, 'safety'>): Promise<BackupDto> {
-    const dto = await this.start(serverId, kind);
+  async startAndWait(serverId: string, kind: Exclude<BackupKind, 'safety'>, options: { restart?: boolean } = {}): Promise<BackupDto> {
+    const dto = await this.start(serverId, kind, undefined, options);
     await this.jobs.get(serverId);
     return toBackupDto(await this.backupRow(serverId, dto.id));
   }
@@ -376,7 +402,8 @@ export class BackupService {
       await mkdir(dir, { recursive: true });
       const state = manager.status(row.serverId).state;
       const live = state === 'online';
-      if (live && !layout.live) throw new AppError(409, 'BACKUP_NEEDS_STOP', 'This game can only be backed up while the server is stopped. Please stop it first.');
+      const mode = whileRunningOf(layout);
+      if (live && mode === 'restart') throw needsStop();
       if (!live && state !== 'offline' && state !== 'crashed') {
         throw new AppError(409, 'BACKUP_SERVER_BUSY', 'The server is starting or stopping. Please wait until it is running or stopped.');
       }
@@ -391,27 +418,15 @@ export class BackupService {
       await assertFreeSpace(this.freeSpace, dir, Math.ceil(collected.rawBytes * COMPRESSION_ESTIMATE) + 64 * MIB, 'backup');
 
       let saveOnConfirmed = true;
-      if (live) session = new SaveSession(manager, row.serverId, this.timings);
+      if (live && mode === 'pause') session = new SaveSession(manager, row.serverId, this.timings);
       try {
         if (session !== null) {
           await session.freeze();
           // chunks may have been created while the server flushed, so the list is built after the flush
-          collected = await collectLayout(layout, row.levelName, row.includesConfig);
+          collected = await snapshotSmallFiles(await collectLayout(layout, row.levelName, row.includesConfig));
         }
-        const manifest: Manifest & { createdAt: string; kind: BackupKind; serverId: string } = {
-          format: 1,
-          levelName: row.levelName,
-          worlds: collected.worlds,
-          configItems: collected.configItems,
-          createdAt: row.createdAt.toISOString(),
-          kind: row.kind,
-          serverId: row.serverId,
-        };
-        const sources: TarSource[] = [
-          { kind: 'bytes', name: MANIFEST_NAME, data: Buffer.from(JSON.stringify(manifest, null, 2)), mtimeMs: row.createdAt.getTime(), mode: 0o644 },
-          ...collected.sources,
-        ];
-        await writeTarGz(part, sources, { checkpoint: this.checkpoint(row.serverId, live) });
+        if (live && mode === 'save') collected = await this.writeSaved(row, layout, part);
+        else await this.writeArchive(row, collected, part, live);
       } finally {
         if (session !== null) saveOnConfirmed = await session.resume();
       }
@@ -452,6 +467,102 @@ export class BackupService {
       throw error;
     } finally {
       session?.close();
+    }
+  }
+
+  private async writeArchive(row: Backup, collected: Collected, part: string, live: boolean): Promise<void> {
+    const manifest: Manifest & { createdAt: string; kind: BackupKind; serverId: string } = {
+      format: 1,
+      levelName: row.levelName,
+      worlds: collected.worlds,
+      configItems: collected.configItems,
+      createdAt: row.createdAt.toISOString(),
+      kind: row.kind,
+      serverId: row.serverId,
+    };
+    const sources: TarSource[] = [
+      { kind: 'bytes', name: MANIFEST_NAME, data: Buffer.from(JSON.stringify(manifest, null, 2)), mtimeMs: row.createdAt.getTime(), mode: 0o644 },
+      ...collected.sources,
+    ];
+    await writeTarGz(part, sources, { checkpoint: this.checkpoint(row.serverId, live) });
+  }
+
+  // A running game with a save command: save, wait until the save files are quiet, copy them, and check that nothing
+  // changed during the copy. A game that writes in between (an autosave) is asked again, at most SAVE_ATTEMPTS times.
+  private async writeSaved(row: Backup, layout: BackupLayout, part: string): Promise<Collected> {
+    const changeOf = (): Promise<number> => newestChange(layout.root, row.levelName, layout.worlds);
+    for (let attempt = 1; ; attempt++) {
+      await this.saveAndSettle(row.serverId, layout, changeOf);
+      const before = await changeOf();
+      const collected = await collectLayout(layout, row.levelName, row.includesConfig);
+      try {
+        await this.writeArchive(row, collected, part, true);
+        if ((await changeOf()) === before) return collected;
+      } catch (error) {
+        if (!changedDuringCopy(error)) throw error;
+      }
+      await rm(part, { force: true });
+      if (attempt >= SAVE_ATTEMPTS) {
+        throw new AppError(409, 'BACKUP_WORLD_BUSY', 'The game kept writing its save files during the backup. Please try again in a few minutes.');
+      }
+      this.logger.info({ serverId: row.serverId, attempt }, 'Save files changed during the backup; saving and copying again');
+    }
+  }
+
+  private async saveAndSettle(serverId: string, layout: BackupLayout, changeOf: () => Promise<number>): Promise<void> {
+    const { manager } = this.options;
+    const quietMs = this.timings.quietMs ?? 5_000;
+    const pollMs = this.timings.pollMs ?? 1_000;
+    const deadline = Date.now() + (this.timings.quietMaxMs ?? 180_000);
+    const checkpoint = this.checkpoint(serverId, true);
+    manager.announce(serverId, msg('BACKUP_SAVING'));
+    try {
+      await manager.sendCommand(serverId, layout.saveCommand as string);
+    } catch (error) {
+      checkpoint();
+      if (error instanceof AppError && error.statusCode < 500) throw error;
+      throw new AppError(502, 'BACKUP_SAVE_COMMAND_FAILED', 'The server did not take the save command, so no backup was made.');
+    }
+    // The game writes in the background; the copy starts once the newest change is quietMs old. A game that never
+    // gets quiet is copied anyway after quietMaxMs: the check around the copy decides whether it is consistent.
+    let last = await changeOf();
+    let quietSince = Date.now();
+    while (Date.now() < deadline) {
+      await delay(pollMs);
+      checkpoint();
+      const now = await changeOf();
+      if (now !== last) {
+        last = now;
+        quietSince = Date.now();
+      } else if (Date.now() - quietSince >= quietMs) {
+        return;
+      }
+    }
+  }
+
+  // A running game without a save command: stop it, back up, start it again, even when the backup failed.
+  private async withRestart(row: Backup, run: () => Promise<unknown>): Promise<unknown> {
+    const { manager } = this.options;
+    const serverId = row.serverId;
+    manager.announce(serverId, msg('BACKUP_RESTART_STOPPING'));
+    try {
+      await manager.stop(serverId);
+    } catch {
+      // it stopped on its own in the meantime
+    }
+    const deadline = Date.now() + (this.timings.stopWaitMs ?? 3_900_000);
+    while (manager.isRunning(serverId) && Date.now() < deadline && !this.abort.signal.aborted) await delay(Math.min(250, this.timings.pollMs ?? 250));
+    try {
+      return await run();
+    } finally {
+      if (!this.abort.signal.aborted && !manager.isRunning(serverId)) {
+        manager.announce(serverId, msg('BACKUP_RESTART_STARTING'));
+        await manager.start(serverId).catch((error: unknown) => {
+          const reason = errorMsg(error, msg('UNEXPECTED_ERROR'));
+          this.logger.error({ err: error, serverId }, 'The server could not be started again after the backup');
+          manager.announce(serverId, msg('BACKUP_RESTART_FAILED', { reason }));
+        });
+      }
     }
   }
 
@@ -603,15 +714,26 @@ export class BackupService {
       if (server.installState !== 'installed' || this.jobs.has(server.id)) continue;
       const due = this.dueAt(server, await this.lastAutomatic(server.id), now);
       if (due === null || now < due) continue;
-      const state = this.options.manager.status(server.id).state;
+      const status = this.options.manager.status(server.id);
+      const state = status.state;
       if (BUSY_STATES.has(state)) continue;
       try {
         if (state !== 'online' && !(await this.changedSinceLastBackup(server))) {
           await this.options.db.transaction((tx) => tx.update(servers).set({ backupScheduleSince: new Date(now) }).where(eq(servers.id, server.id)));
           continue;
         }
+        // a backup that restarts the server waits while players are online, but not longer than RESTART_POSTPONE_MAX_MS
+        if (state === 'online' && whileRunningOf(await this.layoutOf(server)) === 'restart') {
+          const playing = status.players.length > 0 || (status.playerCount ?? 0) > 0;
+          if (playing && now - due < RESTART_POSTPONE_MAX_MS) {
+            if (!this.postponed.has(server.id)) this.options.manager.announce(server.id, msg('BACKUP_POSTPONED_PLAYERS'));
+            this.postponed.add(server.id);
+            continue;
+          }
+        }
+        this.postponed.delete(server.id);
         await this.options.lock.run(server.id, () => this.makeRoomForAutomatic(server));
-        await this.startAndWait(server.id, 'auto');
+        await this.startAndWait(server.id, 'auto', { restart: true });
         started++;
         await this.options.lock.run(server.id, () => this.pruneAutomatic(server.id));
       } catch (error) {

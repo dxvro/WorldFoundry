@@ -1,3 +1,4 @@
+import { useExperimentalConsent } from '../games/ExperimentalConsent';
 import { Rocket } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { InstallPanel } from '../components/InstallPanel';
@@ -17,6 +18,7 @@ export function SatisfactoryWizard(): ReactNode {
   const { state } = useLive();
   const system = useQuery((signal) => systemApi.system(false, signal), []);
   const [name, setName] = useState('');
+  const experimental = useExperimentalConsent('satisfactory');
   const [branch, setBranch] = useState<'public' | 'experimental'>('public');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -80,7 +82,8 @@ export function SatisfactoryWizard(): ReactNode {
           )}
         </Field>
         {error === null ? null : <ErrorNotice error={error} />}
-        <Button type="submit" variant="primary" icon={Rocket} loading={busy} disabled={name.trim() === ''}>
+        {experimental.consent}
+        <Button type="submit" variant="primary" icon={Rocket} loading={busy} disabled={name.trim() === '' || !experimental.ok}>
           {busy ? s.creating : s.create}
         </Button>
       </form>
