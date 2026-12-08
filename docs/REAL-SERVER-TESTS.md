@@ -46,7 +46,7 @@ Anything that fails goes into the issue tracker with the console lines and the i
 
 | Game | Version | Date | Result |
 | --- | --- | --- | --- |
-| Minecraft | 0.4.0 (branch feat/backups-while-running), Fabric 0.20.1, Minecraft 26.3 | 2026-12-08 | Passed steps 1–14. Two fixes found on the way: rebuildable LOD caches (`lss-lod`, `vss-lod`) are left out of backups, and player data rewritten during a running backup no longer breaks it. A modded 18 GB world with one player: 1.7 GB RAM; running backup 10.2 GB, 6 minutes with saving paused. |
+| Minecraft | 0.5.0, Fabric 0.20.1, Minecraft 26.3 | 2026-12-08 | Passed steps 1–14. Two fixes found on the way: rebuildable LOD caches (`lss-lod`, `vss-lod`) are left out of backups, and player data rewritten during a running backup no longer breaks it. A modded 18 GB world with one player: 1.7 GB RAM; running backup 10.2 GB, 6 minutes with saving paused. |
 | Project Zomboid | | | |
 | Satisfactory | | | |
 | ARK: Survival Evolved | | | |
