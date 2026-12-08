@@ -101,7 +101,8 @@ describe('App authentication', () => {
     installFetch({ authRequired: false, authenticated: true });
     render(<App />);
     await screen.findByRole('heading', { name: 'Overview' });
-    expect(FakeSocket.instances.some((socket) => socket.url.endsWith('/api/events'))).toBe(true);
+    // the socket opens in an effect that can run after the first paint on a slow machine
+    await waitFor(() => expect(FakeSocket.instances.some((socket) => socket.url.endsWith('/api/events'))).toBe(true));
     expect(await screen.findByText(/Connecting to the server/)).toBeInTheDocument();
   });
 });
