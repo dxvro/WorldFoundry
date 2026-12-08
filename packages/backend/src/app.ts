@@ -107,7 +107,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerBackupRoutes(app, context);
   registerServerRoutes(app, context);
   registerPlayerRoutes(app, context);
-  registerModRoutes(app, services.mods);
+  registerModRoutes(app, services.mods, services);
   registerModpackRoutes(app, services.modpacks);
   registerCurseForgeRoutes(app, services.curseforge, services.mods);
   registerConfigFileRoutes(app, services.configFiles);
@@ -144,6 +144,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     services.imports.start();
     services.backupScheduler.start();
     services.restartScheduler.start();
+    services.modWatch.start();
     services.usage.start();
     services.notify.start();
     void services.update.start().catch((error: unknown) => app.log.error({ err: error }, 'Starting the update check failed'));
@@ -163,6 +164,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.addHook('onClose', async () => {
     services.backupScheduler.stop();
     services.restartScheduler.stop();
+    services.modWatch.stop();
     services.usage.stop();
     services.notify.stop();
     services.update.stop();

@@ -87,12 +87,18 @@ function useAttention(): { items: Attention[]; servers: number } {
       else if (statusFor(server).state === 'crashed') items.push({ key: `crash-${server.id}`, text: t.shell.noticeCrashed(server.name), to: serverPath(server.id), tone: 'bad' });
     }
     const servers = items.length;
+    // mod updates are news, not trouble: they do not count towards the servers that need attention
+    for (const server of state.servers ?? []) {
+      const live = state.modUpdates[server.id];
+      const count = live?.ok === true ? live.count : (server.modUpdates?.count ?? 0);
+      if (count > 0) items.push({ key: `mods-${server.id}`, text: t.shell.noticeModUpdates(server.name, count), to: serverPath(server.id, 'mods'), tone: 'accent' });
+    }
     const latest = state.update?.latest;
     if (bannerKind(state.update) === 'available' && latest !== null && latest !== undefined) {
       items.push({ key: 'update', text: t.shell.noticeUpdate(latest.version), to: '/system', tone: 'accent' });
     }
     return { items, servers };
-  }, [state.servers, state.update, statusFor, t]);
+  }, [state.servers, state.update, state.modUpdates, statusFor, t]);
 }
 
 interface SearchEntry {

@@ -38,6 +38,7 @@ Optional, through environment variables or a configuration file (template: `.env
 | `FRONTEND_DIR`         | `<code>/../frontend/dist`        | Folder with the built web interface                                                       |
 | `JAVA_AUTO_INSTALL`    | `true`                           | Install a missing Java version automatically (`true`/`false`, also `1`/`0`, `ja`/`nein`)  |
 | `MOD_BACKUP_KEEP`      | `3`                              | Backups per mod in `mods_backup/` or `plugins_backup/` that remain after updates (1 to 100) |
+| `MOD_UPDATE_CHECK_HOURS` | `6`                            | Hours between two automatic searches for mod updates (0 to 168; `0`: only after a server start) |
 | `UPDATE_CHECK`         | `true`                           | Look for new releases (`false` switches off checking and updating completely, see [Updates](UPDATES.md)) |
 | `UPDATE_REPO`          | `dxvro/WorldFoundry`            | GitHub repository (`owner/name`) whose releases are checked                               |
 | `UPDATE_CHANNEL`       | `stable`                         | `stable` or `prerelease` (then also pre-release versions such as `1.0.0-rc.1`)            |

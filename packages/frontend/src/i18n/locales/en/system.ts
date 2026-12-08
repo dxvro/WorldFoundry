@@ -13,6 +13,7 @@ export const system = {
       crashGaveUp: 'A server crashed several times and stays down',
       backupFailed: 'A backup failed',
       update: 'A new WorldFoundry version, or a failed update',
+      modUpdates: 'New mod updates for a server',
     },
     save: 'Save notifications',
     saved: 'Saved.',

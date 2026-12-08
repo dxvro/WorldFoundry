@@ -1,7 +1,7 @@
 import { desc, eq } from 'drizzle-orm';
 import { access, mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
-import type { ModUpdateLogEntry, UpdateCandidate, UpdateResult } from '../contract.js';
+import type { ModCompatibility, ModUpdateLogEntry, UpdateCandidate, UpdateResult } from '../contract.js';
 import type { UpdateStatus } from '../db/enums.js';
 import { modDependencies, modUpdateLog, mods, type Mod } from '../db/schema.js';
 import { AppError, errorMsg } from '../http/errors.js';
@@ -10,7 +10,7 @@ import type { ModrinthApi, Version } from '../modrinth/types.js';
 import { pruneModBackups } from './mod-backups.js';
 import { DISABLED_SUFFIX, diskNameOf, removeQuietly } from './files.js';
 import { lockedFileError, type ModLogger } from './fs-errors.js';
-import { incompatibleRows, requiredLinks } from './graph.js';
+import { incompatibleRows, requiredBy, requiredLinks } from './graph.js';
 import {
   assertDestinationsFree,
   contentDirOf,
@@ -27,7 +27,7 @@ import {
 } from './installer.js';
 import { planUpdate, type InstalledIncompatibility, type ResolverContext } from './resolver.js';
 import { relinkDependencies } from './scanner.js';
-import { chooseNewestByDate, isCompatible, pickFile, publishedAt, stabilityRank } from './versions.js';
+import { chooseNewest, chooseNewestByDate, isCompatible, pickFile, publishedAt, stabilityRank } from './versions.js';
 
 export const DEFAULT_BACKUP_KEEP = 3;
 
@@ -101,6 +101,63 @@ async function findCandidates(env: UpdateEnv): Promise<InternalCandidate[]> {
         newFileName: file?.filename ?? '',
       },
     });
+  }
+  return out;
+}
+
+// How the installed mods fare on another Minecraft version: the installed file already supports it, Modrinth has a
+// version of the mod for it, or it has none. A mod that needs a missing mod cannot run either ("dependent"). Files
+// that are not from Modrinth cannot be checked.
+export async function checkCompatibility(env: UpdateEnv, target: string): Promise<ModCompatibility[]> {
+  const rows = await env.db.select().from(mods).where(eq(mods.serverId, env.serverId));
+  const fromModrinth = rows.filter((row): row is Mod & { projectId: string } => row.projectId !== null && row.source === 'modrinth');
+  const hashes = fromModrinth.map((row) => row.sha512);
+  const current = hashes.length === 0 ? {} : await env.modrinth.versionFilesByHash(hashes);
+  const proposed = hashes.length === 0 ? {} : await env.modrinth.versionFilesUpdate(hashes, env.profile.loaders, [target]);
+  const byId = new Map<string, ModCompatibility>();
+  for (const row of rows) {
+    const base = { modId: row.id, name: row.name, fileName: row.fileName, enabled: row.enabled, requires: [] as string[] };
+    if (row.projectId === null || row.source !== 'modrinth') {
+      byId.set(row.id, { ...base, status: 'unknown', newVersionNumber: null });
+      continue;
+    }
+    const cur = current[row.sha512];
+    if (cur !== undefined && isCompatible(cur, env.profile, target)) {
+      byId.set(row.id, { ...base, status: 'ok', newVersionNumber: null });
+      continue;
+    }
+    let best: Version | null = proposed[row.sha512] ?? null;
+    if (best !== null && !isCompatible(best, env.profile, target)) {
+      best = chooseNewest(await env.modrinth.listProjectVersions(row.projectId, env.profile.loaders, [target]), env.profile, target);
+    }
+    byId.set(row.id, best === null ? { ...base, status: 'missing', newVersionNumber: null } : { ...base, status: 'update', newVersionNumber: best.version_number });
+  }
+  // everything that needs a missing mod, directly or through another mod
+  const missing = [...byId.values()].filter((entry) => entry.status === 'missing');
+  for (const root of missing) {
+    for (const dependent of await dependentsOf(env, root.modId)) {
+      const entry = byId.get(dependent);
+      if (entry === undefined || entry.status === 'missing') continue;
+      entry.status = 'dependent';
+      if (!entry.requires.includes(root.name)) entry.requires.push(root.name);
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// every mod that needs `modId` through a chain of required dependencies
+async function dependentsOf(env: Pick<UpdateEnv, 'db'>, modId: string): Promise<string[]> {
+  const seen = new Set<string>([modId]);
+  const queue = [modId];
+  const out: string[] = [];
+  while (queue.length > 0) {
+    const next = queue.shift() as string;
+    for (const mod of await requiredBy(env.db, next)) {
+      if (seen.has(mod.id)) continue;
+      seen.add(mod.id);
+      out.push(mod.id);
+      queue.push(mod.id);
+    }
   }
   return out;
 }

@@ -9,6 +9,7 @@ import { PROPERTY_CATALOG, PropertiesEntriesPatchSchema } from '../../properties
 import { PropertiesPatchSchema } from '../../properties/typed.js';
 import { CreateServerSchema, UpdateServerSchema } from '../../servers/service.js';
 import { MAX_ICON_BYTES } from '../../servers/icon.js';
+import { VersionChangeSchema, VersionPreviewQuerySchema } from '../../servers/version-change.js';
 import { AppError } from '../errors.js';
 
 const serverParams = z.object({ serverId: z.string().min(1).max(100) });
@@ -18,7 +19,7 @@ const commandBody = z.object({ command: z.string() });
 const historyQuery = z.object({ limit: z.coerce.number().int().min(1).max(2000).default(500) });
 
 export function registerServerRoutes(app: FastifyInstance, { services, config }: AppContext): void {
-  const { servers, manager, install, properties } = services;
+  const { servers, manager, install, properties, versions } = services;
 
   app.get('/api/servers', async () => ({ servers: await servers.list() }));
 
@@ -75,6 +76,24 @@ export function registerServerRoutes(app: FastifyInstance, { services, config }:
     const { serverId } = serverParams.parse(request.params);
     await install.enqueue(serverId, { checkJava: true });
     return reply.status(202).send({ server: await servers.get(serverId) });
+  });
+
+  // change of the Minecraft version: what it means (preview), start it, and how it goes
+  app.get('/api/servers/:serverId/version/preview', async (request) => {
+    const { serverId } = serverParams.parse(request.params);
+    const { mcVersion } = VersionPreviewQuerySchema.parse(request.query);
+    return { preview: await versions.preview(serverId, mcVersion) };
+  });
+
+  app.post('/api/servers/:serverId/version', async (request, reply) => {
+    const { serverId } = serverParams.parse(request.params);
+    const input = VersionChangeSchema.parse(request.body);
+    return reply.status(202).send({ job: await versions.start(serverId, input) });
+  });
+
+  app.get('/api/servers/:serverId/version/job', async (request) => {
+    const { serverId } = serverParams.parse(request.params);
+    return { job: versions.job(serverId) };
   });
 
   app.get('/api/servers/:serverId/install-log', async (request) => {

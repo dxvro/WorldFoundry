@@ -4,7 +4,7 @@ import { lstat, mkdir, realpath, rm, unlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Db } from '../db/client.js';
-import type { ServerDto } from '../contract.js';
+import type { ModUpdateSummary, ServerDto } from '../contract.js';
 import { servers, type Server } from '../db/schema.js';
 import type { BackupDisposal, BackupService } from '../backups/service.js';
 import type { EventBus } from '../events/bus.js';
@@ -46,6 +46,8 @@ export interface ServerServiceOptions {
   // Modrinth modpacks; without it a server cannot be created from a pack
   modpacks?: ModpackService;
   totalMemoryMb?: () => number;
+  // the last search for mod updates of a server
+  modUpdates?: (serverId: string) => ModUpdateSummary | null;
 }
 
 const notFound = (): AppError => new AppError(404, 'SERVER_NOT_FOUND', 'The server was not found.');
@@ -63,6 +65,7 @@ export class ServerService {
       restartSchedule: parseRestartSchedule(row.restartSchedule),
       nextRestartAt: nextRestartOf(row),
       status: this.options.manager.status(row.id),
+      modUpdates: this.options.modUpdates?.(row.id) ?? null,
     };
   }
 
@@ -126,7 +129,9 @@ export class ServerService {
     return this.get(id);
   }
 
-  async create(input: CreateServerInput): Promise<ServerDto> {
+  // `prepare` fills the folder of the new server before its installation is queued (a copy of another server);
+  // when it fails, the new server is removed again
+  async create(input: CreateServerInput, options: { prepare?: (id: string, dir: string) => Promise<void> } = {}): Promise<ServerDto> {
     const game = assertGameAvailable(input.game ?? 'minecraft');
     const minRamMb = input.minRamMb ?? Math.min(1024, input.maxRamMb ?? 1024);
     const maxRamMb = input.maxRamMb ?? Math.max(2048, minRamMb);
@@ -174,6 +179,15 @@ export class ServerService {
       if (!inserted) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
     await mkdir(dir, { recursive: true });
+    if (options.prepare !== undefined) {
+      try {
+        await options.prepare(id, dir);
+      } catch (error) {
+        await this.options.db.transaction((tx) => tx.delete(servers).where(eq(servers.id, id)));
+        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        throw error;
+      }
+    }
     this.options.bus.emit({ type: 'server.changed', serverId: id, reason: 'created' });
     await this.options.install.enqueue(id, { checkJava: false });
     return this.get(id);

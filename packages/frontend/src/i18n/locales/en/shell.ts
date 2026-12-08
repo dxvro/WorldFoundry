@@ -23,6 +23,7 @@ export const shell = {
   noticeCrashed: (name: string) => `${name} crashed`,
   noticeInstallFailed: (name: string) => `The installation of ${name} failed`,
   noticeUpdate: (version: string) => `WorldFoundry ${version} is available`,
+  noticeModUpdates: (name: string, count: number) => (count === 1 ? `1 mod update for "${name}"` : `${count} mod updates for "${name}"`),
   needAttention: (count: number) => (count === 1 ? '1 server needs attention' : `${count} servers need attention`),
   signedIn: 'Signed in',
   helpNavigation: 'Help and documentation',

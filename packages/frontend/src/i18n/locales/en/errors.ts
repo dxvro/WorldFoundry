@@ -271,6 +271,13 @@ export const errors = {
     LEVEL_DAT_INVALID: 'The file level.dat could not be read.',
     ARCHIVE_CORRUPT: 'The archive is damaged or incomplete.',
     ARCHIVE_UNSUPPORTED: 'The archive uses an unsupported compression method.',
+    VERSION_DOWNGRADE: (p: Details) =>
+      text(opt(p, 'world')) === undefined
+        ? 'The world was saved by a newer Minecraft version. It cannot be moved to an older one.'
+        : `The world was last saved by Minecraft ${p.world}. It cannot be moved to the older version ${p.target}: Minecraft would damage it.`,
+    VERSION_UNCHANGED: 'The server already runs this Minecraft version.',
+    VERSION_CHANGE_MODPACK: 'The server was created from a modpack. The modpack decides its Minecraft version; install a newer version of the modpack as a new server instead.',
+    VERSION_CHANGE_IN_PROGRESS: 'A version change of this server is already running.',
     DISK_FULL: (p: Details) => {
       const needed = num(p.neededMb);
       const free = num(p.freeMb);

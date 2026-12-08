@@ -333,15 +333,16 @@ export class BackupService {
     return toBackupDto(await this.backupRow(serverId, dto.id));
   }
 
-  // A safety copy of the current world for another operation that is about to replace it (world import). The
-  // caller holds the server's lock; null means there was nothing to save. Throws when the copy cannot be made.
-  async safetyBackupLocked(serverId: string, note: Msg): Promise<BackupDto | null> {
+  // A safety copy of the current world for another operation that is about to replace it (world import, a change
+  // of the Minecraft version). The caller holds the server's lock; null means there was nothing to save. Throws when
+  // the copy cannot be made.
+  async safetyBackupLocked(serverId: string, note: Msg, includeConfig = false): Promise<BackupDto | null> {
     if (this.jobs.has(serverId)) throw new AppError(409, 'BACKUP_IN_PROGRESS', 'A backup is currently running for this server.');
     const server = await this.serverRow(serverId);
     const layout = await this.layoutOf(server);
     const current = await collectLayout(layout, layout.levelName, false);
     if (current.worlds.length === 0) return null;
-    return toBackupDto(await this.process(await this.insertRow(server, 'safety', false, note)));
+    return toBackupDto(await this.process(await this.insertRow(server, 'safety', includeConfig, note)));
   }
 
   private async insertRow(server: Server, kind: BackupKind, includeConfig: boolean, note: Msg | null): Promise<Backup> {

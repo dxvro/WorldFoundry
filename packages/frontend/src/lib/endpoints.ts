@@ -1,6 +1,9 @@
 import type { GamesInfo } from '@worldfoundry/backend/contract';
 import { request } from './api';
 import type {
+  VersionChangeMode,
+  VersionChangePreview,
+  VersionJob,
   AuthStatus,
   GuestServerView,
   BackupListView,
@@ -149,6 +152,12 @@ export const serversApi = {
   iconUrl: (id: string, version: number | string = 0): string => `${server(id)}/icon?v=${enc(String(version))}`,
   setIcon: (id: string, png: Blob): Promise<{ restartRequired: boolean }> => request(`${server(id)}/icon`, { method: 'PUT', raw: { data: png, type: 'image/png' } }),
   removeIcon: (id: string): Promise<{ restartRequired: boolean }> => request(`${server(id)}/icon`, { method: 'DELETE' }),
+  versionPreview: async (id: string, mcVersion: string, signal?: AbortSignal): Promise<VersionChangePreview> =>
+    (await request<{ preview: VersionChangePreview }>(`${server(id)}/version/preview`, { query: { mcVersion }, ...(signal === undefined ? {} : { signal }) })).preview,
+  changeVersion: async (id: string, input: { mcVersion: string; mode: VersionChangeMode; name?: string }): Promise<VersionJob> =>
+    (await request<{ job: VersionJob }>(`${server(id)}/version`, { method: 'POST', body: input })).job,
+  versionJob: async (id: string, signal?: AbortSignal): Promise<VersionJob | null> =>
+    (await request<{ job: VersionJob | null }>(`${server(id)}/version/job`, signal === undefined ? {} : { signal })).job,
 };
 
 export const modpacksApi = {

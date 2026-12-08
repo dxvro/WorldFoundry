@@ -33,11 +33,11 @@ describe('notifications', () => {
 
   it('is off until an address is saved, checks it, and sends a test message', async () => {
     const sent = await setup();
-    expect((await env.call('GET', '/api/system/notifications')).body).toEqual({ settings: { url: null, format: 'discord', events: { crash: true, crashGaveUp: true, backupFailed: true, update: true } } });
+    expect((await env.call('GET', '/api/system/notifications')).body).toEqual({ settings: { url: null, format: 'discord', events: { crash: true, crashGaveUp: true, backupFailed: true, update: true, modUpdates: true } } });
     expect((await env.call('POST', '/api/system/notifications/test')).body).toMatchObject({ error: { code: 'NOTIFY_NOT_CONFIGURED' } });
     expect((await env.call('PUT', '/api/system/notifications', { url: 'ftp://x' })).status).toBe(400);
     const saved = await env.call('PUT', '/api/system/notifications', { url: 'https://ntfy.example/topic', format: 'ntfy', events: { update: false } });
-    expect(saved.body).toEqual({ settings: { url: 'https://ntfy.example/topic', format: 'ntfy', events: { crash: true, crashGaveUp: true, backupFailed: true, update: false } } });
+    expect(saved.body).toEqual({ settings: { url: 'https://ntfy.example/topic', format: 'ntfy', events: { crash: true, crashGaveUp: true, backupFailed: true, update: false, modUpdates: true } } });
     expect((await env.call('POST', '/api/system/notifications/test')).status).toBe(200);
     expect(sent).toEqual([expect.objectContaining({ url: 'https://ntfy.example/topic', body: 'Test message from WorldFoundry. Notifications work.' })]);
   });
@@ -57,6 +57,19 @@ describe('notifications', () => {
       expect.objectContaining({ event: 'crash', text: 'Server "Survival" crashed (exit code 1).' }),
       expect.objectContaining({ event: 'crashGaveUp', text: 'Server "Survival" crashed 3 times in a row and stays down. Please look at its console.' }),
     ]);
+  });
+
+  it('reports mod updates once per new list, not after every search', async () => {
+    const sent = await setup();
+    const server = await env.addServer({ name: 'Modded' });
+    await env.call('PUT', '/api/system/notifications', { url: 'https://hooks.example/x', format: 'json' });
+    const found = (projects: string[]) => ({ type: 'mods.updates' as const, serverId: server.id, ok: true, count: projects.length, projects, error: null, errorRef: null });
+    env.services.bus.emit(found(['Sodium', 'Lithium']));
+    await waitFor(() => sent.length >= 1 || undefined);
+    env.services.bus.emit(found(['Lithium', 'Sodium']));
+    env.services.bus.emit(found([]));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sent.map((entry) => (JSON.parse(entry.body) as { event: string; text: string }).text)).toEqual(['2 mod update(s) for "Modded": Sodium, Lithium. They can be installed on the Mods page.']);
   });
 
   it('says why a test message failed', async () => {

@@ -1,7 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { SEARCH_INDEXES } from '../../modrinth/types.js';
+import type { EventBus } from '../../events/bus.js';
 import type { ModService } from '../../mods/service.js';
+import type { ModUpdateWatch } from '../../mods/update-watch.js';
 
 const serverParams = z.object({ serverId: z.string().min(1) });
 const modParams = serverParams.extend({ modId: z.string().min(1) });
@@ -29,7 +31,7 @@ const toggleBody = z.object({ enabled: z.boolean(), force: z.boolean().optional(
 const applyBody = z.object({ projectIds: z.array(z.string().min(1)).max(500).optional() });
 const logQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
 
-export function registerModRoutes(app: FastifyInstance, service: ModService): void {
+export function registerModRoutes(app: FastifyInstance, service: ModService, services: { bus: EventBus; modWatch: ModUpdateWatch }): void {
   app.get('/api/modrinth/categories', async () => ({ categories: await service.categories() }));
 
   app.get('/api/servers/:serverId/mods', async (request) => {
@@ -78,13 +80,18 @@ export function registerModRoutes(app: FastifyInstance, service: ModService): vo
 
   app.post('/api/servers/:serverId/mods/updates/check', async (request) => {
     const { serverId } = serverParams.parse(request.params);
-    return service.checkUpdates(serverId);
+    const result = await service.checkUpdates(serverId);
+    // the answer also counts as the latest search (notification bell, webhook)
+    services.bus.emit({ type: 'mods.updates', serverId, ok: true, count: result.updates.length, projects: result.updates.map((update) => update.name), error: null, errorRef: null });
+    return result;
   });
 
   app.post('/api/servers/:serverId/mods/updates/apply', async (request) => {
     const { serverId } = serverParams.parse(request.params);
     const body = applyBody.parse(request.body ?? {});
-    return service.applyUpdates(serverId, body.projectIds);
+    const result = await service.applyUpdates(serverId, body.projectIds);
+    void services.modWatch.refresh(serverId);
+    return result;
   });
 
   app.get('/api/servers/:serverId/mods/update-log', async (request) => {

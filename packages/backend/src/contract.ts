@@ -81,6 +81,14 @@ export interface ServerDto extends Omit<Server, 'launchSpec' | 'installErrorRef'
   // key and params for `installError`; null for errors stored before references existed
   installErrorRef: MessageRef | null;
   status: RuntimeStatus;
+  // the last search for mod updates (scheduled, after a start, or on the Mods page); null: not searched yet
+  modUpdates: ModUpdateSummary | null;
+}
+
+export interface ModUpdateSummary {
+  count: number;
+  projects: string[];
+  checkedAt: string;
 }
 
 export interface GamesInfo {
@@ -465,6 +473,69 @@ export interface UpdateCandidate {
   newFileName: string;
 }
 
+// How an installed mod fares on another Minecraft version (preview of a version change)
+export type ModCompatibilityStatus = 'ok' | 'update' | 'missing' | 'dependent' | 'unknown';
+
+export interface ModCompatibility {
+  modId: string;
+  name: string;
+  fileName: string;
+  // ok: the installed file supports the version; update: Modrinth has another version of the mod for it;
+  // missing: Modrinth has none; dependent: it works itself but needs a mod that is missing; unknown: not from
+  // Modrinth (CurseForge, own files), so it cannot be checked
+  status: ModCompatibilityStatus;
+  newVersionNumber: string | null;
+  enabled: boolean;
+  // dependent: the names of the missing mods it needs
+  requires: string[];
+}
+
+// What a version change did to the mods: updated to a version for the new Minecraft version, or switched off
+// because there is none (or because they need such a mod)
+export interface ModVersionAdjustment {
+  updated: string[];
+  disabled: { name: string; reason: 'incompatible' | 'dependent'; requires: string[] }[];
+}
+
+// What changing a Minecraft server to another version means, before anything is changed
+export interface VersionChangePreview {
+  mcVersion: string;
+  loader: string;
+  loaderVersion: string | null;
+  currentMcVersion: string;
+  // the version that last saved the world, as level.dat records it; null when there is no world yet
+  worldVersion: string | null;
+  // newer: the world was saved by a newer version than the target (a downgrade, which Minecraft cannot load safely)
+  worldOrder: 'older' | 'same' | 'newer' | 'unknown';
+  mods: ModCompatibility[];
+  // Modrinth could not be asked; the mod statuses are then all unknown
+  modrinthAvailable: boolean;
+}
+
+export type VersionChangeMode = 'in-place' | 'copy';
+
+// A running or finished version change of a server (the server that was changed or copied)
+export interface VersionJob {
+  serverId: string;
+  mode: VersionChangeMode;
+  status: 'running' | 'done' | 'failed';
+  phase: 'backup' | 'copy' | 'mods' | 'install';
+  result: VersionChangeResult | null;
+  error: string | null;
+  errorRef: MessageRef | null;
+}
+
+export interface VersionChangeResult {
+  mode: VersionChangeMode;
+  // the server that is being installed with the new version: the same one, or the new copy
+  serverId: string;
+  safetyBackupId: string | null;
+  mods: ModVersionAdjustment;
+  // files the copy could not take over
+  warnings: string[];
+  warningRefs: MessageRef[];
+}
+
 export interface UpdateResult {
   modId: string;
   name: string;
@@ -572,7 +643,7 @@ export interface PlayersView {
 
 // ---- notifications (System > Notifications) ----
 
-export type NotificationEvent = 'crash' | 'crashGaveUp' | 'backupFailed' | 'update';
+export type NotificationEvent = 'crash' | 'crashGaveUp' | 'backupFailed' | 'update' | 'modUpdates';
 
 export interface NotificationSettings {
   // the webhook; null: notifications are off

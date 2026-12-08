@@ -41,6 +41,8 @@ export const serverFixture = (overrides: Record<string, unknown> = {}): Record<s
   restartOnCrash: true,
   restartSchedule: null,
   nextRestartAt: null,
+  modpack: null,
+  modUpdates: null,
   backupIntervalHours: null,
   backupKeepLast: 7,
   backupIncludeConfig: false,
@@ -159,6 +161,6 @@ export const baseRoutes = (server: Record<string, unknown>, system: Record<strin
   // no update information unless a test asks for it (otherwise the longer /api/system route would answer)
   'GET /api/system/network': () => ({ body: networkFixture() }),
   'GET /api/auth/guest': () => ({ body: { enabled: false, available: true } }),
-  'GET /api/system/notifications': () => ({ body: { settings: { url: null, format: 'discord', events: { crash: true, crashGaveUp: true, backupFailed: true, update: true } } } }),
+  'GET /api/system/notifications': () => ({ body: { settings: { url: null, format: 'discord', events: { crash: true, crashGaveUp: true, backupFailed: true, update: true, modUpdates: true } } } }),
   'GET /api/system/update': () => ({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'not found' } } }),
 });

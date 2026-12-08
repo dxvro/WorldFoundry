@@ -47,7 +47,19 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 - `POST /api/servers/:id/command` with `{ command }` (at most 1024 characters, no line breaks)
 - `GET /api/servers/:id/console/history?limit=`: last console lines (buffer: 2000 lines)
 - `GET /api/servers/:id/icon`, `PUT /api/servers/:id/icon` (body: the PNG itself, `Content-Type: image/png`, exactly 64 × 64 pixels, at most 256 KB), `DELETE /api/servers/:id/icon`: `server-icon.png`, the picture in the Minecraft server list. Minecraft reads it at start, so `PUT` and `DELETE` answer `restartRequired: true` while the server runs. The web interface cuts any picture to a square and scales it to 64 × 64 before the upload.
+- `GET /api/servers/:id/version/preview?mcVersion=`, `POST /api/servers/:id/version` with `{ mcVersion, loaderVersion?, mode: "in-place" | "copy", name? }`, `GET /api/servers/:id/version/job`: moving a Minecraft server to another version, see [Changing the Minecraft version](#changing-the-minecraft-version)
 - `GET /api/servers/:id/properties`, `PATCH /api/servers/:id/properties`: `server.properties` (port, game mode, difficulty, whitelist, player count, view distance, online mode, MOTD). Comments, order and unknown entries remain unchanged; after writing, the port is also updated in the database.
+
+## Changing the Minecraft version
+
+Only for Minecraft servers that were not created from a modpack (`409 VERSION_CHANGE_MODPACK`; the modpack decides the version) and only while the server is stopped (`409 SERVER_RUNNING`).
+
+- `GET /version/preview?mcVersion=` answers `{ preview: { mcVersion, loader, loaderVersion, currentMcVersion, worldVersion, worldOrder, mods, modrinthAvailable } }`. `worldVersion` is the version that last saved the world (from `level.dat`), `worldOrder` compares it with the target: `older`, `same`, `newer` (a downgrade) or `unknown`. `mods` lists every installed mod with `status`: `ok` (the installed file supports the version), `update` (Modrinth has a version of it, `newVersionNumber`), `missing` (Modrinth has none), `dependent` (needs a missing mod, named in `requires`), `unknown` (not from Modrinth).
+- `POST /version` checks the request and answers `202 { job }`; the work runs in the background. A world saved by a newer version than the target is refused with `409 VERSION_DOWNGRADE`, the version the server already runs with `409 VERSION_UNCHANGED`.
+  - `mode: "in-place"`: a safety backup of the world and the configuration (`kind: "safety"`), then the server row gets the new version and the installation runs again.
+  - `mode: "copy"`: a new server (`name`, default `<name> (<version>)`) on its own port, with everything of the old server folder except the files of the installed version (`libraries`, `versions`, `.fabric`, `logs`, `crash-reports`, `cache`, the start files and jars in the folder itself, `run.sh`, `run.bat`, `user_jvm_args.txt`, `mods_backup`, `plugins_backup`) and the rebuildable caches in the world. `server-port` in `server.properties` becomes the new port, `query.port` and `rcon.port` move with it. The old server stays as it is.
+  - In both modes the mods are then adapted to the new version: mods with a version for it are updated (with a backup in `mods_backup/`), the others are disabled together with every mod that needs them. Files not from Modrinth stay as they are. The result lists both in `result.mods: { updated, disabled: [{ name, reason: "incompatible" | "dependent", requires }] }`.
+- `GET /version/job` answers `{ job: { serverId, mode, status: "running" | "done" | "failed", phase: "backup" | "copy" | "mods" | "install", result, error, errorRef } }` or `{ job: null }`; `result.serverId` is the server that is being installed (the copy, or the server itself). Jobs live in memory until the next restart.
 
 ## Modpacks
 
@@ -71,6 +83,8 @@ Per server under `/api/servers/:serverId`; Fabric, Forge and NeoForge use `mods/
 - `POST /mods/scan`: compares the folder (SHA-512) with the database and recognizes manual files through Modrinth
 - `POST /mods/updates/check` and `POST /mods/updates/apply` with `{ projectIds? }`: check for updates and apply them safely (backup in `mods_backup/` or `plugins_backup/`)
 - `GET /mods/update-log?limit`: update log
+
+WorldFoundry searches for mod updates of every installed Minecraft server with mods every `MOD_UPDATE_CHECK_HOURS` hours (default 6, first round two minutes after the start; `0` turns it off), after every server start and with every check on the Mods page. The last answer is part of the server (`modUpdates: { count, projects, checkedAt }` or `null`), the event `mods.updates` reports each search, the interface shows servers with updates in the notification bell, and a webhook gets `modUpdates` once per new list of updates.
 - `GET /api/modrinth/categories`: Modrinth categories
 
 - `PATCH /mods/:modId` with `{ enabled, force? }`: switches a mod or plugin on or off (see below)
@@ -162,7 +176,7 @@ Project Zomboid, Satisfactory and ARK use the same export routes (`mods` is igno
 
 ## Notifications
 
-`GET /api/system/notifications` and `PUT /api/system/notifications` with any of `{ url (http(s) address or null = off), format ("discord", "ntfy", "json"), events: { crash, crashGaveUp, backupFailed, update } }`; `POST /api/system/notifications/test` sends a test message (`409 NOTIFY_NOT_CONFIGURED`, `502 NOTIFY_FAILED` with the reason). Messages: a crash, a server that crashed too often and stays down, a failed backup, a new release or a failed update. The same message for the same server is sent at most once a minute. Discord gets `{ username, content }`, ntfy the text as the body with a `Title` header, JSON `{ source, event, serverId, serverName, text, time }`. The address is stored in the database and never written to the log.
+`GET /api/system/notifications` and `PUT /api/system/notifications` with any of `{ url (http(s) address or null = off), format ("discord", "ntfy", "json"), events: { crash, crashGaveUp, backupFailed, update, modUpdates } }`; `POST /api/system/notifications/test` sends a test message (`409 NOTIFY_NOT_CONFIGURED`, `502 NOTIFY_FAILED` with the reason). Messages: a crash, a server that crashed too often and stays down, a failed backup, a new release or a failed update, new mod updates for a server (once per new list). The same message for the same server is sent at most once a minute. Discord gets `{ username, content }`, ntfy the text as the body with a `Title` header, JSON `{ source, event, serverId, serverName, text, time }`. The address is stored in the database and never written to the log.
 
 ## Authentication
 

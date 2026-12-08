@@ -232,6 +232,7 @@ export class ServerEnv {
         loginFailureDelayMs: 0,
         backupCheckMs: options.backupCheckMs ?? 0,
         restartCheckMs: options.restartCheckMs ?? 0,
+        modUpdateCheckMs: 0,
         ...(options.installerTimeoutMs === undefined ? {} : { installerTimeoutMs: options.installerTimeoutMs }),
         ...(options.startWarningMs === undefined ? {} : { startWarningMs: options.startWarningMs }),
         ...(options.crashRestartDelaysMs === undefined ? {} : { crashRestartDelaysMs: options.crashRestartDelaysMs }),

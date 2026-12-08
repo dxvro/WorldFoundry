@@ -9,7 +9,7 @@ import { silentLogger, type Logger } from '../lib/logger.js';
 import { SettingsStore } from '../settings/store.js';
 
 export const KEY_NOTIFICATIONS = 'notify.webhook';
-export const NOTIFICATION_EVENTS = ['crash', 'crashGaveUp', 'backupFailed', 'update'] as const satisfies readonly NotificationEvent[];
+export const NOTIFICATION_EVENTS = ['crash', 'crashGaveUp', 'backupFailed', 'update', 'modUpdates'] as const satisfies readonly NotificationEvent[];
 const SEND_TIMEOUT_MS = 10_000;
 // the same event of the same server is sent at most once in this time (a server that crashes again and again)
 const REPEAT_MS = 60_000;
@@ -17,7 +17,7 @@ const REPEAT_MS = 60_000;
 const DEFAULT_SETTINGS: NotificationSettings = {
   url: null,
   format: 'discord',
-  events: { crash: true, crashGaveUp: true, backupFailed: true, update: true },
+  events: { crash: true, crashGaveUp: true, backupFailed: true, update: true, modUpdates: true },
 };
 
 const httpUrl = z
@@ -37,7 +37,7 @@ export const NotificationSettingsSchema = z
   .object({
     url: httpUrl.nullable(),
     format: z.enum(['discord', 'ntfy', 'json']),
-    events: z.object({ crash: z.boolean(), crashGaveUp: z.boolean(), backupFailed: z.boolean(), update: z.boolean() }).partial().strict(),
+    events: z.object({ crash: z.boolean(), crashGaveUp: z.boolean(), backupFailed: z.boolean(), update: z.boolean(), modUpdates: z.boolean() }).partial().strict(),
   })
   .partial()
   .strict();
@@ -69,6 +69,8 @@ export class NotifyService {
   private readonly lastSent = new Map<string, number>();
   private unsubscribe: (() => void) | null = null;
   private notifiedVersion: string | null = null;
+  // per server, the mod updates already reported: the same list is not sent again after every search
+  private readonly notifiedMods = new Map<string, string>();
   private lastPhase: string | null = null;
 
   constructor(private readonly options: NotifyOptions) {
@@ -153,6 +155,22 @@ export class NotifyService {
         }
         return null;
       }
+      case 'mods.updates': {
+        if (!event.ok) return null;
+        const list = [...event.projects].sort().join('\n');
+        const previous = this.notifiedMods.get(event.serverId);
+        this.notifiedMods.set(event.serverId, list);
+        if (event.count === 0 || list === previous) return null;
+        const name = await this.serverName(event.serverId);
+        const shown = event.projects.slice(0, 10).join(', ');
+        const more = event.projects.length > 10 ? ` and ${event.projects.length - 10} more` : '';
+        return {
+          event: 'modUpdates',
+          serverId: event.serverId,
+          serverName: name,
+          text: `${event.count} mod update(s) for "${name}": ${shown}${more}. They can be installed on the Mods page.`,
+        };
+      }
       default:
         return null;
     }
@@ -195,7 +213,7 @@ export function requestFor(format: NotificationSettings['format'], notice: Notic
       return { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'WorldFoundry', content: notice.text, allowed_mentions: { parse: [] } }) };
     case 'ntfy':
       return {
-        headers: { 'Content-Type': 'text/plain; charset=utf-8', Title: 'WorldFoundry', Tags: notice.event === 'update' || notice.event === 'test' ? 'information_source' : 'warning' },
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', Title: 'WorldFoundry', Tags: notice.event === 'update' || notice.event === 'modUpdates' || notice.event === 'test' ? 'information_source' : 'warning' },
         body: notice.text,
       };
     case 'json':

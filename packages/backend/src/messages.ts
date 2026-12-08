@@ -157,6 +157,9 @@ const TEMPLATES = {
   IMPORT_ANNOUNCE_FAILED: (p: { reason: Msg }) => `World import failed, the previous world is kept: ${p.reason.text}`,
   IMPORT_WARN_SINGLEPLAYER: () => 'The singleplayer save was imported as player data of the server.',
   IMPORT_WARN_ITEM: (p: { item: string }) => `"${p.item}" could not be imported.`,
+  // ---- change of the Minecraft version ----
+  VERSION_COPY_WARN_ITEM: (p: { item: string }) => `"${p.item}" could not be copied to the new server.`,
+  VERSION_CHANGE_FAILED_REASON: (p: { reason: Msg }) => `The version change failed: ${p.reason.text}`,
   IMPORT_WARN_PROPERTIES: () => 'server.properties could not be imported.',
   IMPORT_WARN_MODLIST: () => 'The mod list could not be read.',
   IMPORT_WARN_MODLIST_REASON: (p: { reason: Msg }) => `The mod list could not be read: ${p.reason.text}`,
@@ -221,6 +224,7 @@ const TEMPLATES = {
   SAVE_ON_UNCONFIRMED: () => 'The server did not confirm save-on; please check that automatic saving is active again.',
   BACKUP_NOTE_BEFORE_RESTORE: (p: { fileName: string }) => `Created automatically before restoring ${p.fileName}.`,
   BACKUP_NOTE_BEFORE_IMPORT: () => 'Created automatically before the world was replaced by an import.',
+  BACKUP_NOTE_BEFORE_VERSION: (p: { from: string; to: string }) => `Created automatically before the change from Minecraft ${p.from} to ${p.to}.`,
   BACKUP_RESTORING: () => 'Restoring backup ...',
   BACKUP_SAVING: () => 'Saving the world for the backup ...',
   BACKUP_RESTART_STOPPING: () => 'Stopping the server for the backup. It starts again afterwards ...',
@@ -335,7 +339,9 @@ export interface ErrorParamsMap {
   EXPORT_NOTHING: { levelName: string };
   EXPORT_MANIFEST_INVALID: { file: string; problem: 'too-large' | 'not-json' | 'unrecognized'; where?: string };
   NBT_INVALID: { detail: string };
-  DISK_FULL: { purpose: 'backup' | 'restore' | 'export' | 'upload' | 'world-replace' | 'archive-extract' | 'java'; neededMb: number; freeMb: number; major?: number };
+  DISK_FULL: { purpose: 'backup' | 'restore' | 'export' | 'upload' | 'world-replace' | 'archive-extract' | 'java' | 'server-copy'; neededMb: number; freeMb: number; major?: number };
+  VERSION_DOWNGRADE: { world: string; target: string };
+  VERSION_UNCHANGED: { version: string };
   INSTALLER_FAILED: { reason: 'not-started' } | { reason: 'exit'; exitCode: number | string; output: string };
   INSTALLER_TIMEOUT: { minutes: number; output: string };
   MODPACK_INVALID: { detail: string };

@@ -18,7 +18,8 @@ const REBUILDABLE_DIRS: ReadonlySet<string> = new Set([
 ]);
 const REBUILDABLE_FILES = /^DistantHorizons\.sqlite(-wal|-shm|-journal)?$/;
 
-const leftOut = (name: string, isDir: boolean): boolean =>
+// session.lock and the rebuildable caches: what neither a backup nor a copy of a world carries
+export const leftOut = (name: string, isDir: boolean): boolean =>
   EXCLUDED_NAMES.has(name) || (isDir ? REBUILDABLE_DIRS.has(name) : REBUILDABLE_FILES.test(name));
 const MAX_DEPTH = 64;
 

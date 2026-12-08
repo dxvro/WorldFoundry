@@ -11,6 +11,8 @@ import { EventBus } from './events/bus.js';
 import { Auth } from './http/auth.js';
 import type { ScryptCost } from './auth/password.js';
 import { LoaderCatalog } from './installer/catalog.js';
+import { VersionChangeService } from './servers/version-change.js';
+import { ModUpdateWatch } from './mods/update-watch.js';
 import { createInstallerRunner, type InstallerRunner } from './installer/runner.js';
 import { InstallService } from './installer/service.js';
 import { GameAdapters } from './games/adapters.js';
@@ -137,6 +139,8 @@ export interface ServiceOptions {
     backupCheckMs?: number;
     // how often planned restarts are checked; 0: never (tests call tick())
     restartCheckMs?: number;
+    // time between two automatic searches for mod updates; 0: never (tests call checkAll())
+    modUpdateCheckMs?: number;
   };
 }
 
@@ -158,6 +162,8 @@ export interface Services {
   manager: ProcessManager;
   install: InstallService;
   servers: ServerService;
+  versions: VersionChangeService;
+  modWatch: ModUpdateWatch;
   properties: PropertiesService;
   players: PlayersService;
   mods: ModService;
@@ -326,6 +332,13 @@ export function createServices(options: ServiceOptions): Services {
     ...(options.downloader === undefined ? {} : { downloader: options.downloader }),
   });
   hooks.modService = mods;
+  const modWatch = new ModUpdateWatch({
+    db,
+    bus,
+    mods,
+    logger,
+    intervalMs: timings.modUpdateCheckMs ?? config.modUpdateCheckHours * 60 * 60 * 1000,
+  });
   const curseforge = new CurseForgeService(db, options.curseforgeApi ?? new CurseForgeClient({ userAgent, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) }));
 
   const install = new InstallService({
@@ -364,7 +377,22 @@ export function createServices(options: ServiceOptions): Services {
     backups,
     games,
     modpacks,
+    modUpdates: (id) => modWatch.summary(id),
     ...(options.totalMemoryMb === undefined ? {} : { totalMemoryMb: options.totalMemoryMb }),
+  });
+  const versions = new VersionChangeService({
+    db,
+    serversDir: config.serversDir,
+    lock,
+    bus,
+    catalog,
+    install,
+    manager,
+    backups,
+    mods,
+    servers,
+    logger,
+    ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
   });
   const properties = new PropertiesService({ db, serversDir: config.serversDir, lock, guard: manager });
   const players = new PlayersService({
@@ -510,5 +538,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, notify, gamePlayers, arkMods, java, manager, install, servers, properties, players, mods, modpacks, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, exports: exportsService, imports, gameWorlds, customMods };
+  return { lock, bus, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, exports: exportsService, imports, gameWorlds, customMods };
 }

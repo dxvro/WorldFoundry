@@ -566,6 +566,7 @@ Restart the service after a change (`Restart-Service worldfoundry` or `sudo syst
 | `JAVA_AUTO_INSTALL` | `true` | Download missing Java versions automatically |
 | `STOP_TIMEOUT_SECONDS` | `120` | Seconds a server gets to save after `stop` (5 to 3600). Above about 160, also raise the service stop timeout (`stoptimeout` in `worldfoundry-service.xml` on Windows, `TimeoutStopSec` on Linux). |
 | `MOD_BACKUP_KEEP` | `3` | Backups per mod kept after updates (1 to 100) |
+| `MOD_UPDATE_CHECK_HOURS` | `6` | Hours between two automatic searches for mod updates (0 to 168, `0`: only after a server start) |
 | `IMPORT_MAX_MB` | `262144` | Largest accepted world archive in MB (default 256 GB). Free disk space is the real limit. |
 | `LOG_LEVEL` | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent` |
 | `UPDATE_CHECK` | `true` | Check for new releases |

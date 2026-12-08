@@ -65,7 +65,7 @@ export const sizeText = (bytes: number): string =>
   bytes >= 1024 ** 3 ? `${(Math.ceil((bytes / 1024 ** 3) * 10) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 })} GB` : `${Math.ceil(bytes / (1024 * 1024)).toLocaleString('en-US')} MB`;
 
 // What the space is needed for: a stable key for translations (params.purpose of DISK_FULL) and the English phrase
-export type DiskPurpose = 'backup' | 'restore' | 'export' | 'upload' | 'world-replace' | 'archive-extract' | 'java';
+export type DiskPurpose = 'backup' | 'restore' | 'export' | 'upload' | 'world-replace' | 'archive-extract' | 'java' | 'server-copy';
 
 const PURPOSE_TEXT: Record<DiskPurpose, string> = {
   backup: 'the backup',
@@ -73,6 +73,7 @@ const PURPOSE_TEXT: Record<DiskPurpose, string> = {
   export: 'the export',
   upload: 'the upload and unpacking',
   'world-replace': 'replacing the world (including the safety backup)',
+  'server-copy': 'the copy of the server',
   'archive-extract': 'extracting the archive',
   java: 'the Java installation',
 };

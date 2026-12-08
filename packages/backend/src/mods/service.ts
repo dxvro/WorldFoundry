@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
-import type { InstallResult, ModBackupList, ModUpdateLogEntry, RemoveResult, SearchHitDto, SearchResponse, ToggleResult } from '../contract.js';
+import type { InstallResult, ModBackupList, ModCompatibility, ModVersionAdjustment, ModUpdateLogEntry, RemoveResult, SearchHitDto, SearchResponse, ToggleResult } from '../contract.js';
 import type { Db } from '../db/client.js';
 import { modDependencies, mods, servers, type Mod, type Server } from '../db/schema.js';
 import { AppError } from '../http/errors.js';
@@ -22,6 +22,7 @@ import { assertNotRunning, type ServerRuntimeGuard } from './runtime-guard.js';
 import { scanServer, type ScanReport } from './scanner.js';
 import {
   applyUpdates,
+  checkCompatibility,
   checkUpdates,
   DEFAULT_BACKUP_KEEP,
   listUpdateLog,
@@ -139,6 +140,38 @@ export class ModService {
       enabled: installed.get(hit.project_id)?.enabled ?? true,
     });
     return { hits: result.hits.map(toHit), totalHits: result.total_hits, offset: result.offset, limit: result.limit };
+  }
+
+  // the installed mods on another Minecraft version; the files are scanned first so manual changes are included
+  compatibility(serverId: string, target: string): Promise<ModCompatibility[]> {
+    return this.locked(serverId, false, async ({ env }) => {
+      await scanServer(env);
+      return checkCompatibility(env, target);
+    });
+  }
+
+  // After the server was moved to another Minecraft version (the server row already names it): mods with a version
+  // for it are updated, the others are switched off together with every mod that needs them, so the server can start.
+  // Files that are not from Modrinth stay as they are.
+  adaptToVersion(serverId: string): Promise<ModVersionAdjustment> {
+    return this.locked(serverId, true, async ({ env }) => {
+      await scanServer(env);
+      const before = await checkCompatibility(env, env.mcVersion);
+      const rows = new Map((await this.options.db.select().from(mods).where(eq(mods.serverId, serverId))).map((row) => [row.id, row]));
+      const toUpdate = before.filter((entry) => entry.status === 'update').map((entry) => rows.get(entry.modId)?.projectId ?? null).filter((id): id is string => id !== null);
+      const updated: string[] = [];
+      if (toUpdate.length > 0) {
+        for (const result of await applyUpdates(env, toUpdate)) if (result.status === 'success') updated.push(result.name);
+      }
+      const after = await checkCompatibility(env, env.mcVersion);
+      const disabled: ModVersionAdjustment['disabled'] = [];
+      for (const entry of after) {
+        if (!entry.enabled || entry.status === 'ok' || entry.status === 'unknown') continue;
+        await setModEnabled(env, entry.modId, false, true);
+        disabled.push({ name: entry.name, reason: entry.status === 'dependent' ? 'dependent' : 'incompatible', requires: entry.requires });
+      }
+      return { updated, disabled };
+    });
   }
 
   scan(serverId: string): Promise<ScanReport> {

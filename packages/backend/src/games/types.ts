@@ -33,7 +33,7 @@ export interface GamePort {
 
 // The static facts of a game: what the interface shows before a server exists, and what the legal pages print.
 // Parts of the server API that only some games have; the name is the path part after /api/servers/:id/
-export const GAME_FEATURES = ['properties', 'players', 'world', 'mods', 'curseforge', 'icon'] as const;
+export const GAME_FEATURES = ['properties', 'players', 'world', 'mods', 'curseforge', 'icon', 'version'] as const;
 export type GameFeature = (typeof GAME_FEATURES)[number];
 
 export interface GameDefinition {

@@ -78,6 +78,7 @@ const envSchema = z.object({
   STOP_TIMEOUT_SECONDS: z.preprocess(nonEmpty, z.coerce.number().int().min(5).max(3600).default(120)),
   JAVA_AUTO_INSTALL: z.preprocess(nonEmpty, booleanText.default(true)),
   MOD_BACKUP_KEEP: z.preprocess(nonEmpty, z.coerce.number().int().min(1).max(100).default(3)),
+  MOD_UPDATE_CHECK_HOURS: z.preprocess(nonEmpty, z.coerce.number().int().min(0).max(168).default(6)),
   UPDATE_CHECK: z.preprocess(nonEmpty, booleanText.default(true)),
   UPDATE_REPO: z.preprocess(nonEmpty, z.string().regex(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/, 'must have the form owner/repository').default(DEFAULT_UPDATE_REPO)),
   UPDATE_CHANNEL: z.preprocess(nonEmpty, z.enum(UPDATE_CHANNELS).default('stable')),
@@ -113,6 +114,8 @@ export interface AppConfig {
   javaAutoInstall: boolean;
   // backups per project that stay in <mods|plugins>_backup after updates
   modBackupKeep: number;
+  // hours between two automatic searches for mod updates; 0: only after a server start
+  modUpdateCheckHours: number;
   // self-update: check GitHub releases (UPDATE_CHECK), which repository, which channel
   updateCheck: boolean;
   updateRepo: string;
@@ -201,6 +204,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env, options: Loa
     stopTimeoutMs: env.STOP_TIMEOUT_SECONDS * 1000,
     javaAutoInstall: env.JAVA_AUTO_INSTALL,
     modBackupKeep: env.MOD_BACKUP_KEEP,
+    modUpdateCheckHours: env.MOD_UPDATE_CHECK_HOURS,
     updateCheck: env.UPDATE_CHECK,
     updateRepo: env.UPDATE_REPO,
     updateChannel: env.UPDATE_CHANNEL,
