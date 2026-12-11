@@ -60,7 +60,11 @@ describe('GET /api/servers/:id/install-log', () => {
     env.installer.mode = 'hang';
     const id = await created();
     await waitFor(() => liveLines(id).some((event) => event.line === 'Installer started'), 4000, 'Installer');
-    const snapshot = await log(id);
+    // the file may lag a moment behind the live event
+    const snapshot = await waitFor(async () => {
+      const current = await log(id);
+      return current.body.lines.at(-1)?.text.includes('Installer') === true ? current : undefined;
+    }, 4000, 'Installer in the file');
     const cut = liveLines(id).length;
     expect(snapshot.body.lines.at(-1)?.text).toContain('Installer');
     // lines written afterwards arrive as events carrying the next numbers
