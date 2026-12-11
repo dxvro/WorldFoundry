@@ -18,7 +18,7 @@ const MAX_SESSIONS = 200;
 // Keys are "METHOD route-pattern" of the matched route, never the requested path, so percent-encoding or
 // dot segments cannot turn a protected route into a public one. Every other matched route needs a login.
 // The last four entries are the catch-all patterns of the static frontend.
-const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
+export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   'GET /api/health',
   'HEAD /api/health',
   'POST /api/auth/login',

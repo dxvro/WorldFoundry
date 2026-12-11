@@ -1,0 +1,112 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { BackupScheduleSchema } from '../backups/service.js';
+import { ArkModsSaveSchema } from '../games/ark/mods.js';
+import { WorkshopSaveSchema } from '../games/zomboid/workshop.js';
+import { NotificationSettingsSchema } from '../notify/service.js';
+import { BanBodySchema, IpBanBodySchema, OpBodySchema, WhitelistBodySchema, WhitelistEnabledBodySchema } from '../players/schemas.js';
+import { PropertiesEntriesPatchSchema } from '../properties/catalog.js';
+import { PropertiesPatchSchema } from '../properties/typed.js';
+import { CreateServerSchema, UpdateServerSchema } from '../servers/schemas.js';
+import { VersionChangeSchema } from '../servers/version-change.js';
+import { PUBLIC_ROUTES, SESSION_COOKIE } from './auth.js';
+
+// GET /api/openapi.json: an OpenAPI 3.1 description built from the routes the application really registers, so it
+// cannot fall behind them. Request bodies are described where a route checks its body with one shared schema;
+// docs/API.md stays the place for answers, errors and behaviour.
+
+type ZodSchema = z.ZodType;
+
+// "METHOD route" → the schema the route parses its body with (the test checks that every key is a real route)
+export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
+  'POST /api/servers': CreateServerSchema,
+  'PATCH /api/servers/:serverId': UpdateServerSchema,
+  'POST /api/servers/:serverId/version': VersionChangeSchema,
+  'PATCH /api/servers/:serverId/properties': PropertiesPatchSchema,
+  'PUT /api/servers/:serverId/properties/entries': PropertiesEntriesPatchSchema,
+  'PATCH /api/servers/:serverId/backups/schedule': BackupScheduleSchema,
+  'POST /api/servers/:serverId/players/whitelist': WhitelistBodySchema,
+  'POST /api/servers/:serverId/players/whitelist-enabled': WhitelistEnabledBodySchema,
+  'POST /api/servers/:serverId/players/ops': OpBodySchema,
+  'POST /api/servers/:serverId/players/banned-players': BanBodySchema,
+  'POST /api/servers/:serverId/players/banned-ips': IpBanBodySchema,
+  'PUT /api/system/notifications': NotificationSettingsSchema,
+  'PUT /api/servers/:serverId/workshop': WorkshopSaveSchema,
+  'PUT /api/servers/:serverId/ark-mods': ArkModsSaveSchema,
+};
+
+const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+
+export interface RouteEntry {
+  method: string;
+  url: string;
+}
+
+// Must run before the routes are registered: it remembers every API route as it is added.
+export function collectRoutes(app: FastifyInstance): RouteEntry[] {
+  const routes: RouteEntry[] = [];
+  app.addHook('onRoute', (route) => {
+    if (!route.url.startsWith('/api/')) return;
+    for (const method of [route.method].flat()) {
+      if (METHODS.has(method)) routes.push({ method, url: route.url });
+    }
+  });
+  return routes;
+}
+
+// /api/servers/:serverId/mods/:modId → /api/servers/{serverId}/mods/{modId}
+const openApiPath = (url: string): string => url.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+const pathParams = (url: string): string[] => [...url.matchAll(/:([A-Za-z0-9_]+)/g)].map((match) => match[1] as string);
+// the first part after /api/ groups the routes: servers, system, auth …
+const tagOf = (url: string): string => url.split('/')[2] ?? 'api';
+
+function bodySchema(schema: ZodSchema): unknown {
+  try {
+    return z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
+  } catch {
+    return { type: 'object' };
+  }
+}
+
+export function buildOpenApi(routes: readonly RouteEntry[], version: string): Record<string, unknown> {
+  const paths: Record<string, Record<string, unknown>> = {};
+  const sorted = [...routes].sort((a, b) => a.url.localeCompare(b.url) || a.method.localeCompare(b.method));
+  for (const { method, url } of sorted) {
+    const key = `${method} ${url}`;
+    const params = pathParams(url);
+    const schema = BODY_SCHEMAS[key];
+    const operation: Record<string, unknown> = {
+      operationId: `${method.toLowerCase()}${url.replace(/[^A-Za-z0-9]+(.)?/g, (_match, next: string | undefined) => (next ?? '').toUpperCase())}`,
+      tags: [tagOf(url)],
+      ...(params.length === 0 ? {} : { parameters: params.map((name) => ({ name, in: 'path', required: true, schema: { type: 'string' } })) }),
+      ...(schema === undefined ? {} : { requestBody: { required: true, content: { 'application/json': { schema: bodySchema(schema) } } } }),
+      responses: {
+        default: { description: 'JSON answer; errors are { error: { code, message, details? } } (see docs/API.md)' },
+      },
+      ...(PUBLIC_ROUTES.has(key) ? { security: [] } : {}),
+    };
+    (paths[openApiPath(url)] ??= {})[method.toLowerCase()] = operation;
+  }
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: 'WorldFoundry API',
+      version,
+      description: 'The HTTP interface of WorldFoundry. Answers, errors and behaviour are described in docs/API.md.',
+      license: { name: 'GPL-3.0-only', identifier: 'GPL-3.0-only' },
+    },
+    components: {
+      securitySchemes: {
+        session: { type: 'apiKey', in: 'cookie', name: SESSION_COOKIE },
+        token: { type: 'http', scheme: 'bearer', description: 'AUTH_TOKEN of the configuration file' },
+      },
+    },
+    security: [{ session: [] }, { token: [] }],
+    paths,
+  };
+}
+
+export function registerOpenApiRoute(app: FastifyInstance, routes: readonly RouteEntry[], version: string): void {
+  let cached: Record<string, unknown> | null = null;
+  app.get('/api/openapi.json', async () => (cached ??= buildOpenApi(routes, version)));
+}

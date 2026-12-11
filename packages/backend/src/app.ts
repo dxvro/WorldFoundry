@@ -1,3 +1,4 @@
+import { collectRoutes, registerOpenApiRoute } from './http/openapi.js';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { AppConfig } from './config/env.js';
 import type { Db } from './db/client.js';
@@ -85,6 +86,8 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   });
 
   app.decorate('services', services);
+  // every API route registered from here on is listed in /api/openapi.json
+  const apiRoutes = collectRoutes(app);
   app.setErrorHandler(errorHandler);
   const frontend = config.frontendDir === undefined ? null : registerFrontend(app, config.frontendDir);
   app.setNotFoundHandler(frontend === null ? notFoundHandler : frontend.notFound);
@@ -118,6 +121,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerGamePlayerRoutes(app, services.gamePlayers);
   registerArkModRoutes(app, services.arkMods);
   registerWorldIoRoutes(app, context);
+  registerOpenApiRoute(app, apiRoutes, context.version);
 
   // Boot sequence: recover whatever the last run left half done, then start the background services. The
   // autostart of servers is not awaited, so the HTTP server comes up at once.

@@ -3,6 +3,8 @@
 > **WorldFoundry is not an official product of any game publisher.** The disclaimer of each game is in [TRADEMARKS.md](../TRADEMARKS.md).
 > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
+A machine-readable description of every route is served at `GET /api/openapi.json` (OpenAPI 3.1, login required like the rest of the API). It is built from the routes the running version registers, with path parameters and the request bodies of the main write routes; answers and errors are described here.
+
 Errors always have the form `{ "error": { "code", "message", "details?" } }`. `POST` requests without a body are also allowed with `Content-Type: application/json`.
 
 Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.md#security). Behavior of creating, installing and starting servers and of Java handling is described in [USAGE.md](USAGE.md).
