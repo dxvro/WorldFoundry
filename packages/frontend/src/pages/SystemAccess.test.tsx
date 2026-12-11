@@ -332,3 +332,31 @@ describe('two-step login', () => {
     expect(within(section).getByRole('button', { name: 'Switch off' })).toBeDisabled();
   });
 });
+
+describe('signed-in browsers', () => {
+  it('lists who is signed in where, and signs out another browser', async () => {
+    setup();
+    let sessions = [
+      { id: 'a'.repeat(64), kind: 'owner', role: 'owner', name: null, createdAt: Date.UTC(2026, 11, 1), lastSeenAt: Date.UTC(2026, 11, 11), userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0', ip: '192.168.178.20', current: true },
+      { id: 'b'.repeat(64), kind: 'member', role: 'operator', name: 'Ann', createdAt: Date.UTC(2026, 11, 2), lastSeenAt: Date.UTC(2026, 11, 10), userAgent: 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36', ip: '203.0.113.9', current: false },
+    ];
+    api.set('GET /api/auth/sessions', () => ({ body: { sessions } }));
+    api.set('DELETE /api/auth/sessions', (call) => {
+      sessions = sessions.filter((entry) => !call.url.endsWith(entry.id));
+      return new Response(null, { status: 204 });
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    const list = await screen.findByRole('list', { name: 'Signed-in browsers' });
+    expect(within(list).getByText('Firefox · Linux · from 192.168.178.20')).toBeInTheDocument();
+    expect(within(list).getByText('Chrome · Android · from 203.0.113.9')).toBeInTheDocument();
+    expect(within(list).getByText('Ann (Operator)')).toBeInTheDocument();
+    expect(within(list).getByText('This browser')).toBeInTheDocument();
+    // only other browsers have the button
+    expect(within(list).getAllByRole('button', { name: 'Sign out' })).toHaveLength(1);
+    await user.click(within(list).getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText('The browser was signed out.')).toBeInTheDocument();
+    expect(api.callsTo('DELETE /api/auth/sessions')[0]?.url).toBe(`/api/auth/sessions/${'b'.repeat(64)}`);
+    expect(within(list).queryByText('Ann (Operator)')).toBeNull();
+  });
+});

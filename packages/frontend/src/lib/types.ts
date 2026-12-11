@@ -1,5 +1,6 @@
 import type {
   AccountView,
+  SessionView,
   BackupTargetView,
   DatabaseBackupInfo,
   ActivityEntry,
@@ -59,6 +60,7 @@ import type {
 
 export type {
   AccountView,
+  SessionView,
   BackupTargetView,
   DatabaseBackupInfo,
   ActivityEntry,

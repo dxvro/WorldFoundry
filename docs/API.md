@@ -22,6 +22,7 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 - [Installation log](#installation-log)
 - [Autostart](#autostart)
 - [Authentication](#authentication)
+  - [Signed-in browsers](#signed-in-browsers)
   - [Two-step login](#two-step-login)
   - [Accounts and roles](#accounts-and-roles)
   - [Activity](#activity)
@@ -204,6 +205,10 @@ Project Zomboid, Satisfactory and ARK use the same export routes (`mods` is igno
 ## Authentication
 
 `GET /api/auth/status` (`authRequired`, `authenticated`, `credential` = `none | token | password`, `role` = `owner | operator | guest | null`, `name` = the account name or `null`, `servers` = the server ids an account may use or `null` for all), `POST /api/auth/login` with `{ "token": "…" }` (also `{ "password": "…" }`; with `{ "username": "…", "password": "…" }` for an account of a friend, `401 INVALID_LOGIN` for a wrong name or password alike), `POST /api/auth/logout` (ends this session), `POST /api/auth/logout-all` (ends every session; the bearer token stays valid), `GET /api/auth/guest` and `PUT /api/auth/guest` with `{ password: string | null }` (the guest password; `409 GUEST_NEEDS_LOGIN`, `422 PASSWORD_TOO_WEAK | GUEST_PASSWORD_SAME`), `GET /api/guest/servers` (what a guest sees; a guest may otherwise only call `POST /api/servers/:id/start|stop|restart`, anything else is `403 GUEST_FORBIDDEN`), `POST /api/auth/password` with `{ currentPassword?, newPassword }` (`403 CURRENT_PASSWORD_WRONG`, `422 PASSWORD_TOO_WEAK | PASSWORD_UNCHANGED`, `429`). Details: [CONFIGURATION.md](CONFIGURATION.md#web-interface-password).
+
+### Signed-in browsers
+
+Owner only. `GET /api/auth/sessions` lists every browser signed in now: `{ sessions: [{ id, kind (owner, guest, member), role, name, createdAt, lastSeenAt, userAgent, ip, current }] }`, newest activity first; `current` marks the browser that asks. The `id` is a SHA-256 of the cookie, not the cookie itself. `DELETE /api/auth/sessions/:id` signs out that one browser (`204`, `404 SESSION_NOT_FOUND`), its open sockets close and it has to sign in again. The bearer token for scripts has no session and does not show up.
 
 ### Two-step login
 

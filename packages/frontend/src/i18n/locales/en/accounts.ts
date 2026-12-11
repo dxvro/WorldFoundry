@@ -80,6 +80,7 @@ export const activity = {
     login: 'Signed in',
     'login.failed': 'Failed sign-in',
     'password.changed': 'Changed the password',
+    'session.ended': 'Signed out a browser',
     'totp.enabled': 'Switched on two-step login',
     'totp.disabled': 'Switched off two-step login',
     'guest-password.set': 'Set the guest password',

@@ -3,7 +3,7 @@ import { posix } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { DEFAULT_COST, hashPassword, validateNewPassword, verifyPassword, type ScryptCost } from '../auth/password.js';
-import type { AccountView, AuthRole, AuthStatus } from '../contract.js';
+import type { AccountView, AuthRole, AuthStatus, SessionView } from '../contract.js';
 import { generateTotpSecret, matchTotp, otpauthUri, type TotpRecord, type TotpSource } from '../auth/totp.js';
 import { CreateMemberSchema, UpdateMemberSchema, toMemberView, type Member, type UserStore } from '../auth/users.js';
 import type { ActivityLog } from '../activity/log.js';
@@ -173,7 +173,20 @@ export interface SessionRecord {
   createdAt: number;
   lastSeenAt: number;
   expiresAt: number;
+  userAgent?: string | null;
+  ip?: string | null;
 }
+
+// where a browser signs in from, for the list of signed-in devices
+export interface SessionOrigin {
+  userAgent: string | null;
+  ip: string | null;
+}
+
+export const originOf = (request: FastifyRequest): SessionOrigin => {
+  const agent = request.headers['user-agent'];
+  return { userAgent: typeof agent === 'string' && agent !== '' ? agent.slice(0, 300) : null, ip: request.ip };
+};
 
 // Where sessions survive a restart (the database); without one they live in memory only
 export interface SessionSource {
@@ -200,6 +213,7 @@ export class Auth {
   private lastRefresh = Number.NEGATIVE_INFINITY;
   private refreshing: Promise<void> | null = null;
   private readonly listeners = new Set<() => void>();
+  private readonly sessionListeners = new Set<() => void>();
   private readonly memberSource: MemberSource | null;
   private members: Member[] = [];
   // checked against for unknown account names, so a wrong name costs as long as a wrong password
@@ -415,14 +429,22 @@ export class Auth {
   }
 
   // A new session for a browser that just signed in; returns the cookie value
-  async createSession(principal: Principal = OWNER): Promise<string> {
+  async createSession(principal: Principal = OWNER, origin: SessionOrigin | null = null): Promise<string> {
     await this.loadSessions();
     const dead = this.prune();
     const value = randomBytes(32).toString('hex');
     const now = this.now();
     const member = principal.kind === 'member' ? this.members.find((entry) => entry.id === principal.userId) : undefined;
     const credential = member !== undefined ? this.memberTag(member) : principal.kind === 'guest' ? this.guestTag() : this.credentialTag();
-    const record: SessionRecord = { id: digest(value).toString('hex'), credential, createdAt: now, lastSeenAt: now, expiresAt: now + SESSION_IDLE_MS };
+    const record: SessionRecord = {
+      id: digest(value).toString('hex'),
+      credential,
+      createdAt: now,
+      lastSeenAt: now,
+      expiresAt: now + SESSION_IDLE_MS,
+      userAgent: origin?.userAgent ?? null,
+      ip: origin?.ip ?? null,
+    };
     this.sessions.set(record.id, record);
     await this.persist(async (store) => {
       await store.remove(dead);
@@ -437,6 +459,44 @@ export class Auth {
     const id = digest(cookie).toString('hex');
     if (!this.sessions.delete(id)) return;
     await this.persist((store) => store.remove([id]));
+  }
+
+  // The browsers that are signed in now, newest activity first
+  async listSessions(): Promise<Array<SessionRecord & { principal: Principal }>> {
+    await this.loadSessions();
+    const live: Array<SessionRecord & { principal: Principal }> = [];
+    for (const record of this.sessions.values()) {
+      const principal = this.principalOfRecord(record);
+      if (principal !== null) live.push({ ...record, principal });
+    }
+    return live.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+  }
+
+  // Signs out one browser (by the id the list shows); its open sockets close
+  async endSessionById(id: string): Promise<boolean> {
+    await this.loadSessions();
+    if (!this.sessions.delete(id)) return false;
+    await this.persist((store) => store.remove([id]));
+    for (const listener of [...this.sessionListeners]) {
+      try {
+        listener();
+      } catch {
+        // a faulty subscriber must not stop the others
+      }
+    }
+    return true;
+  }
+
+  // the id of the session a request carries, or null
+  sessionIdOf(request: FastifyRequest): string | null {
+    const cookie = parseCookies(request.headers.cookie)[SESSION_COOKIE];
+    return cookie === undefined ? null : digest(cookie).toString('hex');
+  }
+
+  // called when single sessions were ended (the open sockets have to sign in again)
+  onSessionEnded(listener: () => void): () => void {
+    this.sessionListeners.add(listener);
+    return () => this.sessionListeners.delete(listener);
   }
 
   // Signing out everywhere: every session ends and every open socket closes
@@ -555,8 +615,8 @@ export class Auth {
   }
 
   // secure: the browser reached WorldFoundry over HTTPS (through a trusted proxy), so the cookie never travels in plain text
-  async loginCookie(secure = false, principal: Principal = OWNER): Promise<string> {
-    return `${SESSION_COOKIE}=${await this.createSession(principal)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}${secure ? '; Secure' : ''}`;
+  async loginCookie(secure = false, principal: Principal = OWNER, origin: SessionOrigin | null = null): Promise<string> {
+    return `${SESSION_COOKIE}=${await this.createSession(principal, origin)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}${secure ? '; Secure' : ''}`;
   }
 
   clearCookie(secure = false): string {
@@ -720,7 +780,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     auth.limiter.reset(request.ip);
     if (principal.userId !== null) await users?.touchLogin(principal.userId);
     await activity?.record({ ...actorOf(principal), action: 'login', detail: { ip: request.ip } });
-    void reply.header('Set-Cookie', await auth.loginCookie(request.protocol === 'https', principal));
+    void reply.header('Set-Cookie', await auth.loginCookie(request.protocol === 'https', principal, originOf(request)));
     return signedIn(principal);
   });
 
@@ -746,7 +806,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     }
     await auth.setPassword(body.newPassword);
     await activity?.record({ actorKind: 'owner', action: 'password.changed' });
-    void reply.header('Set-Cookie', await auth.loginCookie(request.protocol === 'https'));
+    void reply.header('Set-Cookie', await auth.loginCookie(request.protocol === 'https', OWNER, originOf(request)));
     return { authRequired: true, authenticated: true, credential: 'password', role: 'owner', name: null, servers: null } satisfies AuthStatus;
   });
 
@@ -868,10 +928,35 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
       const member = (await users.members()).find((entry) => entry.id === principal.userId);
       if (member === undefined) throw new AppError(404, 'USER_NOT_FOUND', 'The account was not found.');
       const fresh: Principal = { role: member.role, kind: 'member', userId: member.id, name: member.name, servers: member.servers };
-      void reply.header('Set-Cookie', await auth.loginCookie(request.protocol === 'https', fresh));
+      void reply.header('Set-Cookie', await auth.loginCookie(request.protocol === 'https', fresh, originOf(request)));
       return signedIn(fresh);
     });
   }
+
+  // the signed-in browsers (owner): who, which browser, from where, last seen; and signing out a single one
+  const sessionParams = z.object({ sessionId: z.string().regex(/^[0-9a-f]{64}$/) });
+  app.get('/api/auth/sessions', async (request): Promise<{ sessions: SessionView[] }> => {
+    const current = auth.sessionIdOf(request);
+    return {
+      sessions: (await auth.listSessions()).map((record) => ({
+        id: record.id,
+        kind: record.principal.kind,
+        role: record.principal.role,
+        name: record.principal.name,
+        createdAt: record.createdAt,
+        lastSeenAt: record.lastSeenAt,
+        userAgent: record.userAgent ?? null,
+        ip: record.ip ?? null,
+        current: record.id === current,
+      })),
+    };
+  });
+  app.delete('/api/auth/sessions/:sessionId', async (request, reply) => {
+    const { sessionId } = sessionParams.parse(request.params);
+    if (!(await auth.endSessionById(sessionId))) throw new AppError(404, 'SESSION_NOT_FOUND', 'This sign-in has already ended.');
+    await activity?.record({ ...actorOf(request.principal), action: 'session.ended' });
+    return reply.status(204).send();
+  });
 
   app.post('/api/auth/logout', async (request, reply) => {
     await auth.endSession(parseCookies(request.headers.cookie)[SESSION_COOKIE]);

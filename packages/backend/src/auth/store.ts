@@ -48,7 +48,15 @@ export class SessionStore implements SessionSource {
 
   async load(): Promise<SessionRecord[]> {
     const rows = await this.db.select().from(sessions);
-    return rows.map((row) => ({ id: row.id, credential: row.credential, createdAt: row.createdAt.getTime(), lastSeenAt: row.lastSeenAt.getTime(), expiresAt: row.expiresAt.getTime() }));
+    return rows.map((row) => ({
+      id: row.id,
+      credential: row.credential,
+      createdAt: row.createdAt.getTime(),
+      lastSeenAt: row.lastSeenAt.getTime(),
+      expiresAt: row.expiresAt.getTime(),
+      userAgent: row.userAgent,
+      ip: row.ip,
+    }));
   }
 
   async insert(record: SessionRecord): Promise<void> {
@@ -59,6 +67,8 @@ export class SessionStore implements SessionSource {
         createdAt: new Date(record.createdAt),
         lastSeenAt: new Date(record.lastSeenAt),
         expiresAt: new Date(record.expiresAt),
+        userAgent: record.userAgent ?? null,
+        ip: record.ip ?? null,
       }),
     );
   }

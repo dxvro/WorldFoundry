@@ -183,6 +183,9 @@ export const sessions = sqliteTable(
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }).notNull(),
     expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    // where the browser signed in from: its User-Agent header (shortened) and address, for the list of devices
+    userAgent: text('user_agent'),
+    ip: text('ip'),
   },
   (t) => [index('sessions_expires_idx').on(t.expiresAt)],
 );

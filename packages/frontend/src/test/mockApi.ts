@@ -165,6 +165,7 @@ export const baseRoutes = (server: Record<string, unknown>, system: Record<strin
   'GET /api/system/network': () => ({ body: networkFixture() }),
   'GET /api/auth/guest': () => ({ body: { enabled: false, available: true } }),
   'GET /api/auth/totp': () => ({ body: { enabled: false, available: true } }),
+  'GET /api/auth/sessions': () => ({ body: { sessions: [] } }),
   'GET /api/system/usage/history': () => ({ body: { range: 'day', bucketMs: 300_000, from: 0, to: 0, host: [], servers: [] } }),
   'GET /api/auth/users': () => ({ body: [] }),
   'GET /api/activity': () => ({ body: { entries: [], nextBefore: null } }),

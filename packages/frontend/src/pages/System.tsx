@@ -3,8 +3,10 @@ import { useEffect, type ReactNode } from 'react';
 import { NetworkSection } from '../components/NetworkSettings';
 import { CurseForgeSection } from '../components/CurseForgeSettings';
 import { NotificationsSection } from '../components/NotificationSettings';
+import { useAuth } from '../auth/AuthProvider';
 import { PasswordSection } from '../components/PasswordSettings';
 import { TwoStepSection } from '../components/TwoStepSettings';
+import { SessionsSection } from '../components/SessionsSettings';
 import { GuestSection } from '../components/GuestSettings';
 import { AccountsSection } from '../components/AccountSettings';
 import { ActivitySection } from '../components/ActivityLog';
@@ -52,6 +54,7 @@ function History({ state }: { state: SystemUpdateState }): ReactNode {
 export function SystemPage(): ReactNode {
   const { t } = useI18n();
   const { state } = useLive();
+  const { authRequired } = useAuth();
   const actions = useUpdateActions();
   const update = state.update;
 
@@ -67,6 +70,7 @@ export function SystemPage(): ReactNode {
         <NetworkSection />
         <PasswordSection />
         <TwoStepSection />
+        {authRequired ? <SessionsSection /> : null}
         <GuestSection />
         <AccountsSection />
         <ActivitySection />
@@ -126,6 +130,8 @@ export function SystemPage(): ReactNode {
       <PasswordSection />
 
       <TwoStepSection />
+
+      {authRequired ? <SessionsSection /> : null}
 
       <GuestSection />
 

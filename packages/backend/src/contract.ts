@@ -226,6 +226,21 @@ export interface AuthStatus {
   servers: string[] | null;
 }
 
+// a signed-in browser in the list of the owner
+export interface SessionView {
+  id: string;
+  kind: 'owner' | 'guest' | 'member';
+  role: AuthRole;
+  // the account name of a friend; null for the owner and the shared guest password
+  name: string | null;
+  createdAt: number;
+  lastSeenAt: number;
+  userAgent: string | null;
+  ip: string | null;
+  // the browser that asks
+  current: boolean;
+}
+
 // operator: an account of a friend that manages its servers but not WorldFoundry itself
 export type AuthRole = 'owner' | 'operator' | 'guest';
 

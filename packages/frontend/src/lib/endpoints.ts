@@ -2,6 +2,7 @@ import type { GamesInfo } from '@worldfoundry/backend/contract';
 import { request } from './api';
 import type {
   AccountView,
+  SessionView,
   BackupTargetView,
   DatabaseBackupInfo,
   ActivityPage,
@@ -88,6 +89,9 @@ export const authApi = {
   logoutAll: (): Promise<{ authenticated: false }> => request('/api/auth/logout-all', { method: 'POST' }),
   // a wrong current password answers 403 (not 401), so this never looks like a lost session
   changePassword: (input: ChangePasswordInput): Promise<AuthStatus> => request('/api/auth/password', { method: 'POST', body: input }),
+  // the signed-in browsers (owner)
+  sessions: async (signal?: AbortSignal): Promise<SessionView[]> => (await request<{ sessions: SessionView[] }>('/api/auth/sessions', signal === undefined ? {} : { signal })).sessions,
+  endSession: (id: string): Promise<void> => request(`/api/auth/sessions/${enc(id)}`, { method: 'DELETE' }),
   // two-step login of the owner
   totp: (signal?: AbortSignal): Promise<TotpState> => request('/api/auth/totp', signal === undefined ? {} : { signal }),
   totpSetup: (currentPassword: string): Promise<{ secret: string; uri: string }> => request('/api/auth/totp/setup', { method: 'POST', body: { currentPassword } }),

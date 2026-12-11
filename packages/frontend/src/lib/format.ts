@@ -70,3 +70,36 @@ export function formatClock(value: number): string {
 
 // `one` / `many` are already-translated words supplied by the caller
 export const plural = (count: number, one: string, many: string): string => `${formatInt(count)} ${count === 1 ? one : many}`;
+
+// "Firefox on Linux" from a User-Agent header; null when it names nothing known
+export function describeBrowser(userAgent: string | null): string | null {
+  if (userAgent === null) return null;
+  const browser = /Edg\//.test(userAgent)
+    ? 'Edge'
+    : /OPR\/|Opera/.test(userAgent)
+      ? 'Opera'
+      : /Firefox\//.test(userAgent)
+        ? 'Firefox'
+        : /Chrome\/|CriOS\//.test(userAgent)
+          ? 'Chrome'
+          : /Safari\//.test(userAgent)
+            ? 'Safari'
+            : /curl\//.test(userAgent)
+              ? 'curl'
+              : null;
+  const system = /Android/.test(userAgent)
+    ? 'Android'
+    : /iPhone|iPad|iOS/.test(userAgent)
+      ? 'iOS'
+      : /Windows/.test(userAgent)
+        ? 'Windows'
+        : /Mac OS X|Macintosh/.test(userAgent)
+          ? 'macOS'
+          : /CrOS/.test(userAgent)
+            ? 'ChromeOS'
+            : /Linux/.test(userAgent)
+              ? 'Linux'
+              : null;
+  if (browser === null && system === null) return null;
+  return browser === null ? system : system === null ? browser : `${browser} · ${system}`;
+}
