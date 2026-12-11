@@ -33,9 +33,10 @@ export class CurseForgeService {
   }
 
   async setKey(raw: string): Promise<CurseForgeStatus> {
-    const key = raw.trim();
-    if (key.length < 10 || key.length > 200 || /\s/.test(key)) {
-      throw new AppError(422, 'CURSEFORGE_KEY_INVALID', 'This does not look like a CurseForge API key.');
+    // invisible characters from copying (zero-width space, byte order mark) and spaces are never part of a key
+    const key = raw.replace(/[\u200B-\u200D\u2060\uFEFF\s]/g, '');
+    if (key.length < 10 || key.length > 200) {
+      throw new AppError(422, 'CURSEFORGE_KEY_MALFORMED', 'This does not look like a CurseForge API key.');
     }
     await this.api.checkKey(key);
     await this.settings.set(KEY_SETTING, key);

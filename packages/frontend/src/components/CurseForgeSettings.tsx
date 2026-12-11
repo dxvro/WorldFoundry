@@ -1,15 +1,19 @@
-import { KeyRound, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Trash2 } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { curseforgeApi } from '../lib/endpoints';
 import { useQuery } from '../lib/useQuery';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section } from './ui';
 
+// copied text sometimes carries invisible characters (zero-width space, byte order mark) or spaces
+export const cleanKey = (raw: string): string => raw.replace(/[\u200B-\u200D\u2060\uFEFF\s]/g, '');
+
 // The user's own CurseForge API key: write-only, the page only learns whether one is set.
 export function CurseForgeSection(): ReactNode {
   const { t } = useI18n();
   const status = useQuery((signal) => curseforgeApi.status(signal), []);
   const [key, setKey] = useState('');
+  const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState<'save' | 'remove' | null>(null);
   const [error, setError] = useState<{ cause: unknown; title: string } | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -18,12 +22,12 @@ export function CurseForgeSection(): ReactNode {
 
   const save = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
-    if (key.trim() === '' || busy !== null) return;
+    if (cleanKey(key) === '' || busy !== null) return;
     setBusy('save');
     setError(null);
     setDone(null);
     try {
-      setConfigured((await curseforgeApi.setKey(key.trim())).configured);
+      setConfigured((await curseforgeApi.setKey(cleanKey(key))).configured);
       setKey('');
       setDone(t.curseforge.settings.saved);
     } catch (cause) {
@@ -71,20 +75,34 @@ export function CurseForgeSection(): ReactNode {
             <div className="min-w-64 flex-1">
               <Field label={isSet ? t.curseforge.settings.keyReplaceLabel : t.curseforge.settings.keyLabel}>
                 {(props) => (
-                  <input
-                    {...props}
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    maxLength={200}
-                    className="input font-mono"
-                    value={key}
-                    onChange={(event) => setKey(event.target.value)}
-                  />
+                  <div className="flex gap-2">
+                    <input
+                      {...props}
+                      // "new-password" and a name of its own keep browsers from filling in the saved login password
+                      type={reveal ? 'text' : 'password'}
+                      name="curseforge-api-key"
+                      autoComplete="new-password"
+                      data-1p-ignore
+                      data-lpignore="true"
+                      spellCheck={false}
+                      maxLength={200}
+                      className="input font-mono"
+                      value={key}
+                      onChange={(event) => setKey(event.target.value)}
+                    />
+                    <Button
+                      variant="ghost"
+                      iconOnly
+                      icon={reveal ? EyeOff : Eye}
+                      aria-label={reveal ? t.curseforge.settings.hideKey : t.curseforge.settings.showKey}
+                      aria-pressed={reveal}
+                      onClick={() => setReveal((value) => !value)}
+                    />
+                  </div>
                 )}
               </Field>
             </div>
-            <Button type="submit" variant="primary" icon={KeyRound} loading={busy === 'save'} disabled={key.trim() === '' || busy !== null}>
+            <Button type="submit" variant="primary" icon={KeyRound} loading={busy === 'save'} disabled={cleanKey(key) === '' || busy !== null}>
               {t.curseforge.settings.save}
             </Button>
             {isSet ? (

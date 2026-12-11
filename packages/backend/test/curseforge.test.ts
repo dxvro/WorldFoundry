@@ -121,9 +121,11 @@ describe('the CurseForge API key', () => {
     expect((await call('GET', '/api/system/curseforge')).body).toEqual({ configured: false });
     expect((await call('PUT', '/api/system/curseforge', { apiKey: 'wrong-key-0123456789' })).body).toMatchObject({ error: { code: 'CURSEFORGE_KEY_INVALID' } });
     expect((await call('GET', '/api/system/curseforge')).body).toEqual({ configured: false });
-    expect((await call('PUT', '/api/system/curseforge', { apiKey: 'short' })).status).toBe(422);
+    // a malformed key is told apart from one CurseForge refused
+    expect((await call('PUT', '/api/system/curseforge', { apiKey: 'short' })).body).toMatchObject({ error: { code: 'CURSEFORGE_KEY_MALFORMED' } });
 
-    const saved = await call('PUT', '/api/system/curseforge', { apiKey: `  ${KEY}  ` });
+    // spaces and invisible characters picked up while copying are dropped
+    const saved = await call('PUT', '/api/system/curseforge', { apiKey: `  \uFEFF${KEY.slice(0, 4)}\u200B${KEY.slice(4)}\n` });
     expect(saved.status).toBe(200);
     expect(saved.raw).not.toContain(KEY);
     const status = await call('GET', '/api/system/curseforge');

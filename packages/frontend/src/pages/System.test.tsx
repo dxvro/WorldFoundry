@@ -234,6 +234,11 @@ describe('CurseForge key', () => {
     expect(await panel.findByText('No API key is set yet.')).toBeInTheDocument();
     const input = panel.getByLabelText('API key');
     expect(input).toHaveAttribute('type', 'password');
+    // no saved login password may be filled in, and the eye shows what the field really holds
+    expect(input).toHaveAttribute('autocomplete', 'new-password');
+    await user.click(panel.getByRole('button', { name: 'Show key' }));
+    expect(input).toHaveAttribute('type', 'text');
+    await user.click(panel.getByRole('button', { name: 'Hide key' }));
     await user.type(input, ' $2a$10$abcdefghijklmnop ');
     await user.click(panel.getByRole('button', { name: 'Save key' }));
     expect(await panel.findByText('The key was checked with CurseForge and saved.')).toBeInTheDocument();

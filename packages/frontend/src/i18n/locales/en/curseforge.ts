@@ -7,6 +7,8 @@ export const curseforge = {
     howTo: 'Get a free key in the CurseForge developer console (console.curseforge.com, "API keys") and paste it here.',
     keyLabel: 'API key',
     keyReplaceLabel: 'New API key',
+    showKey: 'Show key',
+    hideKey: 'Hide key',
     save: 'Save key',
     saved: 'The key was checked with CurseForge and saved.',
     remove: 'Remove key',
