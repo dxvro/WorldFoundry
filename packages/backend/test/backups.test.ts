@@ -237,6 +237,18 @@ describe('creating a backup of a running server', () => {
     expect(await readFile(path.join(await unpack(dto), 'world', 'level.dat'), 'utf8')).toBe('level-1');
   });
 
+  it('copies the region files aside while saving is paused and removes the copy afterwards', async () => {
+    const server = await env.addServer();
+    await seedWorld(server.id);
+    await online(server.id);
+    const dto = await backupNow(server.id);
+    expect(dto.status).toBe('ok');
+    const unpacked = await unpack(dto);
+    expect((await readFile(path.join(unpacked, 'world', 'region', 'r.0.0.mca'))).equals(Buffer.alloc(30_000, 5))).toBe(true);
+    expect(await readFile(path.join(unpacked, 'world_nether', 'DIM-1', 'region', 'r.0.0.mca'), 'utf8')).toBe('nether-1');
+    expect((await readdir(env.serverDir(server.id))).some((entry) => entry.startsWith('.backup-stage-'))).toBe(false);
+  });
+
   it('understands the 1.12 wording of the confirmations', async () => {
     env.spawner.extraEnv['FAKE_SAVE'] = 'old';
     const server = await env.addServer();

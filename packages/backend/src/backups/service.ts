@@ -1,7 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { lstat, mkdir, readFile, readdir, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { constants as fsConstants, createReadStream } from 'node:fs';
+import { copyFile, lstat, mkdir, readFile, readdir, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { extractTarGz, writeTarGz, type TarSource } from '../archive/tar.js';
@@ -54,6 +54,8 @@ type Manifest = z.infer<typeof ManifestSchema>;
 const SAFE_ID = /^[A-Za-z0-9_-]{1,100}$/;
 const SAFE_ARCHIVE = /^[A-Za-z0-9._-]{1,200}\.tar\.gz$/;
 const MIB = 1024 * 1024;
+// the copy of a running world that is compressed after save-on; removed after the backup and at the next start
+const STAGE_PREFIX = '.backup-stage-';
 const COMPRESSION_ESTIMATE = WORLD_COMPRESSION_ESTIMATE;
 const KEEP_FAILED_AUTO = 5;
 const BUSY_STATES: ReadonlySet<string> = new Set(['preparing', 'starting', 'stopping']);
@@ -419,17 +421,30 @@ export class BackupService {
       await assertFreeSpace(this.freeSpace, dir, Math.ceil(collected.rawBytes * COMPRESSION_ESTIMATE) + 64 * MIB, 'backup');
 
       let saveOnConfirmed = true;
+      let staged: string | null = null;
       if (live && mode === 'pause') session = new SaveSession(manager, row.serverId, this.timings);
       try {
-        if (session !== null) {
-          await session.freeze();
-          // chunks may have been created while the server flushed, so the list is built after the flush
-          collected = await snapshotSmallFiles(await collectLayout(layout, row.levelName, row.includesConfig));
+        try {
+          if (session !== null) {
+            await session.freeze();
+            // chunks may have been created while the server flushed, so the list is built after the flush
+            collected = await snapshotSmallFiles(await collectLayout(layout, row.levelName, row.includesConfig));
+            // Saving stays paused only while the files are copied aside (a clone on file systems that can, else a
+            // plain copy); the slow compression runs after save-on. Without room for the copy, it is compressed now.
+            const stage = await this.stage(row, layout.root, collected);
+            if (stage !== null) {
+              staged = stage.dir;
+              collected = stage.collected;
+            }
+          }
+          if (live && mode === 'save') collected = await this.writeSaved(row, layout, part);
+          else if (staged === null) await this.writeArchive(row, collected, part, live);
+        } finally {
+          if (session !== null) saveOnConfirmed = await session.resume();
         }
-        if (live && mode === 'save') collected = await this.writeSaved(row, layout, part);
-        else await this.writeArchive(row, collected, part, live);
+        if (staged !== null) await this.writeArchive(row, collected, part, false);
       } finally {
-        if (session !== null) saveOnConfirmed = await session.resume();
+        if (staged !== null) await rm(staged, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
       }
       await renameWithRetry(part, final);
       const size = (await stat(final)).size;
@@ -468,6 +483,37 @@ export class BackupService {
       throw error;
     } finally {
       session?.close();
+    }
+  }
+
+  // Copies every file that is still read from disk into a folder next to the world, on the same file system so a
+  // clone is possible. null: not enough free space for the copy and the archive together.
+  private async stage(row: Backup, root: string, collected: Collected): Promise<{ dir: string; collected: Collected } | null> {
+    let onDisk = 0;
+    for (const source of collected.sources) if (source.kind === 'file') onDisk += source.size;
+    if (onDisk === 0) return null;
+    const free = await this.freeSpace(root);
+    const archive = Math.ceil(collected.rawBytes * COMPRESSION_ESTIMATE) + 64 * MIB;
+    if (free !== null && free < onDisk + archive + 64 * MIB) return null;
+    const dir = path.join(root, `${STAGE_PREFIX}${row.id}`);
+    const checkpoint = this.checkpoint(row.serverId, true);
+    try {
+      const sources: TarSource[] = [];
+      for (const source of collected.sources) {
+        if (source.kind !== 'file') {
+          sources.push(source);
+          continue;
+        }
+        checkpoint();
+        const target = path.join(dir, source.name);
+        await mkdir(path.dirname(target), { recursive: true });
+        await copyFile(source.file, target, fsConstants.COPYFILE_FICLONE);
+        sources.push({ ...source, file: target, size: (await stat(target)).size });
+      }
+      return { dir, collected: { ...collected, sources } };
+    } catch (error) {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
     }
   }
 
@@ -786,7 +832,8 @@ export class BackupService {
     for (const server of await this.options.db.select({ id: servers.id }).from(servers)) {
       const serverDir = this.serverDir(server.id);
       for (const entry of await readdir(serverDir).catch(() => [])) {
-        if (entry.startsWith('.restore-new-')) await rm(path.join(serverDir, entry), { recursive: true, force: true }).catch(() => undefined);
+        if (entry.startsWith(STAGE_PREFIX)) await rm(path.join(serverDir, entry), { recursive: true, force: true }).catch(() => undefined);
+        else if (entry.startsWith('.restore-new-')) await rm(path.join(serverDir, entry), { recursive: true, force: true }).catch(() => undefined);
         else if (entry.startsWith('.restore-old-')) {
           this.logger.warn({ serverId: server.id, entry }, 'An interrupted restore left behind a folder with the old data. It is not deleted automatically.');
         }
