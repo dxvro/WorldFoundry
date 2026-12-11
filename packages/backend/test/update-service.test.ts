@@ -375,8 +375,10 @@ describe('a planned update', () => {
     await env.services.update.checkPlan();
     await waitPhase('installing');
     expect(state().plan).toBeNull();
-    // no updater answers here: past its timeout the servers come back
-    clock = at + 3_600_000;
+    // the updater (here: the test) refuses; the servers come back
+    await waitFor(async () => ((await requestFiles()).includes('request.json') ? true : undefined), 3000, 'request');
+    const request = JSON.parse(await readFile(path.join(updateDir, 'request', 'request.json'), 'utf8')) as { id: string };
+    await writeStatus(request.id, 'failed', 'Refused by the test.');
     await waitPhase('failed');
   });
 
