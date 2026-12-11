@@ -32,6 +32,12 @@ SendSIGHUP=no
 UMask=0027
 LimitNOFILE=65536
 
+# Memory and CPU limits per game server (Settings of a server): systemd hands the service's control group to
+# WorldFoundry, which makes one child group per running server (cgroup v2). The group itself stays writable
+# below the read-only /sys/fs/cgroup of ProtectControlGroups. RESOURCE_LIMITS=false turns the feature off.
+Delegate=cpu memory
+ReadWritePaths=-/sys/fs/cgroup/system.slice/worldfoundry.service
+
 # Hardening. Deliberately NOT set: MemoryDenyWriteExecute (Java/JIT needs executable, writable memory)
 # and SystemCallFilter (Java and Minecraft mods need a great many system calls).
 NoNewPrivileges=true

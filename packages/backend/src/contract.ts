@@ -21,6 +21,7 @@ import type { InstallLogLine, InstallLogView } from './installer/install-log.js'
 import type { LaunchSpec } from './installer/launch-spec.js';
 import type { JavaRuntime } from './java/select.js';
 import type { Category, SearchIndex, VersionType } from './modrinth/types.js';
+import type { ResourceLimitsStatus } from './process/limits.js';
 import type { ConsoleLine, RuntimeStatus } from './process/types.js';
 import type { PropertiesPatch, TypedProperties } from './properties/typed.js';
 import type { CreateServerInput, UpdateServerInput } from './servers/schemas.js';
@@ -103,6 +104,8 @@ export interface HealthInfo {
   lanUrls?: string[];
 }
 
+export type { LimitsUnavailableReason, ResourceLimitsStatus } from './process/limits.js';
+
 export interface SystemInfo {
   totalMemoryMb: number;
   freeMemoryMb: number;
@@ -114,6 +117,8 @@ export interface SystemInfo {
   javaAutoInstall: boolean;
   managedJava: ManagedJavaDto[];
   javaInstalls: JavaInstallState[];
+  // per-server memory and CPU limits (Linux cgroup v2); reason says why they cannot be used
+  resourceLimits: ResourceLimitsStatus;
 }
 
 // GET /api/system/usage: the load of the machine and of every running server over the last minutes

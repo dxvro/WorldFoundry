@@ -1,3 +1,4 @@
+import { ResourceLimitsSettings } from '../../components/ResourceLimitsSettings';
 import { RestartOnCrashToggle } from '../../components/RestartOnCrashToggle';
 import { RestartScheduleSettings } from '../../components/RestartScheduleSettings';
 import { Eye, EyeOff, Save } from 'lucide-react';
@@ -86,6 +87,7 @@ export function ZomboidSettingsTab({ server, status }: { server: ServerView; sta
           <Toggle checked={autoStart} onChange={setAutoStart} label={z.autostart} description={z.autostartHint} />
           <RestartOnCrashToggle server={server} />
           <RestartScheduleSettings server={server} />
+          <ResourceLimitsSettings server={server} />
           {error === null ? null : <ErrorNotice error={error} />}
           {saved ? <Notice tone="success">{z.saved}</Notice> : null}
           <Button variant="primary" icon={Save} loading={busy} onClick={() => void save()}>

@@ -61,6 +61,11 @@ const TEMPLATES = {
   SCHEDULED_RESTART_WARNING: (p: { minutes: number }) => (p.minutes === 1 ? 'Planned restart in 1 minute.' : `Planned restart in ${p.minutes} minutes.`),
   SCHEDULED_RESTART: () => 'Planned restart: the server restarts now.',
   SERVER_STOPPED: (p: { code?: number; signal?: string }) => `Server stopped (${exitText(p)}).`,
+  LIMITS_APPLIED: (p: { memory: string; cpu: string }) => `Resource limits: memory ${p.memory}, CPU ${p.cpu}.`,
+  LIMITS_UNAVAILABLE: () => 'Resource limits are set but not available on this computer; the server runs without them.',
+  LIMITS_FAILED: () => 'The resource limits could not be applied; the server runs without them.',
+  LIMITS_MEMORY_KILLED: (p: { mb: number }) =>
+    `The system ended the server, most likely because it reached its memory limit of ${p.mb} MB. Raise the limit or lower the Java memory (-Xmx).`,
   SERVER_STOP_TIMEOUT: (p: { seconds: number }) => `The server did not stop within ${p.seconds} seconds and is being killed.`,
   SERVER_NOT_REPORTED_STARTED: () =>
     'The server has not reported being started yet. Large modpacks often need several minutes; it is not being stopped.',

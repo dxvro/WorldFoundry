@@ -113,6 +113,10 @@ export const errors = {
     CONFIRMATION_REQUIRED: 'The parameter confirm=true is required to delete.',
     INVALID_COMMAND: 'The command must not be empty.',
     INVALID_MESSAGE: 'The message is invalid.',
+    MEMORY_LIMIT_BELOW_HEAP: (p: Details) =>
+      num(p.maxRamMb) === undefined
+        ? 'The memory limit is lower than the maximum Java memory.'
+        : `The memory limit is lower than the maximum Java memory (${sizeMb(num(p.maxRamMb) ?? 0)}). Please allow at least ${sizeMb((num(p.maxRamMb) ?? 0) + 512)}.`,
     RAM_INVALID: 'The minimum memory must not be greater than the maximum.',
     RAM_EXCEEDS_SYSTEM: (details: Details) =>
       num(opt(details, 'maxRamMb')) === undefined || num(opt(details, 'totalRamMb')) === undefined

@@ -39,6 +39,8 @@ export const serverFixture = (overrides: Record<string, unknown> = {}): Record<s
   eulaAccepted: true,
   autoStart: false,
   restartOnCrash: true,
+  memoryLimitMb: null,
+  cpuLimitPercent: null,
   restartSchedule: null,
   nextRestartAt: null,
   modpack: null,
@@ -65,6 +67,7 @@ export const systemFixture = (overrides: Record<string, unknown> = {}): Record<s
   javaAutoInstall: true,
   managedJava: [],
   javaInstalls: [],
+  resourceLimits: { available: true, reason: null },
   ...overrides,
 });
 

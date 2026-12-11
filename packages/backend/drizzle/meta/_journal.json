@@ -85,6 +85,13 @@
       "when": 1796581708287,
       "tag": "0011_restart_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796984637142,
+      "tag": "0012_resource_limits",
+      "breakpoints": true
     }
   ]
 }

@@ -58,6 +58,7 @@ export const testConfig = (dir: string): AppConfig => ({
   javaAutoInstall: false,
   modBackupKeep: 3,
   modUpdateCheckHours: 0,
+  resourceLimits: false,
   updateCheck: false,
   updateRepo: 'owner/repo',
   updateChannel: 'stable',

@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { NoLimiter, noLimits, type ResourceLimiter, type ResourceLimits } from './limits.js';
 import { access } from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from '../db/client.js';
@@ -49,6 +50,8 @@ export interface ProcessManagerOptions {
   onStarted?: (server: Server) => void;
   // waits before the 1st, 2nd and 3rd restart after a crash (servers with restartOnCrash); their count is the limit
   crashRestartDelaysMs?: readonly number[];
+  // memory and CPU limits per server (Linux cgroup v2); without one servers run unlimited
+  limiter?: ResourceLimiter;
 }
 
 // Restart after a crash: at most CRASH_RESTART_DELAYS_MS.length times within CRASH_WINDOW_MS, then the server stays down
@@ -405,6 +408,44 @@ export class ProcessManager implements ServerRuntimeGuard {
       throw this.startError(error);
     }
     this.update(instance, { pid: child.pid ?? null });
+    await this.applyLimits(instance, child);
+  }
+
+  private get limiter(): ResourceLimiter {
+    return this.options.limiter ?? NO_LIMITER;
+  }
+
+  // A failure here never stops the start: the server then runs without limits, and the console says so.
+  private async applyLimits(instance: Instance, child: ServerProcess): Promise<void> {
+    const limits = limitsOf(instance.server);
+    if (limits === null || child.pid === undefined) return;
+    try {
+      const applied = await this.limiter.apply(instance.serverId, child.pid, limits);
+      this.pushSystem(instance, applied ? msg('LIMITS_APPLIED', limitParams(limits)) : msg('LIMITS_UNAVAILABLE'));
+    } catch (error) {
+      this.logger.warn({ err: error, serverId: instance.serverId }, 'Resource limits could not be applied');
+      this.pushSystem(instance, msg('LIMITS_FAILED'));
+    }
+  }
+
+  // New limits for a running server take effect at once; a stopped server gets them at its next start.
+  async updateLimits(serverId: string, limits: ResourceLimits): Promise<boolean> {
+    const instance = this.instances.get(serverId);
+    if (instance === undefined || !instance.active) return false;
+    if (instance.server !== null) instance.server = { ...instance.server, ...limits };
+    try {
+      if (await this.limiter.update(serverId, limits)) return true;
+      // the server started without limits: its process joins a group now
+      const pid = instance.child?.pid;
+      return pid !== undefined && !noLimits(limits) && (await this.limiter.apply(serverId, pid, limits));
+    } catch (error) {
+      this.logger.warn({ err: error, serverId }, 'Resource limits could not be changed');
+      return false;
+    }
+  }
+
+  limitsStatus(): ReturnType<ResourceLimiter['status']> {
+    return this.limiter.status();
   }
 
 
@@ -627,6 +668,11 @@ export class ProcessManager implements ServerRuntimeGuard {
     const exitParams = signal !== null ? { signal } : code !== null ? { code } : {};
     const exitMsg = msg(crashed ? 'SERVER_EXITED_UNEXPECTEDLY' : 'SERVER_STOPPED', exitParams);
     this.pushSystem(instance, exitMsg);
+    // killed by the kernel (SIGKILL) with a memory limit set: most likely the limit was reached
+    if (crashed && signal === 'SIGKILL' && instance.server?.memoryLimitMb != null) {
+      this.pushSystem(instance, msg('LIMITS_MEMORY_KILLED', { mb: instance.server.memoryLimitMb }));
+    }
+    void this.limiter.release(instance.serverId).catch(() => undefined);
     instance.players.clear();
     instance.child = null;
     const tail = instance.buffer.last(CRASH_TAIL_LINES);
@@ -920,3 +966,18 @@ const delay = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms).unref();
   });
+
+const NO_LIMITER = new NoLimiter();
+
+function limitsOf(server: Server | null): ResourceLimits | null {
+  if (server === null) return null;
+  const limits = { memoryLimitMb: server.memoryLimitMb ?? null, cpuLimitPercent: server.cpuLimitPercent ?? null };
+  return noLimits(limits) ? null : limits;
+}
+
+function limitParams(limits: ResourceLimits): { memory: string; cpu: string } {
+  return {
+    memory: limits.memoryLimitMb === null ? '-' : `${limits.memoryLimitMb} MB`,
+    cpu: limits.cpuLimitPercent === null ? '-' : `${limits.cpuLimitPercent} %`,
+  };
+}

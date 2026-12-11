@@ -79,6 +79,7 @@ const envSchema = z.object({
   JAVA_AUTO_INSTALL: z.preprocess(nonEmpty, booleanText.default(true)),
   MOD_BACKUP_KEEP: z.preprocess(nonEmpty, z.coerce.number().int().min(1).max(100).default(3)),
   MOD_UPDATE_CHECK_HOURS: z.preprocess(nonEmpty, z.coerce.number().int().min(0).max(168).default(6)),
+  RESOURCE_LIMITS: z.preprocess(nonEmpty, booleanText.default(true)),
   UPDATE_CHECK: z.preprocess(nonEmpty, booleanText.default(true)),
   UPDATE_REPO: z.preprocess(nonEmpty, z.string().regex(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/, 'must have the form owner/repository').default(DEFAULT_UPDATE_REPO)),
   UPDATE_CHANNEL: z.preprocess(nonEmpty, z.enum(UPDATE_CHANNELS).default('stable')),
@@ -116,6 +117,8 @@ export interface AppConfig {
   modBackupKeep: number;
   // hours between two automatic searches for mod updates; 0: only after a server start
   modUpdateCheckHours: number;
+  // per-server memory and CPU limits through cgroup v2 (Linux, systemd unit with Delegate=)
+  resourceLimits: boolean;
   // self-update: check GitHub releases (UPDATE_CHECK), which repository, which channel
   updateCheck: boolean;
   updateRepo: string;
@@ -205,6 +208,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env, options: Loa
     javaAutoInstall: env.JAVA_AUTO_INSTALL,
     modBackupKeep: env.MOD_BACKUP_KEEP,
     modUpdateCheckHours: env.MOD_UPDATE_CHECK_HOURS,
+    resourceLimits: env.RESOURCE_LIMITS,
     updateCheck: env.UPDATE_CHECK,
     updateRepo: env.UPDATE_REPO,
     updateChannel: env.UPDATE_CHANNEL,

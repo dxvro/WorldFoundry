@@ -34,6 +34,10 @@ export const servers = sqliteTable(
     restartOnCrash: integer('restart_on_crash', { mode: 'boolean' }).notNull().default(true),
     // JSON of RestartSchedule (times of day, time zone, minutes of warning); null: no planned restarts
     restartSchedule: text('restart_schedule'),
+    // Linux only (cgroup v2): hard limits for the server process; null: no limit
+    memoryLimitMb: integer('memory_limit_mb'),
+    // 100 = one full CPU core
+    cpuLimitPercent: integer('cpu_limit_percent'),
     backupIntervalHours: integer('backup_interval_hours'),
     backupKeepLast: integer('backup_keep_last').notNull().default(7),
     backupIncludeConfig: integer('backup_include_config', { mode: 'boolean' }).notNull().default(false),

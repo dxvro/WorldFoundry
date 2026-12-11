@@ -49,6 +49,7 @@ export function registerSystemRoutes(app: FastifyInstance, { services, db, confi
       javaAutoInstall: java.autoInstallEnabled,
       managedJava: await managedJava(),
       javaInstalls: java.activeInstalls(),
+      resourceLimits: await services.manager.limitsStatus(),
     };
   });
 

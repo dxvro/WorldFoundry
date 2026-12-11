@@ -1,3 +1,4 @@
+import { ResourceLimitsSettings } from '../../components/ResourceLimitsSettings';
 import { RestartOnCrashToggle } from '../../components/RestartOnCrashToggle';
 import { RestartScheduleSettings } from '../../components/RestartScheduleSettings';
 import { Eye, EyeOff, Plus, Save, Trash2 } from 'lucide-react';
@@ -71,6 +72,7 @@ export function HostedSettingsTab({ server, status, game }: { server: ServerView
           <Toggle checked={autoStart} onChange={setAutoStart} label={t.ark.settings.autostart} description={t.ark.settings.autostartHint} />
           <RestartOnCrashToggle server={server} />
           <RestartScheduleSettings server={server} />
+          <ResourceLimitsSettings server={server} />
           {error === null ? null : <ErrorNotice error={error} />}
           {saved ? <Notice tone="success">{t.hosted.saved}</Notice> : null}
           <Button variant="primary" icon={Save} loading={busy} disabled={!stopped} onClick={() => void save()}>

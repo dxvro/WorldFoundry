@@ -1,3 +1,4 @@
+import { ResourceLimitsSettings } from '../../components/ResourceLimitsSettings';
 import { RestartOnCrashToggle } from '../../components/RestartOnCrashToggle';
 import { RestartScheduleSettings } from '../../components/RestartScheduleSettings';
 import { ExternalLink, RefreshCw, Save } from 'lucide-react';
@@ -451,6 +452,7 @@ function GeneralSection({ server, onSaved }: { server: ServerView; onSaved: () =
         />
         <RestartOnCrashToggle server={server} />
         <RestartScheduleSettings server={server} />
+        <ResourceLimitsSettings server={server} />
         {error === null ? null : <ErrorNotice error={error} title={g.saveFailed} />}
         {saved ? <Notice tone="success">{t.config.saved}</Notice> : null}
         <Button type="submit" variant="primary" icon={Save} loading={saving} disabled={!dirty}>

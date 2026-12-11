@@ -1,3 +1,4 @@
+import { ResourceLimitsSettings } from '../../components/ResourceLimitsSettings';
 import { RestartOnCrashToggle } from '../../components/RestartOnCrashToggle';
 import { RestartScheduleSettings } from '../../components/RestartScheduleSettings';
 import { Save } from 'lucide-react';
@@ -59,6 +60,7 @@ export function SatisfactorySettingsTab({ server, status }: { server: ServerView
           <Toggle checked={autoStart} onChange={setAutoStart} label={s.autostart} description={s.autostartHint} />
           <RestartOnCrashToggle server={server} />
           <RestartScheduleSettings server={server} />
+          <ResourceLimitsSettings server={server} />
           {error === null ? null : <ErrorNotice error={error} />}
           {saved ? <Notice tone="success">{s.saved}</Notice> : null}
           <Button variant="primary" icon={Save} loading={busy} onClick={() => void save()}>

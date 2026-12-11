@@ -1,3 +1,4 @@
+import { CgroupLimiter, NoLimiter, type ResourceLimiter } from './process/limits.js';
 import path from 'node:path';
 import { AutostartService } from './autostart/service.js';
 import { BackupScheduler } from './backups/scheduler.js';
@@ -114,6 +115,7 @@ export interface ServiceOptions {
   installerRunner?: InstallerRunner;
   portProbe?: PortProbe;
   readSamples?: SampleReader;
+  limiter?: ResourceLimiter;
   platform?: NodeJS.Platform;
   // tests: replaces the Mojang lookup (fetch), the wait for a live change and the clock of the player lists
   players?: PlayersOverrides;
@@ -282,6 +284,7 @@ export function createServices(options: ServiceOptions): Services {
     bus,
     logger,
     stopTimeoutMs: config.stopTimeoutMs,
+    limiter: options.limiter ?? (config.resourceLimits ? new CgroupLimiter() : new NoLimiter()),
     ...(options.readinessIntervalMs === undefined ? {} : { readinessIntervalMs: options.readinessIntervalMs }),
     ...(options.platform === undefined ? {} : { platform: options.platform }),
     ...(options.portProbe === undefined ? {} : { probePort: options.portProbe }),

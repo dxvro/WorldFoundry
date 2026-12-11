@@ -200,6 +200,17 @@ export class ServerService {
     if (input.minRamMb !== undefined || input.maxRamMb !== undefined) this.assertRam(minRamMb, maxRamMb);
     if (input.extraJvmArgs !== undefined) tokenizeArgs(input.extraJvmArgs);
     if (typeof input.javaPath === 'string') await this.options.java.validatePath(input.javaPath);
+    const memoryLimitMb = input.memoryLimitMb === undefined ? current.memoryLimitMb : input.memoryLimitMb;
+    const cpuLimitPercent = input.cpuLimitPercent === undefined ? current.cpuLimitPercent : input.cpuLimitPercent;
+    // a Java server whose heap alone exceeds the limit would be killed as soon as the heap fills up
+    if (memoryLimitMb !== null && (input.memoryLimitMb !== undefined || input.maxRamMb !== undefined) && current.game === 'minecraft' && memoryLimitMb < maxRamMb) {
+      throw new AppError(
+        422,
+        'MEMORY_LIMIT_BELOW_HEAP',
+        `The memory limit (${memoryLimitMb} MB) is lower than the maximum Java memory (${maxRamMb} MB). Please allow at least ${maxRamMb + 512} MB.`,
+        { limitMb: memoryLimitMb, maxRamMb },
+      );
+    }
 
     const changed = (key: keyof UpdateServerInput): boolean => input[key] !== undefined && input[key] !== current[key];
     const jvmChanged = (['minRamMb', 'maxRamMb', 'javaPath', 'useAikarFlags', 'extraJvmArgs'] as const).some(changed);
@@ -219,12 +230,17 @@ export class ServerService {
           ...(input.autoStart === undefined ? {} : { autoStart: input.autoStart }),
           ...(input.restartOnCrash === undefined ? {} : { restartOnCrash: input.restartOnCrash }),
           ...(input.restartSchedule === undefined ? {} : { restartSchedule: serializeRestartSchedule(input.restartSchedule) }),
+          ...(input.memoryLimitMb === undefined ? {} : { memoryLimitMb }),
+          ...(input.cpuLimitPercent === undefined ? {} : { cpuLimitPercent }),
           updatedAt: new Date(),
         })
         .where(eq(servers.id, id)),
     );
     if (input.eulaAccepted === false && current.eulaAccepted && !this.options.manager.isRunning(id)) {
       await withdrawEulaFile(path.join(this.options.serversDir, id));
+    }
+    if (input.memoryLimitMb !== undefined || input.cpuLimitPercent !== undefined) {
+      await this.options.manager.updateLimits(id, { memoryLimitMb, cpuLimitPercent });
     }
     this.options.bus.emit({ type: 'server.changed', serverId: id, reason: 'updated' });
     return { server: await this.get(id), restartRequired };

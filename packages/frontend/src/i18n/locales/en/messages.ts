@@ -37,6 +37,11 @@ export const messages: MessageTexts = {
   SCHEDULED_RESTART_WARNING: (p) => (p.minutes === 1 ? 'Planned restart in 1 minute.' : `Planned restart in ${p.minutes} minutes.`),
   SCHEDULED_RESTART: 'Planned restart: the server restarts now.',
   SERVER_STOPPED: (p) => `Server stopped (${exitOf(p)}).`,
+  LIMITS_APPLIED: (p) => `Resource limits: memory ${p.memory}, CPU ${p.cpu}.`,
+  LIMITS_UNAVAILABLE: 'Resource limits are set but not available on this computer; the server runs without them.',
+  LIMITS_FAILED: 'The resource limits could not be applied; the server runs without them.',
+  LIMITS_MEMORY_KILLED: (p) =>
+    `The system ended the server, most likely because it reached its memory limit of ${p.mb} MB. Raise the limit or lower the Java memory (-Xmx).`,
   SERVER_STOP_TIMEOUT: (p) => `The server did not stop within ${p.seconds} seconds and is being killed.`,
   SERVER_NOT_REPORTED_STARTED:
     'The server has not reported being started yet. Large modpacks often need several minutes; it is not being stopped.',

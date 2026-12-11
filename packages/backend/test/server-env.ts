@@ -161,6 +161,7 @@ export interface EnvOptions {
   backupCheckMs?: number;
   restartCheckMs?: number;
   config?: Partial<AppConfig>;
+  limiter?: ServiceOptions['limiter'];
   // network settings (interfaces, host name, config-file defaults), restart handler and password hashing cost
   network?: ServiceOptions['network'];
   restart?: ServiceOptions['restart'];
@@ -225,6 +226,7 @@ export class ServerEnv {
       authOptions: options.authOptions ?? { cost: { N: 1024, r: 8, p: 1 }, refreshMs: 0 },
       ...(options.readSamples === undefined ? {} : { readSamples: options.readSamples }),
       ...(options.portProbe === undefined ? {} : { portProbe: options.portProbe }),
+      ...(options.limiter === undefined ? {} : { limiter: options.limiter }),
       totalMemoryMb: () => options.totalMemoryMb ?? 16_384,
       timings: {
         closeGraceMs: 300,

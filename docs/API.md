@@ -27,7 +27,7 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 - `GET /api/health`: status, version, runtime, database, LAN addresses
 - `GET /api/system/network` (addresses: `lan`, `virtual`, `hostnameUrl`; `active`, `settings`, `defaults`, `pending`, `restartRequired`, `warnings`), `PUT /api/system/network` with `{ bindHost?, port?, allowedHosts?, publicAddress? }` (`null` = value of the configuration file; errors `422 NETWORK_ADDRESS_UNKNOWN | NETWORK_PORT_IN_USE | NETWORK_PORT_DENIED | NETWORK_HOST_INVALID | NETWORK_PUBLIC_INVALID`), `POST /api/system/restart` with `{ "confirm": true }` (`422` without), answers `202` and ends WorldFoundry with exit code 75
 - `GET /api/system/update`, `POST /api/system/update/check | apply | cancel | dismiss`, `PATCH /api/system/update/settings`: self-update, see [Updates](UPDATES.md#api)
-- `GET /api/system?rescan`: memory, CPU count, platform, Java installations
+- `GET /api/system?rescan`: memory, CPU count, platform, Java installations, and `resourceLimits: { available, reason }` (whether per-server limits work here; `reason`: `platform`, `no-cgroup-v2`, `not-delegated`, `controllers-missing`)
 - `GET /api/system/disk`: `totalBytes` and `freeBytes` of the volume that holds the data folder (`null` when the platform cannot tell), and `backups` as `{ serverId, bytes, count }` per server, largest first
 - `GET /api/loaders`: available loaders
 - `GET /api/loaders/:loader/mc-versions?snapshots=true`: Minecraft versions of the loader
@@ -41,7 +41,7 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 
 - `GET /api/servers`, `GET /api/servers/:id`: servers with runtime status (`status`: state, PID, players, CPU in percent of the whole machine, memory)
 - `POST /api/servers` with `{ name, loader, mcVersion, loaderVersion?, port?, minRamMb?, maxRamMb?, eulaAccepted? }`, or with `{ name, modpack: { projectId, versionId }, port?, minRamMb?, maxRamMb?, eulaAccepted? }` for a [Modrinth modpack](#modpacks)
-- `PATCH /api/servers/:id` with `{ name, minRamMb, maxRamMb, javaPath, useAikarFlags, extraJvmArgs, eulaAccepted }` (all optional; the response contains `restartRequired`)
+- `PATCH /api/servers/:id` with `{ name, minRamMb, maxRamMb, javaPath, useAikarFlags, extraJvmArgs, eulaAccepted, autoStart, restartOnCrash, restartSchedule, memoryLimitMb, cpuLimitPercent }` (all optional; the response contains `restartRequired`). `memoryLimitMb` (256 or more) and `cpuLimitPercent` (10 or more, 100 = one core) are hard limits of the server process on Linux (cgroup v2, see [Configuration](CONFIGURATION.md)); `null` removes a limit. They apply at the next start and at once to a running server. A Minecraft limit below `maxRamMb` gives `422 MEMORY_LIMIT_BELOW_HEAP`.
 - `DELETE /api/servers/:id?confirm=true`: not while the server is running or being installed; removes only `<SERVERS_DIR>/<UUID>`
 - `POST /api/servers/:id/install | start | stop | restart | kill`: `start` answers immediately even if the Java version is missing (state `preparing`)
 - `POST /api/servers/:id/command` with `{ command }` (at most 1024 characters, no line breaks)
