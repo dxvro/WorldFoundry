@@ -25,6 +25,8 @@ test('Emails: files may carry the contact address and placeholders only', () => 
 test('Emails: commits may come from no-reply addresses only', () => {
   assert.deepEqual(forbiddenInCommit(`${GITHUB_NOREPLY} ${at('noreply', 'github.com')}`), []);
   assert.deepEqual(forbiddenInCommit(`Co-Authored-By: Claude <${at('noreply', 'anthropic.com')}>`), []);
+  // Dependabot signs its commits with GitHub's support address
+  assert.deepEqual(forbiddenInCommit(`Signed-off-by: dependabot[bot] <${at('support', 'github.com')}>`), []);
   assert.deepEqual(forbiddenInCommit(PRIVATE), [PRIVATE]);
   const lookalike = at('someone', 'users.noreply.github.com.evil.org');
   assert.deepEqual(forbiddenInCommit(lookalike), [lookalike]);
