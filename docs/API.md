@@ -22,6 +22,7 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 - [Installation log](#installation-log)
 - [Autostart](#autostart)
 - [Authentication](#authentication)
+  - [Two-step login](#two-step-login)
   - [Accounts and roles](#accounts-and-roles)
   - [Activity](#activity)
 - [WebSockets](#websockets)
@@ -202,6 +203,10 @@ Project Zomboid, Satisfactory and ARK use the same export routes (`mods` is igno
 ## Authentication
 
 `GET /api/auth/status` (`authRequired`, `authenticated`, `credential` = `none | token | password`, `role` = `owner | operator | guest | null`, `name` = the account name or `null`, `servers` = the server ids an account may use or `null` for all), `POST /api/auth/login` with `{ "token": "…" }` (also `{ "password": "…" }`; with `{ "username": "…", "password": "…" }` for an account of a friend, `401 INVALID_LOGIN` for a wrong name or password alike), `POST /api/auth/logout` (ends this session), `POST /api/auth/logout-all` (ends every session; the bearer token stays valid), `GET /api/auth/guest` and `PUT /api/auth/guest` with `{ password: string | null }` (the guest password; `409 GUEST_NEEDS_LOGIN`, `422 PASSWORD_TOO_WEAK | GUEST_PASSWORD_SAME`), `GET /api/guest/servers` (what a guest sees; a guest may otherwise only call `POST /api/servers/:id/start|stop|restart`, anything else is `403 GUEST_FORBIDDEN`), `POST /api/auth/password` with `{ currentPassword?, newPassword }` (`403 CURRENT_PASSWORD_WRONG`, `422 PASSWORD_TOO_WEAK | PASSWORD_UNCHANGED`, `429`). Details: [CONFIGURATION.md](CONFIGURATION.md#web-interface-password).
+
+### Two-step login
+
+The owner can add a second step to the web login: a six-digit code of an authenticator app (TOTP, RFC 6238: SHA-1, 30 seconds). `GET /api/auth/totp` (`{ enabled, available }`), `POST /api/auth/totp/setup` with `{ currentPassword }` answers `{ secret, uri }` (base32 key and `otpauth://` link; valid for 15 minutes), `POST /api/auth/totp/enable` with `{ code }` switches it on, `POST /api/auth/totp/disable` with `{ currentPassword, code }` switches it off. While it is on, `POST /api/auth/login` of the owner needs `code` as well: without it the answer is `401 TOTP_REQUIRED` (the password was right), a wrong or already used code is `401 TOTP_INVALID` and counts as a failed sign-in. Each code works once. The access token in the `Authorization: Bearer` header (scripts) is not affected. `worldfoundry reset-password` on the machine also switches two-step login off.
 
 ### Accounts and roles
 

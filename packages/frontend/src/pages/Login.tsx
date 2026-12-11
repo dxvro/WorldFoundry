@@ -1,4 +1,4 @@
-import { KeyRound, Lock, UserRound } from 'lucide-react';
+import { KeyRound, Lock, ShieldCheck, UserRound } from 'lucide-react';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { Disclaimer } from '../components/Disclaimer';
@@ -18,6 +18,10 @@ export function Login(): ReactNode {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [retryIn, setRetryIn] = useState(0);
+  // the password was right and two-step login is on: the code is asked next
+  const [needsCode, setNeedsCode] = useState(false);
+  const [code, setCode] = useState('');
+  const codeId = useId();
   const fieldId = useId();
   const FieldIcon = usesPassword ? Lock : KeyRound;
 
@@ -29,14 +33,22 @@ export function Login(): ReactNode {
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
-    if (token === '' || busy || retryIn > 0) return;
+    if (token === '' || busy || retryIn > 0 || (needsCode && code.trim() === '')) return;
     setBusy(true);
     setError(null);
     try {
-      await login(token, username);
+      await login(token, username, needsCode ? code : undefined);
     } catch (cause) {
+      if (cause instanceof ApiError && cause.code === 'TOTP_REQUIRED') {
+        setNeedsCode(true);
+        return;
+      }
       setError(cause);
-      setToken('');
+      setCode('');
+      if (!(cause instanceof ApiError && cause.code === 'TOTP_INVALID')) {
+        setToken('');
+        setNeedsCode(false);
+      }
       if (cause instanceof ApiError && cause.code === 'TOO_MANY_ATTEMPTS') {
         const details = cause.details as { retryAfterSeconds?: unknown } | undefined;
         if (typeof details?.retryAfterSeconds === 'number') setRetryIn(details.retryAfterSeconds);
@@ -98,13 +110,42 @@ export function Login(): ReactNode {
               autoFocus
               aria-required
               value={token}
-              onChange={(event) => setToken(event.target.value)}
+              onChange={(event) => {
+                setToken(event.target.value);
+                setNeedsCode(false);
+              }}
             />
           </div>
         </div>
+        {needsCode ? (
+          <div className="space-y-1.5">
+            <p className="text-dim">{t.login.codeIntro}</p>
+            <label htmlFor={codeId} className="label">
+              {t.login.codeLabel}
+            </label>
+            <div className="relative">
+              <ShieldCheck aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
+              <input
+                id={codeId}
+                className="input pl-[34px] font-mono tracking-widest"
+                type="text"
+                name="one-time-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9 ]*"
+                maxLength={7}
+                autoFocus
+                aria-required
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+              />
+            </div>
+            <p className="hint">{t.login.codeLost}</p>
+          </div>
+        ) : null}
         {error === null ? null : <ErrorNotice error={error} />}
         {retryIn > 0 ? <p className="hint">{t.login.retryIn(retryIn)}</p> : null}
-        <Button type="submit" variant="primary" className="w-full" loading={busy} disabled={token === '' || retryIn > 0}>
+        <Button type="submit" variant="primary" className="w-full" loading={busy} disabled={token === '' || retryIn > 0 || (needsCode && code.trim() === '')}>
           {t.login.submit}
         </Button>
         <p className="hint">{t.login.guestHint}</p>

@@ -278,3 +278,57 @@ describe('notifications section', () => {
     expect(await screen.findByText('The test message was sent.')).toBeInTheDocument();
   });
 });
+
+describe('two-step login', () => {
+  it('asks for the code after a right password and sends both', async () => {
+    setup({ auth: { authRequired: true, credential: 'password', authenticated: false } });
+    let attempt = 0;
+    api.set('POST /api/auth/login', (call) => {
+      attempt += 1;
+      const body = call.body as { code?: string };
+      if (body.code === undefined) return { status: 401, body: { error: { code: 'TOTP_REQUIRED', message: 'code' } } };
+      if (body.code === '111111') return { status: 401, body: { error: { code: 'TOTP_INVALID', message: 'wrong' } } };
+      return { body: { authRequired: true, authenticated: true, credential: 'password', role: 'owner', name: null, servers: null } };
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.type(await screen.findByLabelText('Password'), 'owner-password');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    const code = await screen.findByLabelText('Code of the authenticator app');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.type(code, '111111');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText(/The code is wrong or was already used/)).toBeInTheDocument();
+    // the password stays, only the code is asked again
+    expect(screen.getByLabelText('Password')).toHaveValue('owner-password');
+    await user.type(screen.getByLabelText('Code of the authenticator app'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(attempt).toBe(3));
+    expect(api.callsTo('POST /api/auth/login')[2]?.body).toEqual({ token: 'owner-password', code: '123456' });
+  });
+
+  it('is set up under System with the password, the key and a code', async () => {
+    setup();
+    let enabled = false;
+    api.set('GET /api/auth/totp', () => ({ body: { enabled, available: true } }));
+    api.set('POST /api/auth/totp/setup', () => ({ body: { secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', uri: 'otpauth://totp/WorldFoundry%3Aowner?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP' } }));
+    api.set('POST /api/auth/totp/enable', () => {
+      enabled = true;
+      return { body: { enabled: true, available: true } };
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    const section = (await screen.findByRole('heading', { name: 'Two-step login' })).closest('section') as HTMLElement;
+    await user.click(await within(section).findByRole('button', { name: 'Set up two-step login' }));
+    await user.type(within(section).getByLabelText('Current password'), 'machine-token');
+    await user.click(within(section).getByRole('button', { name: 'Continue' }));
+    expect(await within(section).findByText('JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP')).toBeInTheDocument();
+    expect(within(section).getByRole('link', { name: 'Open in the authenticator app' })).toHaveAttribute('href', expect.stringContaining('otpauth://totp/'));
+    await user.type(within(section).getByLabelText('Code'), '123456');
+    await user.click(within(section).getByRole('button', { name: 'Switch on' }));
+    expect(await within(section).findByText(/From now on the sign-in asks for a code/)).toBeInTheDocument();
+    expect(api.callsTo('POST /api/auth/totp/setup')[0]?.body).toEqual({ currentPassword: 'machine-token' });
+    expect(api.callsTo('POST /api/auth/totp/enable')[0]?.body).toEqual({ code: '123456' });
+    expect(within(section).getByRole('button', { name: 'Switch off' })).toBeDisabled();
+  });
+});

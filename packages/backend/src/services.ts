@@ -8,6 +8,7 @@ import type { SaveTimings } from './backups/save.js';
 import { DEFAULT_IMPORT_MAX_MB, type AppConfig } from './config/env.js';
 import type { Db } from './db/client.js';
 import { GuestPasswordStore, PasswordStore, SessionStore } from './auth/store.js';
+import { TotpStore } from './auth/totp.js';
 import { EventBus } from './events/bus.js';
 import { Auth } from './http/auth.js';
 import type { ScryptCost } from './auth/password.js';
@@ -445,6 +446,7 @@ export function createServices(options: ServiceOptions): Services {
     store: new PasswordStore(db),
     sessions: new SessionStore(db),
     guestStore: new GuestPasswordStore(db),
+    totp: new TotpStore(db),
     ...options.authOptions,
     ...(timings.loginFailureDelayMs === undefined ? {} : { failureDelayMs: timings.loginFailureDelayMs }),
   });

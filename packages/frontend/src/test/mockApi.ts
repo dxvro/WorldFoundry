@@ -164,6 +164,7 @@ export const baseRoutes = (server: Record<string, unknown>, system: Record<strin
   // no update information unless a test asks for it (otherwise the longer /api/system route would answer)
   'GET /api/system/network': () => ({ body: networkFixture() }),
   'GET /api/auth/guest': () => ({ body: { enabled: false, available: true } }),
+  'GET /api/auth/totp': () => ({ body: { enabled: false, available: true } }),
   'GET /api/auth/users': () => ({ body: [] }),
   'GET /api/activity': () => ({ body: { entries: [], nextBefore: null } }),
   'GET /api/system/backup-target': () => ({

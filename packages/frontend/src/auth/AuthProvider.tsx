@@ -22,7 +22,7 @@ interface AuthContextValue {
   error: unknown;
   // reads the login state from the server; used at start and whenever a socket was refused
   checkSession: () => Promise<void>;
-  login: (token: string, username?: string) => Promise<void>;
+  login: (token: string, username?: string, code?: string) => Promise<void>;
   // after the account changed its own password: the new session is already in place
   apply: (status: AuthStatus) => void;
   logout: () => Promise<void>;
@@ -70,8 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
   }, [checkSession]);
 
   const login = useCallback(
-    async (token: string, username?: string): Promise<void> => {
-      const status = await authApi.login(token, username);
+    async (token: string, username?: string, code?: string): Promise<void> => {
+      const status = await authApi.login(token, username, code);
       if (status.credential !== undefined) setCredential(status.credential);
       take(status);
       setError(null);

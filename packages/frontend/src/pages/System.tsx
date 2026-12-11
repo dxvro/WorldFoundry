@@ -4,6 +4,7 @@ import { NetworkSection } from '../components/NetworkSettings';
 import { CurseForgeSection } from '../components/CurseForgeSettings';
 import { NotificationsSection } from '../components/NotificationSettings';
 import { PasswordSection } from '../components/PasswordSettings';
+import { TwoStepSection } from '../components/TwoStepSettings';
 import { GuestSection } from '../components/GuestSettings';
 import { AccountsSection } from '../components/AccountSettings';
 import { ActivitySection } from '../components/ActivityLog';
@@ -65,6 +66,7 @@ export function SystemPage(): ReactNode {
         <h1 className="text-xl">{t.system.title}</h1>
         <NetworkSection />
         <PasswordSection />
+        <TwoStepSection />
         <GuestSection />
         <AccountsSection />
         <ActivitySection />
@@ -122,6 +124,8 @@ export function SystemPage(): ReactNode {
       <NetworkSection />
 
       <PasswordSection />
+
+      <TwoStepSection />
 
       <GuestSection />
 

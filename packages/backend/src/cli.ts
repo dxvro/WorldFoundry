@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generatePassword, hashPassword, validateNewPassword } from './auth/password.js';
 import { PasswordStore } from './auth/store.js';
+import { TotpStore } from './auth/totp.js';
 import { ConfigError, loadConfig, loadDotEnv } from './config/env.js';
 import { openDb } from './db/client.js';
 
@@ -82,6 +83,8 @@ async function resetPassword(args: string[], io: CliIo): Promise<number> {
       return 1;
     }
     await store.save(await hashPassword(password));
+    // whoever resets the password on the machine also gets back in without the phone
+    await new TotpStore(handle.db).save(null);
   } catch (error) {
     io.err(`Error: The password could not be saved (${error instanceof Error ? error.message : String(error)}). Are the permissions on ${dataDir} missing? Run as administrator or root.`);
     return 1;
@@ -89,7 +92,7 @@ async function resetPassword(args: string[], io: CliIo): Promise<number> {
     handle.close();
   }
 
-  io.out('The web interface password has been reset. All existing sessions have been ended.');
+  io.out('The web interface password has been reset and two-step login is switched off. All existing sessions have been ended.');
   if (!fromStdin) {
     io.out('');
     io.out(`  New password: ${password}`);

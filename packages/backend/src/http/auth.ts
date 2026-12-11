@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { DEFAULT_COST, hashPassword, validateNewPassword, verifyPassword, type ScryptCost } from '../auth/password.js';
 import type { AccountView, AuthRole, AuthStatus } from '../contract.js';
+import { generateTotpSecret, matchTotp, otpauthUri, type TotpRecord, type TotpSource } from '../auth/totp.js';
 import { CreateMemberSchema, UpdateMemberSchema, toMemberView, type Member, type UserStore } from '../auth/users.js';
 import type { ActivityLog } from '../activity/log.js';
 import { AppError } from './errors.js';
@@ -150,6 +151,8 @@ export interface AuthOptions {
   // the guest password (start, stop and restart only); without a store there are no guests
   guestStore?: GuestCredentialSource;
   users?: MemberSource;
+  // the second step of the owner's login (codes of an authenticator app); without a source there is none
+  totp?: TotpSource;
   cost?: ScryptCost;
   // how long a loaded password record counts as current (a reset from the command line shows up within this time)
   refreshMs?: number;
@@ -197,6 +200,10 @@ export class Auth {
   private readonly sessionStore: SessionSource | null;
   private readonly sessions = new Map<string, SessionRecord>();
   private sessionsLoaded = false;
+  private readonly totpSource: TotpSource | null;
+  private totpRecord: TotpRecord | null = null;
+  // a key shown for setting up the authenticator app, until a code of it confirms it
+  private pendingTotp: { secret: string; expiresAt: number } | null = null;
   readonly limiter: LoginLimiter;
   readonly failureDelayMs: number;
 
@@ -207,6 +214,7 @@ export class Auth {
     this.sessionStore = options.sessions ?? null;
     this.guestStore = options.guestStore ?? null;
     this.memberSource = options.users ?? null;
+    this.totpSource = options.totp ?? null;
     this.cost = options.cost ?? DEFAULT_COST;
     this.refreshMs = options.refreshMs ?? 1000;
     this.now = options.now ?? Date.now;
@@ -227,11 +235,12 @@ export class Auth {
   // Reads the stored password record. Another process (the reset command) may have changed it: when the record
   // differs, every session and open socket of the old one is revoked.
   refresh(): Promise<void> {
-    if (this.store === null) return this.loadSessions().then(() => this.loadMembers());
+    if (this.store === null) return this.loadSessions().then(() => this.loadMembers()).then(() => this.loadTotp());
     this.refreshing ??= (async () => {
       try {
         await this.loadSessions();
         await this.loadMembers();
+        await this.loadTotp();
         const record = await this.store?.load();
         this.guestRecord = (await this.guestStore?.load()) ?? null;
         this.lastRefresh = this.now();
@@ -252,6 +261,61 @@ export class Auth {
   async refreshIfStale(): Promise<void> {
     if (this.store !== null && (!this.loaded || this.now() - this.lastRefresh >= this.refreshMs)) await this.refresh();
     else if (!this.sessionsLoaded) await this.loadSessions();
+  }
+
+  private async loadTotp(): Promise<void> {
+    if (this.totpSource === null) return;
+    try {
+      this.totpRecord = await this.totpSource.load();
+    } catch {
+      // keeps the last known state
+    }
+  }
+
+  // whether the owner's login asks for a code of the authenticator app
+  get totpEnabled(): boolean {
+    return this.totpRecord !== null;
+  }
+
+  get totpAvailable(): boolean {
+    return this.totpSource !== null;
+  }
+
+  // Checks a code of the owner's authenticator app; each code works only once
+  async verifyTotp(code: string): Promise<boolean> {
+    await this.loadTotp();
+    const record = this.totpRecord;
+    if (record === null || this.totpSource === null) return false;
+    const step = matchTotp(record.secret, code, this.now(), record.usedStep);
+    if (step === null) return false;
+    this.totpRecord = { ...record, usedStep: step };
+    await this.totpSource.save(this.totpRecord);
+    return true;
+  }
+
+  // A new key for the authenticator app; it counts only once a code of it was confirmed
+  beginTotp(account: string): { secret: string; uri: string } {
+    const secret = generateTotpSecret();
+    this.pendingTotp = { secret, expiresAt: this.now() + 15 * 60_000 };
+    return { secret, uri: otpauthUri(secret, account) };
+  }
+
+  async enableTotp(code: string): Promise<boolean> {
+    const pending = this.pendingTotp;
+    if (pending === null || pending.expiresAt < this.now() || this.totpSource === null) return false;
+    const step = matchTotp(pending.secret, code, this.now(), null);
+    if (step === null) return false;
+    this.totpRecord = { secret: pending.secret, usedStep: step, enabledAt: this.now() };
+    this.pendingTotp = null;
+    await this.totpSource.save(this.totpRecord);
+    return true;
+  }
+
+  async disableTotp(): Promise<void> {
+    if (this.totpSource === null) return;
+    this.totpRecord = null;
+    this.pendingTotp = null;
+    await this.totpSource.save(null);
   }
 
   private async loadMembers(): Promise<void> {
@@ -494,10 +558,19 @@ export class Auth {
 }
 
 export const LoginSchema = z
-  .object({ token: z.string().min(1).max(500).optional(), password: z.string().min(1).max(500).optional(), username: z.string().max(64).optional() })
+  .object({
+    token: z.string().min(1).max(500).optional(),
+    password: z.string().min(1).max(500).optional(),
+    username: z.string().max(64).optional(),
+    // the code of the owner's authenticator app, when two-step login is on
+    code: z.string().max(16).optional(),
+  })
   .refine((value) => value.token !== undefined || value.password !== undefined, { message: 'Password is missing' });
 export const PasswordChangeSchema = z.object({ currentPassword: z.string().max(500).optional(), newPassword: z.string().max(500) });
 export const OwnPasswordSchema = z.object({ currentPassword: z.string().max(500), newPassword: z.string().max(500) }).strict();
+export const TotpSetupSchema = z.object({ currentPassword: z.string().max(500) }).strict();
+export const TotpEnableSchema = z.object({ code: z.string().max(16) }).strict();
+export const TotpDisableSchema = z.object({ currentPassword: z.string().max(500), code: z.string().max(16) }).strict();
 export const GuestPasswordSchema = z.object({ password: z.string().max(500).nullable() }).strict();
 const userParams = z.object({ userId: z.string().min(1).max(64) });
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -620,6 +693,17 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
       if (username !== '') throw new AppError(401, 'INVALID_LOGIN', 'The name or the password is wrong.');
       throw new AppError(401, 'INVALID_TOKEN', auth.credential === 'password' ? 'The password is invalid.' : 'The access token is invalid.');
     }
+    if (principal.kind === 'owner' && auth.totpEnabled) {
+      const code = body.code?.trim() ?? '';
+      // the password was right: the form asks for the code next
+      if (code === '') throw new AppError(401, 'TOTP_REQUIRED', 'Enter the code of your authenticator app.');
+      if (!(await auth.verifyTotp(code))) {
+        auth.limiter.recordFailure(request.ip);
+        await activity?.record({ actorKind: 'anonymous', action: 'login.failed', detail: { ip: request.ip, step: 'code' } });
+        await wait(auth.failureDelayMs);
+        throw new AppError(401, 'TOTP_INVALID', 'The code is wrong or was already used. Enter the current code of your authenticator app.');
+      }
+    }
     auth.limiter.reset(request.ip);
     if (principal.userId !== null) await users?.touchLogin(principal.userId);
     await activity?.record({ ...actorOf(principal), action: 'login', detail: { ip: request.ip } });
@@ -651,6 +735,54 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     await activity?.record({ actorKind: 'owner', action: 'password.changed' });
     void reply.header('Set-Cookie', await auth.loginCookie(request.protocol === 'https'));
     return { authRequired: true, authenticated: true, credential: 'password', role: 'owner', name: null, servers: null } satisfies AuthStatus;
+  });
+
+  // Two-step login of the owner: a code of an authenticator app after the password. Setting it up and switching it
+  // off need the password again; a forgotten phone is handled by `worldfoundry reset-password` on the machine.
+  const checkOwnerPassword = async (request: FastifyRequest, reply: FastifyReply, candidate: string): Promise<void> => {
+    throttle(request, reply);
+    if (!(await auth.verifyLogin(candidate))) {
+      auth.limiter.recordFailure(request.ip);
+      await wait(auth.failureDelayMs);
+      throw new AppError(403, 'CURRENT_PASSWORD_WRONG', auth.credential === 'password' ? 'The current password is wrong.' : 'The current password (or the access token) is wrong.');
+    }
+  };
+  const needsLogin = (): void => {
+    if (!auth.enabled || !auth.totpAvailable) throw new AppError(409, 'TOTP_NEEDS_LOGIN', 'Two-step login needs a password for WorldFoundry.');
+  };
+  app.get('/api/auth/totp', async () => {
+    await auth.refresh();
+    return { enabled: auth.totpEnabled, available: auth.enabled && auth.totpAvailable };
+  });
+  app.post('/api/auth/totp/setup', async (request, reply) => {
+    const body = TotpSetupSchema.parse(request.body ?? {});
+    needsLogin();
+    await checkOwnerPassword(request, reply, body.currentPassword);
+    auth.limiter.reset(request.ip);
+    return auth.beginTotp('owner');
+  });
+  app.post('/api/auth/totp/enable', async (request) => {
+    const body = TotpEnableSchema.parse(request.body ?? {});
+    needsLogin();
+    if (!(await auth.enableTotp(body.code))) {
+      throw new AppError(422, 'TOTP_INVALID', 'The code is wrong or was already used. Enter the current code of your authenticator app.');
+    }
+    await activity?.record({ actorKind: 'owner', action: 'totp.enabled' });
+    return { enabled: true, available: true };
+  });
+  app.post('/api/auth/totp/disable', async (request, reply) => {
+    const body = TotpDisableSchema.parse(request.body ?? {});
+    needsLogin();
+    await checkOwnerPassword(request, reply, body.currentPassword);
+    if (auth.totpEnabled && !(await auth.verifyTotp(body.code))) {
+      auth.limiter.recordFailure(request.ip);
+      await wait(auth.failureDelayMs);
+      throw new AppError(422, 'TOTP_INVALID', 'The code is wrong or was already used. Enter the current code of your authenticator app.');
+    }
+    auth.limiter.reset(request.ip);
+    await auth.disableTotp();
+    await activity?.record({ actorKind: 'owner', action: 'totp.disabled' });
+    return { enabled: false, available: true };
   });
 
   // the guest password: friends sign in with it and may only start, stop and restart servers

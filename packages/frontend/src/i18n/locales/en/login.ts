@@ -12,5 +12,8 @@ export const login = {
   retryIn: (seconds: number) => `You can try again in ${seconds} s.`,
   required: 'required',
   submit: 'Sign in',
+  codeLabel: 'Code of the authenticator app',
+  codeIntro: 'Two-step login is on. Enter the six-digit code your authenticator app shows for WorldFoundry.',
+  codeLost: 'Lost the phone? Resetting the password on the server computer (see above) also switches two-step login off.',
   guestHint: 'Guests without an account of their own sign in with the guest password they were given, without a name.',
 };

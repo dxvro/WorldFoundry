@@ -62,16 +62,35 @@ import type {
 const enc = encodeURIComponent;
 const server = (id: string): string => `/api/servers/${enc(id)}`;
 
+export interface TotpState {
+  enabled: boolean;
+  // false without a login (no password and no token)
+  available: boolean;
+}
+
 export const authApi = {
   status: (): Promise<AuthStatus> => request('/api/auth/status'),
   // with a name: the account of a friend; without: the owner's password (or token) or the shared guest password
-  login: (token: string, username?: string): Promise<AuthStatus> =>
-    request('/api/auth/login', { method: 'POST', body: username === undefined || username.trim() === '' ? { token } : { password: token, username: username.trim() }, ignoreUnauthorized: true }),
+  // code: the code of the owner's authenticator app, when two-step login is on
+  login: (token: string, username?: string, code?: string): Promise<AuthStatus> =>
+    request('/api/auth/login', {
+      method: 'POST',
+      body: {
+        ...(username === undefined || username.trim() === '' ? { token } : { password: token, username: username.trim() }),
+        ...(code === undefined || code.trim() === '' ? {} : { code: code.trim() }),
+      },
+      ignoreUnauthorized: true,
+    }),
   logout: (): Promise<{ authenticated: false }> => request('/api/auth/logout', { method: 'POST', ignoreUnauthorized: true }),
   // every browser, this one included, has to sign in again
   logoutAll: (): Promise<{ authenticated: false }> => request('/api/auth/logout-all', { method: 'POST' }),
   // a wrong current password answers 403 (not 401), so this never looks like a lost session
   changePassword: (input: ChangePasswordInput): Promise<AuthStatus> => request('/api/auth/password', { method: 'POST', body: input }),
+  // two-step login of the owner
+  totp: (signal?: AbortSignal): Promise<TotpState> => request('/api/auth/totp', signal === undefined ? {} : { signal }),
+  totpSetup: (currentPassword: string): Promise<{ secret: string; uri: string }> => request('/api/auth/totp/setup', { method: 'POST', body: { currentPassword } }),
+  totpEnable: (code: string): Promise<TotpState> => request('/api/auth/totp/enable', { method: 'POST', body: { code } }),
+  totpDisable: (currentPassword: string, code: string): Promise<TotpState> => request('/api/auth/totp/disable', { method: 'POST', body: { currentPassword, code } }),
   // the guest password: friends who may only start, stop and restart servers
   guest: (signal?: AbortSignal): Promise<GuestAccess> => request('/api/auth/guest', signal === undefined ? {} : { signal }),
   setGuest: (password: string | null): Promise<GuestAccess> => request('/api/auth/guest', { method: 'PUT', body: { password } }),

@@ -9,7 +9,7 @@ import { PropertiesEntriesPatchSchema } from '../properties/catalog.js';
 import { PropertiesPatchSchema } from '../properties/typed.js';
 import { CreateServerSchema, UpdateServerSchema } from '../servers/schemas.js';
 import { VersionChangeSchema } from '../servers/version-change.js';
-import { GuestPasswordSchema, LoginSchema, OwnPasswordSchema, PasswordChangeSchema, PUBLIC_ROUTES, SESSION_COOKIE } from './auth.js';
+import { GuestPasswordSchema, LoginSchema, OwnPasswordSchema, TotpDisableSchema, TotpEnableSchema, TotpSetupSchema, PasswordChangeSchema, PUBLIC_ROUTES, SESSION_COOKIE } from './auth.js';
 import { CreateMemberSchema, UpdateMemberSchema } from '../auth/users.js';
 import { permits, type Principal } from './permissions.js';
 import { BackupTargetSchema } from '../backups/offsite.js';
@@ -42,6 +42,9 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'POST /api/auth/users': CreateMemberSchema,
   'PATCH /api/auth/users/:userId': UpdateMemberSchema,
   'POST /api/auth/me/password': OwnPasswordSchema,
+  'POST /api/auth/totp/setup': TotpSetupSchema,
+  'POST /api/auth/totp/enable': TotpEnableSchema,
+  'POST /api/auth/totp/disable': TotpDisableSchema,
   'PUT /api/system/backup-target': BackupTargetSchema,
 };
 

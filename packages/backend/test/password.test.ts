@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_COST, generatePassword, hashPassword, parseRecord, validateNewPassword, verifyPassword } from '../src/auth/password.js';
+import { TotpStore } from '../src/auth/totp.js';
 import { PasswordStore } from '../src/auth/store.js';
 import { runCli, type CliIo } from '../src/cli.js';
 import { openDb } from '../src/db/client.js';
@@ -267,6 +268,24 @@ describe('command line reset', () => {
     expect(printed).toHaveLength(16);
     expect(out.join('\n')).toContain('access token (AUTH_TOKEN) for scripts and the API is unchanged');
     expect(await verifyPassword(printed as string, (await storedRecord()) as string)).toBe(true);
+  });
+
+  it('switches two-step login off, so a lost phone does not lock the owner out', async () => {
+    const io = await setup();
+    const before = await openDb(path.join(dir, 'worldfoundry.db'));
+    try {
+      await new TotpStore(before.db).save({ secret: 'JBSWY3DPEHPK3PXP', usedStep: null, enabledAt: 1 });
+    } finally {
+      before.close();
+    }
+    expect(await runCli(['reset-password'], io)).toBe(0);
+    expect(out.join('\n')).toContain('two-step login is switched off');
+    const after = await openDb(path.join(dir, 'worldfoundry.db'));
+    try {
+      expect(await new TotpStore(after.db).load()).toBeNull();
+    } finally {
+      after.close();
+    }
   });
 
   it('takes the password from standard input and does not print it', async () => {
