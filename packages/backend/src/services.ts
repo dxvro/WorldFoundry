@@ -586,6 +586,7 @@ export function createServices(options: ServiceOptions): Services {
     timings.usageIntervalMs,
     undefined,
     usageHistory,
+    (disk) => bus.emit({ type: 'system.disk-low', freeBytes: disk.freeBytes, totalBytes: disk.totalBytes }),
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });

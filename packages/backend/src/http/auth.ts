@@ -7,6 +7,7 @@ import type { AccountView, AuthRole, AuthStatus } from '../contract.js';
 import { generateTotpSecret, matchTotp, otpauthUri, type TotpRecord, type TotpSource } from '../auth/totp.js';
 import { CreateMemberSchema, UpdateMemberSchema, toMemberView, type Member, type UserStore } from '../auth/users.js';
 import type { ActivityLog } from '../activity/log.js';
+import type { EventBus } from '../events/bus.js';
 import { AppError } from './errors.js';
 import { OWNER, SHARED_GUEST, permits, seesServer, type Principal } from './permissions.js';
 import { dropUpgradeAfterResponse } from './upgrade.js';
@@ -104,14 +105,20 @@ export class LoginLimiter {
     return entry.failures >= this.maxFailures ? Math.ceil(remaining / 1000) : 0;
   }
 
-  recordFailure(key: string): void {
+  // true when this failure is the one that blocks the address
+  recordFailure(key: string): boolean {
     if (this.attempts.size > 1000) this.prune();
     const entry = this.attempts.get(key);
     if (entry === undefined || entry.windowStart + this.windowMs <= this.now()) {
       this.attempts.set(key, { failures: 1, windowStart: this.now() });
-    } else {
-      entry.failures++;
+      return this.maxFailures <= 1;
     }
+    entry.failures++;
+    return entry.failures === this.maxFailures;
+  }
+
+  get blockMinutes(): number {
+    return Math.ceil(this.windowMs / 60_000);
   }
 
   reset(key: string): void {
@@ -585,6 +592,8 @@ declare module 'fastify' {
 export interface AuthExtras {
   users?: UserStore;
   activity?: ActivityLog;
+  // tells about addresses that were blocked after too many failed sign-ins (notifications)
+  bus?: EventBus;
 }
 
 const serverIdOf = (request: FastifyRequest): string | undefined => {
@@ -599,7 +608,11 @@ export function actorOf(principal: Principal | null): { actorKind: 'owner' | 'gu
 }
 
 export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtras = {}): void {
-  const { users, activity } = extras;
+  const { users, activity, bus } = extras;
+  // a failed sign-in; the one that blocks the address is reported
+  const failed = (ip: string): void => {
+    if (auth.limiter.recordFailure(ip)) bus?.emit({ type: 'auth.blocked', ip, minutes: auth.limiter.blockMinutes });
+  };
   app.decorateRequest('principal', null);
   app.addHook('onRequest', async (request, reply) => {
     await auth.refreshIfStale();
@@ -687,7 +700,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     } else if (await auth.verifyLogin(candidate)) principal = OWNER;
     else if (await auth.verifyGuest(candidate)) principal = SHARED_GUEST;
     if (principal === null) {
-      auth.limiter.recordFailure(request.ip);
+      failed(request.ip);
       await activity?.record({ actorKind: 'anonymous', action: 'login.failed', detail: { ip: request.ip, ...(username === '' ? {} : { name: username }) } });
       await wait(auth.failureDelayMs);
       if (username !== '') throw new AppError(401, 'INVALID_LOGIN', 'The name or the password is wrong.');
@@ -698,7 +711,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
       // the password was right: the form asks for the code next
       if (code === '') throw new AppError(401, 'TOTP_REQUIRED', 'Enter the code of your authenticator app.');
       if (!(await auth.verifyTotp(code))) {
-        auth.limiter.recordFailure(request.ip);
+        failed(request.ip);
         await activity?.record({ actorKind: 'anonymous', action: 'login.failed', detail: { ip: request.ip, step: 'code' } });
         await wait(auth.failureDelayMs);
         throw new AppError(401, 'TOTP_INVALID', 'The code is wrong or was already used. Enter the current code of your authenticator app.');
@@ -722,7 +735,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     if (auth.enabled) {
       throttle(request, reply);
       if (body.currentPassword === undefined || !(await auth.verifyLogin(body.currentPassword))) {
-        auth.limiter.recordFailure(request.ip);
+        failed(request.ip);
         await wait(auth.failureDelayMs);
         throw new AppError(403, 'CURRENT_PASSWORD_WRONG', auth.credential === 'password' ? 'The current password is wrong.' : 'The current password (or the access token) is wrong.');
       }
@@ -742,7 +755,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
   const checkOwnerPassword = async (request: FastifyRequest, reply: FastifyReply, candidate: string): Promise<void> => {
     throttle(request, reply);
     if (!(await auth.verifyLogin(candidate))) {
-      auth.limiter.recordFailure(request.ip);
+      failed(request.ip);
       await wait(auth.failureDelayMs);
       throw new AppError(403, 'CURRENT_PASSWORD_WRONG', auth.credential === 'password' ? 'The current password is wrong.' : 'The current password (or the access token) is wrong.');
     }
@@ -775,7 +788,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     needsLogin();
     await checkOwnerPassword(request, reply, body.currentPassword);
     if (auth.totpEnabled && !(await auth.verifyTotp(body.code))) {
-      auth.limiter.recordFailure(request.ip);
+      failed(request.ip);
       await wait(auth.failureDelayMs);
       throw new AppError(422, 'TOTP_INVALID', 'The code is wrong or was already used. Enter the current code of your authenticator app.');
     }
@@ -842,7 +855,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
       const body = OwnPasswordSchema.parse(request.body ?? {});
       throttle(request, reply);
       if ((await auth.verifyMember(principal.name ?? '', body.currentPassword)) === null) {
-        auth.limiter.recordFailure(request.ip);
+        failed(request.ip);
         await wait(auth.failureDelayMs);
         throw new AppError(403, 'CURRENT_PASSWORD_WRONG', 'The current password is wrong.');
       }

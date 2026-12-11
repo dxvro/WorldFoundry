@@ -260,7 +260,7 @@ describe('network section', () => {
 describe('notifications section', () => {
   it('saves a webhook with its format and events, then sends a test message', async () => {
     setup();
-    api.set('PUT /api/system/notifications', (call) => ({ body: { settings: { url: 'https://ntfy.sh/castle', format: 'ntfy', events: { crash: true, crashGaveUp: true, backupFailed: true, update: false, modUpdates: true }, ...(call.body as object) } } }));
+    api.set('PUT /api/system/notifications', (call) => ({ body: { settings: { url: 'https://ntfy.sh/castle', format: 'ntfy', events: { crash: true, crashGaveUp: true, backupFailed: true, backupCopyFailed: true, diskLow: true, loginBlocked: true, update: false, modUpdates: true }, ...(call.body as object) } } }));
     api.set('POST /api/system/notifications/test', () => ({ body: { sent: true } }));
     const user = userEvent.setup();
     render(<App />);
@@ -273,7 +273,7 @@ describe('notifications section', () => {
     await user.click(screen.getByRole('switch', { name: 'A new WorldFoundry version, or a failed update' }));
     await user.click(screen.getByRole('button', { name: 'Save notifications' }));
     await waitFor(() => expect(api.callsTo('PUT /api/system/notifications')).toHaveLength(1));
-    expect(api.callsTo('PUT /api/system/notifications')[0]?.body).toEqual({ url: 'https://ntfy.sh/castle', format: 'ntfy', events: { crash: true, crashGaveUp: true, backupFailed: true, update: false, modUpdates: true } });
+    expect(api.callsTo('PUT /api/system/notifications')[0]?.body).toEqual({ url: 'https://ntfy.sh/castle', format: 'ntfy', events: { crash: true, crashGaveUp: true, backupFailed: true, backupCopyFailed: true, diskLow: true, loginBlocked: true, update: false, modUpdates: true } });
     await user.click(screen.getByRole('button', { name: 'Send a test message' }));
     expect(await screen.findByText('The test message was sent.')).toBeInTheDocument();
   });

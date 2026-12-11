@@ -3,6 +3,13 @@ import type { UsageResponse, UsagePoint, ServerUsagePoint } from '../contract.js
 import { diskUsage } from '../lib/disk.js';
 import { HOST_ID, type UsageHistory } from './usage-history.js';
 
+// The data folder counts as almost full below 5 % or below 5 GB free, whichever is less; it counts as fine again with
+// a fifth more than that, so a disk at the edge does not report again and again
+const GB = 1024 ** 3;
+export function diskLowLevel(totalBytes: number): number {
+  return Math.min(totalBytes * 0.05, 5 * GB);
+}
+
 export type { UsageResponse, UsagePoint, ServerUsagePoint };
 
 // How busy the machine and each server are: sampled every few seconds and kept for a while, so the usage page shows a
@@ -78,6 +85,7 @@ export class UsageMonitor {
   private last: CpuTimes | null = null;
   private disk: { totalBytes: number; freeBytes: number } | null = null;
   private timer: NodeJS.Timeout | null = null;
+  private diskLow = false;
 
   constructor(
     private readonly sources: UsageSources,
@@ -85,6 +93,8 @@ export class UsageMonitor {
     private readonly keep = DEFAULT_KEEP,
     // stores a reading per minute for the long history; without one only the last minutes are kept
     private readonly history: UsageHistory | null = null,
+    // called once when the free space of the data folder falls below the warning level
+    private readonly onDiskLow: ((disk: { freeBytes: number; totalBytes: number }) => void) | null = null,
   ) {
     this.host = new Ring(keep);
   }
@@ -135,6 +145,15 @@ export class UsageMonitor {
       if (!running.has(serverId) && (points.at(-1)?.at ?? 0) < at - this.intervalMs * this.keep) this.perServer.delete(serverId);
     }
     this.disk = await this.sources.disk().catch(() => null);
+    if (this.disk !== null && this.disk.totalBytes > 0) {
+      const level = diskLowLevel(this.disk.totalBytes);
+      if (!this.diskLow && this.disk.freeBytes < level) {
+        this.diskLow = true;
+        this.onDiskLow?.(this.disk);
+      } else if (this.diskLow && this.disk.freeBytes > level * 1.2) {
+        this.diskLow = false;
+      }
+    }
   }
 
   snapshot(): UsageResponse {

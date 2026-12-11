@@ -203,6 +203,11 @@ function reduceEvent(state: LiveState, event: AppEvent): LiveState {
     case 'system.restarting':
       // the restart panel of the system page follows the answer of the API, not this event
       return state;
+    // reported as notifications; the pages read the state they show from the API
+    case 'system.disk-low':
+    case 'auth.blocked':
+    case 'backup.copy-failed':
+      return state;
     case 'mods.updates':
       return {
         ...state,

@@ -302,6 +302,7 @@ export class OffsiteService {
       const text = messageOf(error);
       this.logger.warn({ serverId: row.serverId, backupId: row.id, err: error }, 'The backup could not be copied to the backup target');
       await this.settle(row, { offsiteState: 'failed', offsiteError: text, offsiteAt: new Date(this.now()) });
+      this.options.bus?.emit({ type: 'backup.copy-failed', serverId: row.serverId, backupId: row.id, error: text });
       this.lastCopy = { at: this.now(), error: text };
     }
   }

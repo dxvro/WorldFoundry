@@ -732,7 +732,7 @@ export interface PlayersView {
 
 // ---- notifications (System > Notifications) ----
 
-export type NotificationEvent = 'crash' | 'crashGaveUp' | 'backupFailed' | 'update' | 'modUpdates';
+export type NotificationEvent = 'crash' | 'crashGaveUp' | 'backupFailed' | 'backupCopyFailed' | 'diskLow' | 'loginBlocked' | 'update' | 'modUpdates';
 
 export interface NotificationSettings {
   // the webhook; null: notifications are off

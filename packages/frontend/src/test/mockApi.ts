@@ -171,7 +171,7 @@ export const baseRoutes = (server: Record<string, unknown>, system: Record<strin
   'GET /api/system/backup-target': () => ({
     body: { target: null, status: { reachable: null, error: null }, copies: { pending: 0, failed: 0, copied: 0 }, lastCopy: null, rclone: null, database: { lastAt: null, lastError: null, lastCopied: null, directory: '/data/backups/_worldfoundry', files: [] } },
   }),
-  'GET /api/system/notifications': () => ({ body: { settings: { url: null, format: 'discord', events: { crash: true, crashGaveUp: true, backupFailed: true, update: true, modUpdates: true } } } }),
+  'GET /api/system/notifications': () => ({ body: { settings: { url: null, format: 'discord', events: { crash: true, crashGaveUp: true, backupFailed: true, backupCopyFailed: true, diskLow: true, loginBlocked: true, update: true, modUpdates: true } } } }),
   'GET /api/system/curseforge': () => ({ body: { configured: false } }),
   'GET /api/system/update': () => ({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'not found' } } }),
 });

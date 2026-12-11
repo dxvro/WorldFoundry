@@ -120,6 +120,8 @@ export function registerWebSocketRoutes(app: FastifyInstance, { services }: AppC
       sendEvent(socket, { type: 'snapshot', serverTime: Date.now(), servers: manager.statuses().filter((entry) => visible(entry.serverId)) });
       const unsubscribe = bus.subscribe((event) => {
         if ('serverId' in event && typeof event.serverId === 'string' && !visible(event.serverId)) return;
+        // addresses of failed sign-ins are for the owner only
+        if (event.type === 'auth.blocked' && principal !== null && principal.role !== 'owner') return;
         sendEvent(socket, event);
       });
       let cleaned = false;

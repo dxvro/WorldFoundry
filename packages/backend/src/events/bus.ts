@@ -29,6 +29,12 @@ export type AppEvent =
   | { type: 'backup.changed'; serverId: string; backupId: string; kind: BackupKind; status: BackupStatus | 'deleted'; error: string | null; errorRef: MessageRef | null }
   // the application is about to stop for a deliberate restart; urls are the addresses to open afterwards
   | { type: 'system.restarting'; urls: string[] }
+  // the free space of the data folder fell below the warning level (once per crossing)
+  | { type: 'system.disk-low'; freeBytes: number; totalBytes: number }
+  // an address was blocked after too many failed sign-ins
+  | { type: 'auth.blocked'; ip: string; minutes: number }
+  // a finished backup could not be copied to the backup target
+  | { type: 'backup.copy-failed'; serverId: string; backupId: string; error: string }
   // the whole state of the self-update (sent on every change; the progress is throttled)
   | { type: 'update.state'; state: SystemUpdateState }
   | {

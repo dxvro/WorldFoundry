@@ -143,6 +143,10 @@ describe('web password and machine token', () => {
 
   it('rate limits wrong current passwords like logins, per IP, and the limit also covers the login', async () => {
     await start();
+    const blockedEvents: unknown[] = [];
+    env.services.bus.subscribe((event) => {
+      if (event.type === 'auth.blocked') blockedEvents.push(event);
+    });
     const cookie = cookieOf((await login(TOKEN)).headers);
     for (let attempt = 0; attempt < 5; attempt++) {
       expect((await change({ currentPassword: `wrong-${attempt}-xx`, newPassword: 'a new password' }, { Cookie: cookie })).status).toBe(403);
@@ -152,6 +156,8 @@ describe('web password and machine token', () => {
     expect(blocked.headers['retry-after']).toBeDefined();
     expect((await login(TOKEN)).status).toBe(429);
     expect(await new PasswordStore(env.t.db).load()).toBeNull();
+    // the fifth failure blocked the address: reported once (notifications)
+    expect(blockedEvents).toEqual([{ type: 'auth.blocked', ip: '127.0.0.1', minutes: 5 }]);
   });
 
   it('keeps the token working as the machine credential (Bearer) after the password changed', async () => {

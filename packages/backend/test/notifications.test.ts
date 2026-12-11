@@ -33,11 +33,11 @@ describe('notifications', () => {
 
   it('is off until an address is saved, checks it, and sends a test message', async () => {
     const sent = await setup();
-    expect((await env.call('GET', '/api/system/notifications')).body).toEqual({ settings: { url: null, format: 'discord', events: { crash: true, crashGaveUp: true, backupFailed: true, update: true, modUpdates: true } } });
+    expect((await env.call('GET', '/api/system/notifications')).body).toEqual({ settings: { url: null, format: 'discord', events: { crash: true, crashGaveUp: true, backupFailed: true, backupCopyFailed: true, diskLow: true, loginBlocked: true, update: true, modUpdates: true } } });
     expect((await env.call('POST', '/api/system/notifications/test')).body).toMatchObject({ error: { code: 'NOTIFY_NOT_CONFIGURED' } });
     expect((await env.call('PUT', '/api/system/notifications', { url: 'ftp://x' })).status).toBe(400);
     const saved = await env.call('PUT', '/api/system/notifications', { url: 'https://ntfy.example/topic', format: 'ntfy', events: { update: false } });
-    expect(saved.body).toEqual({ settings: { url: 'https://ntfy.example/topic', format: 'ntfy', events: { crash: true, crashGaveUp: true, backupFailed: true, update: false, modUpdates: true } } });
+    expect(saved.body).toEqual({ settings: { url: 'https://ntfy.example/topic', format: 'ntfy', events: { crash: true, crashGaveUp: true, backupFailed: true, backupCopyFailed: true, diskLow: true, loginBlocked: true, update: false, modUpdates: true } } });
     expect((await env.call('POST', '/api/system/notifications/test')).status).toBe(200);
     expect(sent).toEqual([expect.objectContaining({ url: 'https://ntfy.example/topic', body: 'Test message from WorldFoundry. Notifications work.' })]);
   });
@@ -56,6 +56,24 @@ describe('notifications', () => {
     expect(sent.map((entry) => JSON.parse(entry.body) as { event: string; text: string })).toEqual([
       expect.objectContaining({ event: 'crash', text: 'Server "Survival" crashed (exit code 1).' }),
       expect.objectContaining({ event: 'crashGaveUp', text: 'Server "Survival" crashed 3 times in a row and stays down. Please look at its console.' }),
+    ]);
+  });
+
+  it('reports a failed backup copy, a full disk and a blocked address', async () => {
+    const sent = await setup();
+    const server = await env.addServer({ name: 'Survival' });
+    await env.call('PUT', '/api/system/notifications', { url: 'https://hooks.example/x', format: 'json' });
+    env.services.bus.emit({ type: 'backup.copy-failed', serverId: server.id, backupId: 'b', error: 'The backup target is not available.' });
+    env.services.bus.emit({ type: 'system.disk-low', freeBytes: 2 * 1024 ** 3, totalBytes: 100 * 1024 ** 3 });
+    env.services.bus.emit({ type: 'auth.blocked', ip: '203.0.113.7', minutes: 5 });
+    await waitFor(() => sent.length >= 3 || undefined);
+    // the copy failure looks up the server name first, so the order of sending is not fixed
+    const order = ['backupCopyFailed', 'diskLow', 'loginBlocked'];
+    const parsed = sent.map((entry) => JSON.parse(entry.body) as { event: string; text: string }).sort((a, b) => order.indexOf(a.event) - order.indexOf(b.event));
+    expect(parsed).toEqual([
+      expect.objectContaining({ event: 'backupCopyFailed', text: 'The backup of "Survival" could not be copied to the backup target: The backup target is not available.' }),
+      expect.objectContaining({ event: 'diskLow', text: expect.stringContaining('2.0 GB free of 100.0 GB') as string }),
+      expect.objectContaining({ event: 'loginBlocked', text: expect.stringContaining('203.0.113.7') as string }),
     ]);
   });
 

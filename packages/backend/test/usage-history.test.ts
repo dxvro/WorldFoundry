@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { UsageHistoryResponse } from '../src/contract.js';
 import { usageHistory } from '../src/db/schema.js';
 import { HOST_ID, UsageHistory } from '../src/system/usage-history.js';
-import { UsageMonitor, type UsageSources } from '../src/system/usage.js';
+import { diskLowLevel, UsageMonitor, type UsageSources } from '../src/system/usage.js';
 import { createTestDb, type TestDb } from './helpers.js';
 import { ServerEnv } from './server-env.js';
 
@@ -129,5 +129,41 @@ describe('the history route', () => {
       expect(response.body.host).toHaveLength(points);
     }
     expect((await env.call('GET', '/api/system/usage/history?range=year')).status).toBe(400);
+  });
+});
+
+describe('a disk that gets full', () => {
+  it('is reported once when it falls below the level, and again only after it had room in between', async () => {
+    const GB = 1024 ** 3;
+    let free = 50 * GB;
+    const reports: number[] = [];
+    const sources: UsageSources = {
+      cpuTimes: () => ({ idle: 1, total: 2 }),
+      totalMemory: () => 1,
+      freeMemory: () => 1,
+      loadAverage: () => [0, 0, 0],
+      uptimeSeconds: () => 1,
+      disk: async () => ({ totalBytes: 100 * GB, freeBytes: free }),
+      servers: () => [],
+      ownMemory: () => 1,
+      now: () => START,
+    };
+    const monitor = new UsageMonitor(sources, 5000, 120, null, (disk) => reports.push(disk.freeBytes));
+    expect(diskLowLevel(100 * GB)).toBe(5 * GB);
+    expect(diskLowLevel(40 * GB)).toBe(2 * GB);
+    await monitor.sample();
+    free = 4 * GB;
+    await monitor.sample();
+    await monitor.sample();
+    free = 5.5 * GB;
+    await monitor.sample();
+    free = 4 * GB;
+    await monitor.sample();
+    expect(reports).toEqual([4 * GB]);
+    free = 7 * GB;
+    await monitor.sample();
+    free = 3 * GB;
+    await monitor.sample();
+    expect(reports).toEqual([4 * GB, 3 * GB]);
   });
 });

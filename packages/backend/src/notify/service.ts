@@ -9,7 +9,7 @@ import { silentLogger, type Logger } from '../lib/logger.js';
 import { SecretSettings, SecretUnreadableError, type SecretBox } from '../settings/secrets.js';
 
 export const KEY_NOTIFICATIONS = 'notify.webhook';
-export const NOTIFICATION_EVENTS = ['crash', 'crashGaveUp', 'backupFailed', 'update', 'modUpdates'] as const satisfies readonly NotificationEvent[];
+export const NOTIFICATION_EVENTS = ['crash', 'crashGaveUp', 'backupFailed', 'backupCopyFailed', 'diskLow', 'loginBlocked', 'update', 'modUpdates'] as const satisfies readonly NotificationEvent[];
 const SEND_TIMEOUT_MS = 10_000;
 // the same event of the same server is sent at most once in this time (a server that crashes again and again)
 const REPEAT_MS = 60_000;
@@ -17,7 +17,7 @@ const REPEAT_MS = 60_000;
 const DEFAULT_SETTINGS: NotificationSettings = {
   url: null,
   format: 'discord',
-  events: { crash: true, crashGaveUp: true, backupFailed: true, update: true, modUpdates: true },
+  events: { crash: true, crashGaveUp: true, backupFailed: true, backupCopyFailed: true, diskLow: true, loginBlocked: true, update: true, modUpdates: true },
 };
 
 const httpUrl = z
@@ -37,7 +37,19 @@ export const NotificationSettingsSchema = z
   .object({
     url: httpUrl.nullable(),
     format: z.enum(['discord', 'ntfy', 'json']),
-    events: z.object({ crash: z.boolean(), crashGaveUp: z.boolean(), backupFailed: z.boolean(), update: z.boolean(), modUpdates: z.boolean() }).partial().strict(),
+    events: z
+      .object({
+        crash: z.boolean(),
+        crashGaveUp: z.boolean(),
+        backupFailed: z.boolean(),
+        backupCopyFailed: z.boolean(),
+        diskLow: z.boolean(),
+        loginBlocked: z.boolean(),
+        update: z.boolean(),
+        modUpdates: z.boolean(),
+      })
+      .partial()
+      .strict(),
   })
   .partial()
   .strict();
@@ -150,6 +162,16 @@ export class NotifyService {
         const reason = event.error === null ? '' : `: ${event.error}`;
         return { event: 'backupFailed', serverId: event.serverId, serverName: name, text: `The ${event.kind === 'auto' ? 'scheduled ' : ''}backup of "${name}" failed${reason}` };
       }
+      case 'backup.copy-failed': {
+        const name = await this.serverName(event.serverId);
+        return { event: 'backupCopyFailed', serverId: event.serverId, serverName: name, text: `The backup of "${name}" could not be copied to the backup target: ${event.error}` };
+      }
+      case 'system.disk-low': {
+        const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+        return { event: 'diskLow', serverId: null, serverName: null, text: `The disk of WorldFoundry is almost full: ${gb(event.freeBytes)} free of ${gb(event.totalBytes)}. Backups and worlds may fail to save.` };
+      }
+      case 'auth.blocked':
+        return { event: 'loginBlocked', serverId: null, serverName: null, text: `Too many failed sign-ins from ${event.ip}: this address is blocked for ${event.minutes} minutes. If that was not you, someone is guessing passwords.` };
       case 'update.state': {
         const state = event.state;
         const phase = state.phase;

@@ -6,7 +6,7 @@ import type { NotificationEvent, NotificationSettings } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section, Toggle } from './ui';
 
-const EVENTS: readonly NotificationEvent[] = ['crash', 'crashGaveUp', 'backupFailed', 'update', 'modUpdates'];
+const EVENTS: readonly NotificationEvent[] = ['crash', 'crashGaveUp', 'backupFailed', 'backupCopyFailed', 'diskLow', 'loginBlocked', 'update', 'modUpdates'];
 
 // System > Notifications: one webhook (Discord, ntfy or JSON) for what needs attention while nobody looks at the page
 export function NotificationsSection(): ReactNode {
