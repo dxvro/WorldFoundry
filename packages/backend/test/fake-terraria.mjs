@@ -21,12 +21,15 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     mkdirSync(path.dirname(config.world), { recursive: true });
     writeFileSync(config.world, 'saved');
     if (busy) {
-      // a few MB that grow every 2 ms: no copy of them can finish between two writes
-      const chunk = Buffer.alloc(256 * 1024, 7);
-      setInterval(() => {
+      // a few MB that grow without a pause: no copy of them can finish between two writes. A timer of a few
+      // milliseconds was not enough on a slow CI machine, whose timers fired late enough for a copy to slip through.
+      const chunk = Buffer.alloc(64 * 1024, 7);
+      const grow = () => {
         if (statSync(config.world).size > 4 * 1024 * 1024) writeFileSync(config.world, 'saved');
         appendFileSync(config.world, chunk);
-      }, 2);
+        setImmediate(grow);
+      };
+      setImmediate(grow);
     }
     console.log('Saving world data: 100%');
   }
