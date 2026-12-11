@@ -44,7 +44,7 @@ describe('games page', () => {
     expect(minecraft.getByRole('link', { name: 'Modrinth' })).toHaveAttribute('href', 'https://modrinth.com');
     // a source that needs a key says so: WorldFoundry ships none
     expect(minecraft.getByText('own API key needed')).toBeInTheDocument();
-    expect(minecraft.getByText('In progress')).toBeInTheDocument();
+    expect(minecraft.queryByText('In progress')).toBeNull();
     expect(minecraft.getByRole('link', { name: 'License of Minecraft: Java Edition' })).toHaveAttribute('rel', expect.stringContaining('noopener'));
 
     const zomboid = within(cards[1] as HTMLElement);
@@ -136,13 +136,50 @@ describe('servers and their game', () => {
 });
 
 describe('mod store', () => {
-  it('says that CurseForge is in progress', async () => {
-    open('/servers/srv-1/store', {
-      'GET /api/servers/srv-1/mods': () => ({ body: { mods: [] } }),
-      'GET /api/servers/srv-1/mods/search': () => ({ body: { hits: [], total: 0, offset: 0, limit: 20 } }),
-      'GET /api/modrinth/categories': () => ({ body: { categories: [] } }),
+  const storeRoutes = {
+    'GET /api/servers/srv-1/mods': () => ({ body: { mods: [] } }),
+    'GET /api/servers/srv-1/mods/search': () => ({ body: { hits: [], total: 0, offset: 0, limit: 20, totalHits: 0 } }),
+    'GET /api/modrinth/categories': () => ({ body: { categories: [] } }),
+  };
+
+  it('points to the System page while no CurseForge key is set', async () => {
+    const user = userEvent.setup();
+    open('/servers/srv-1/store', storeRoutes);
+    await user.click(await screen.findByRole('button', { name: 'CurseForge' }));
+    expect(await screen.findByText('CurseForge needs an API key')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to System > CurseForge' })).toHaveAttribute('href', '/system');
+  });
+
+  it('searches CurseForge and installs a project, but not one the author keeps on the website', async () => {
+    const user = userEvent.setup();
+    const hit = (id: number, name: string, downloadable: boolean) => ({
+      id,
+      name,
+      summary: `${name} summary`,
+      author: 'someone',
+      downloads: 1200,
+      iconUrl: null,
+      websiteUrl: `https://www.curseforge.com/minecraft/mc-mods/${name.toLowerCase()}`,
+      downloadable,
+      installed: false,
     });
-    expect(await screen.findByText('CurseForge: in progress')).toBeInTheDocument();
-    expect(screen.getByText(/Installing from CurseForge is being built/)).toBeInTheDocument();
+    open('/servers/srv-1/store', {
+      ...storeRoutes,
+      'GET /api/system/curseforge': () => ({ body: { configured: true } }),
+      'GET /api/servers/srv-1/curseforge/search': () => ({ body: { hits: [hit(11, 'Lithium', true), hit(12, 'Locked', false)], total: 2, offset: 0, limit: 20 } }),
+      'POST /api/servers/srv-1/curseforge/install': () => ({
+        status: 201,
+        body: { installed: [{ id: 'm1', name: 'Lithium', versionNumber: '1.0.0', projectId: 'cf:11', isDependency: false }] },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'CurseForge' }));
+    expect(await screen.findByText('Lithium')).toBeInTheDocument();
+    expect(screen.getByLabelText('Locked can only be downloaded on the CurseForge website')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Install Locked' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Install Lithium' }));
+    expect(await screen.findByText('Installed: Lithium 1.0.0')).toBeInTheDocument();
+    expect(screen.getByLabelText('Lithium is installed')).toBeInTheDocument();
+    expect(api.callsTo('POST /api/servers/srv-1/curseforge/install').map((call) => call.body)).toEqual([{ modId: 11 }]);
   });
 });

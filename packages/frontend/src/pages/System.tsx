@@ -1,6 +1,7 @@
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { NetworkSection } from '../components/NetworkSettings';
+import { CurseForgeSection } from '../components/CurseForgeSettings';
 import { NotificationsSection } from '../components/NotificationSettings';
 import { PasswordSection } from '../components/PasswordSettings';
 import { GuestSection } from '../components/GuestSettings';
@@ -63,6 +64,7 @@ export function SystemPage(): ReactNode {
         <PasswordSection />
         <GuestSection />
         <NotificationsSection />
+        <CurseForgeSection />
         <LoadingBlock label={t.system.loadingUpdate} />
       </div>
     );
@@ -118,6 +120,8 @@ export function SystemPage(): ReactNode {
       <GuestSection />
 
       <NotificationsSection />
+
+      <CurseForgeSection />
 
       <Section
         title={t.system.updates.title}

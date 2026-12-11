@@ -83,12 +83,17 @@ Per server under `/api/servers/:serverId`; Fabric, Forge and NeoForge use `mods/
 - `POST /mods/scan`: compares the folder (SHA-512) with the database and recognizes manual files through Modrinth
 - `POST /mods/updates/check` and `POST /mods/updates/apply` with `{ projectIds? }`: check for updates and apply them safely (backup in `mods_backup/` or `plugins_backup/`)
 - `GET /mods/update-log?limit`: update log
-
-WorldFoundry searches for mod updates of every installed Minecraft server with mods every `MOD_UPDATE_CHECK_HOURS` hours (default 6, first round two minutes after the start; `0` turns it off), after every server start and with every check on the Mods page. The last answer is part of the server (`modUpdates: { count, projects, checkedAt }` or `null`), the event `mods.updates` reports each search, the interface shows servers with updates in the notification bell, and a webhook gets `modUpdates` once per new list of updates.
 - `GET /api/modrinth/categories`: Modrinth categories
-
 - `PATCH /mods/:modId` with `{ enabled, force? }`: switches a mod or plugin on or off (see below)
 - `GET /mods/backups`: backups that updates left behind (size, associated mod, what would be cleaned up), `POST /mods/backups/cleanup` cleans up
+
+WorldFoundry searches for mod updates of every installed Minecraft server with mods every `MOD_UPDATE_CHECK_HOURS` hours (default 6, first round two minutes after the start; `0` turns it off), after every server start and with every check on the Mods page. The last answer is part of the server (`modUpdates: { count, projects, checkedAt }` or `null`), the event `mods.updates` reports each search, the interface shows servers with updates in the notification bell, and a webhook gets `modUpdates` once per new list of updates.
+
+CurseForge (Minecraft) needs the user's own free API key; WorldFoundry ships none. The key is write-only and stays in the database of this computer:
+
+- `GET /api/system/curseforge` → `{ configured }`; `PUT /api/system/curseforge` with `{ apiKey }` checks the key with CurseForge before it is saved (`422 CURSEFORGE_KEY_INVALID`); `DELETE /api/system/curseforge` removes it
+- `GET /servers/:serverId/curseforge/search?query&offset` → `{ hits: [{ id, name, summary, author, downloads, iconUrl, websiteUrl, downloadable, installed }], total, offset, limit }`, fixed to the Minecraft version and loader like the Modrinth search
+- `POST /servers/:serverId/curseforge/install` with `{ modId, fileId? }` installs the newest matching file and its required dependencies (`201`, `{ installed }`); projects whose authors allow downloads only on the website give `409 CURSEFORGE_DOWNLOAD_BLOCKED` (`downloadable: false` in the search). Without a key: `409 CURSEFORGE_NOT_CONFIGURED`; other errors: `CURSEFORGE_NOT_FOUND`, `503 CURSEFORGE_RATE_LIMITED`, `422 CURSEFORGE_TOO_MANY`. Installed CurseForge projects carry the project id `cf:<id>`.
 
 Game settings of ARK: Survival Ascended, Valheim, 7 Days to Die, Palworld and Terraria (world, password, player limit, map, mod ids …) change with `PATCH /servers/:serverId/game-settings` and a partial object of the fields the game allows; only while the server is stopped (`409 SERVER_RUNNING`), unknown fields give `400`. The change applies on the next start.
 

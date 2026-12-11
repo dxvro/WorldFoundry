@@ -9,6 +9,7 @@ import { formatCompact, plural } from '../../lib/format';
 import { Link, serverPath } from '../../lib/router';
 import type { Category, InstallResultView, RuntimeStatus, SearchIndex, ServerView, ToggleView } from '../../lib/types';
 import { useQuery } from '../../lib/useQuery';
+import { CurseForgeStore } from './CurseForgeStore';
 import { NoModsSupport, contentNames, isLocked } from './ModsTab';
 
 export const PAGE_SIZE = 20;
@@ -57,6 +58,7 @@ export function StoreTab({ server, status }: { server: ServerView; status: Runti
   const names = contentNames(server);
   const locked = isLocked(status);
   const supported = server.loader !== 'vanilla';
+  const [source, setSource] = useState<'modrinth' | 'curseforge'>('modrinth');
   const [text, setText] = useState('');
   const [category, setCategory] = useState('');
   const [index, setIndex] = useState<SearchIndex>('relevance');
@@ -79,7 +81,7 @@ export function StoreTab({ server, status }: { server: ServerView; status: Runti
   const results = useQuery(
     (signal) => modsApi.search(server.id, { query, categories: category === '' ? [] : [category], index, limit: PAGE_SIZE, offset }, signal),
     [server.id, query, category, index, offset],
-    supported,
+    supported && source === 'modrinth',
   );
 
   if (!supported) return <NoModsSupport server={server} />;
@@ -119,20 +121,39 @@ export function StoreTab({ server, status }: { server: ServerView; status: Runti
   const page = Math.floor(offset / PAGE_SIZE) + 1;
   const loaderText = server.loader === 'paper' ? t.store.paperLoaders : LOADER_LABEL[server.loader];
 
-  return (
-    <div className="space-y-4">
+  const header = (
+    <>
       <Notice tone="info" title={t.store.filterNotice.title(names.plural)}>
         {t.store.filterNotice.body(server.mcVersion, loaderText, names.plural, server.name)}
       </Notice>
-      <Notice tone="info" title={t.store.curseforge.title}>
-        {t.store.curseforge.body}
-      </Notice>
+      <div role="group" aria-label={t.curseforge.store.sourceLabel} className="flex flex-wrap gap-2">
+        {(['modrinth', 'curseforge'] as const).map((entry) => (
+          <Button key={entry} size="sm" variant={source === entry ? 'primary' : 'secondary'} aria-pressed={source === entry} onClick={() => setSource(entry)}>
+            {entry === 'modrinth' ? 'Modrinth' : 'CurseForge'}
+          </Button>
+        ))}
+      </div>
 
       {locked ? (
         <Notice tone="warn" title={t.store.locked.title} action={<Link to={serverPath(server.id)} className="link-btn">{t.store.locked.action}</Link>}>
           {t.store.locked.body}
         </Notice>
       ) : null}
+    </>
+  );
+
+  if (source === 'curseforge') {
+    return (
+      <div className="space-y-4">
+        {header}
+        <CurseForgeStore server={server} locked={locked} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {header}
 
       <form role="search" className="grid gap-3 sm:grid-cols-[1fr_12rem_12rem]" onSubmit={(event) => event.preventDefault()}>
         <Field label={t.store.search.label(names.plural)}>

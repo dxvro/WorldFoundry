@@ -9,6 +9,7 @@ import { console } from './console';
 import { config } from './config';
 import { mods } from './mods';
 import { store } from './store';
+import { curseforge } from './curseforge';
 import { backups } from './backups';
 import { wizard } from './wizard';
 import { importNs } from './import';
@@ -40,6 +41,7 @@ export const en = {
   config,
   mods,
   store,
+  curseforge,
   backups,
   wizard,
   import: importNs,

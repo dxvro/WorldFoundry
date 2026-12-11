@@ -206,6 +206,15 @@ export const errors = {
     MODRINTH_RATE_LIMITED: 'Modrinth is currently limiting requests. Please try again later.',
     MODRINTH_TIMEOUT: 'Modrinth did not respond in time.',
     MODRINTH_UNREACHABLE: 'Modrinth cannot be reached.',
+    CURSEFORGE_NOT_CONFIGURED: 'No CurseForge API key is set. Please enter your own key under System > CurseForge.',
+    CURSEFORGE_KEY_INVALID: 'CurseForge did not accept this API key. Please check it.',
+    CURSEFORGE_NOT_FOUND: 'The project or file was not found on CurseForge.',
+    CURSEFORGE_RATE_LIMITED: 'CurseForge is limiting requests at the moment. Please try again later.',
+    CURSEFORGE_TOO_MANY: 'The project needs too many dependencies to install them at once.',
+    CURSEFORGE_DOWNLOAD_BLOCKED: (p: Details) =>
+      text(p.name) === undefined
+        ? 'The author allows downloads only on the CurseForge website. Please download it there and put it into the server folder by hand.'
+        : `The author of "${String(p.name)}" allows downloads only on the CurseForge website. Please download it there and put it into the server folder by hand.`,
     MODS_NOT_SUPPORTED: 'Vanilla servers do not support mods or plugins.',
     MOD_NOT_FOUND: 'The project or version was not found on Modrinth.',
     MODPACK_INVALID: (p: Details) => `The modpack is not a valid Modrinth modpack (${String(p.detail)}).`,

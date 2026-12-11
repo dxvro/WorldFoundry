@@ -110,7 +110,7 @@ export const gamesFixture = (): Record<string, unknown> => ({
       ports: [{ purpose: 'Game', port: 25565, protocol: 'tcp' }],
       modSources: [
         { id: 'modrinth', name: 'Modrinth', url: 'https://modrinth.com', requiresKey: false },
-        { id: 'curseforge', name: 'CurseForge', url: 'https://www.curseforge.com/minecraft', requiresKey: true, inProgress: true, note: 'In progress.' },
+        { id: 'curseforge', name: 'CurseForge', url: 'https://www.curseforge.com/minecraft', requiresKey: true, note: 'Needs your own free CurseForge API key.' },
       ],
     }),
     game('zomboid', 'Project Zomboid', 'available', 'Not an official Project Zomboid product. Not approved by or associated with The Indie Stone.'),
@@ -162,5 +162,6 @@ export const baseRoutes = (server: Record<string, unknown>, system: Record<strin
   'GET /api/system/network': () => ({ body: networkFixture() }),
   'GET /api/auth/guest': () => ({ body: { enabled: false, available: true } }),
   'GET /api/system/notifications': () => ({ body: { settings: { url: null, format: 'discord', events: { crash: true, crashGaveUp: true, backupFailed: true, update: true, modUpdates: true } } } }),
+  'GET /api/system/curseforge': () => ({ body: { configured: false } }),
   'GET /api/system/update': () => ({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'not found' } } }),
 });

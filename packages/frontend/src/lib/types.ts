@@ -1,6 +1,9 @@
 import type {
   AppEvent,
   AuthStatus,
+  CurseForgeHit,
+  CurseForgeSearch,
+  CurseForgeStatus,
   BackupDto,
   BackupListResponse,
   BackupSchedule,
@@ -51,6 +54,9 @@ import type {
 export type {
   AppEvent,
   AuthStatus,
+  CurseForgeHit,
+  CurseForgeSearch,
+  CurseForgeStatus,
   BackupSchedule,
   Category,
   ConsoleClientCommand,

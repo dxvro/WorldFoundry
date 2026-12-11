@@ -1,0 +1,28 @@
+export const curseforge = {
+  settings: {
+    title: 'CurseForge',
+    description: 'Minecraft mods and plugins from CurseForge need your own free API key. It stays on this computer and is only sent to CurseForge.',
+    configured: 'An API key is set.',
+    notConfigured: 'No API key is set yet.',
+    howTo: 'Get a free key in the CurseForge developer console (console.curseforge.com, "API keys") and paste it here.',
+    keyLabel: 'API key',
+    keyReplaceLabel: 'New API key',
+    save: 'Save key',
+    saved: 'The key was checked with CurseForge and saved.',
+    remove: 'Remove key',
+    removed: 'The key was removed.',
+    saveFailed: 'The key was not saved',
+    removeFailed: 'The key was not removed',
+    loadFailed: 'The CurseForge settings could not be loaded',
+  },
+  store: {
+    sourceLabel: 'Source',
+    notConfiguredTitle: 'CurseForge needs an API key',
+    notConfiguredBody: 'Enter your own free CurseForge API key on the System page; then you can search and install from CurseForge here.',
+    openSystem: 'Go to System > CurseForge',
+    blocked: 'Website only',
+    blockedLabel: (name: string) => `${name} can only be downloaded on the CurseForge website`,
+    openWebsite: 'Open on CurseForge',
+    installed: (names: string) => `Installed: ${names}`,
+  },
+};

@@ -216,3 +216,34 @@ describe('system page', () => {
     await waitFor(() => expect(api.callsTo('POST /api/system/update/dismiss')).toHaveLength(1));
   });
 });
+
+describe('CurseForge key', () => {
+  it('saves a key without ever showing it, and removes it again', async () => {
+    setup(updateState());
+    let configured = false;
+    api.set('GET /api/system/curseforge', () => ({ body: { configured } }));
+    api.set('PUT /api/system/curseforge', () => ({ body: { configured: (configured = true) } }));
+    api.set('DELETE /api/system/curseforge', () => ({ body: { configured: (configured = false) } }));
+    window.history.replaceState(null, '', '/system');
+    const user = userEvent.setup();
+    render(<App />);
+    // the page is laid out again once the update state is known, so the section is taken after that
+    expect(await screen.findByText('0.1.0', { selector: 'dd' })).toBeInTheDocument();
+    const section = (await screen.findByRole('heading', { name: 'CurseForge' })).closest('section') as HTMLElement;
+    const panel = within(section);
+    expect(await panel.findByText('No API key is set yet.')).toBeInTheDocument();
+    const input = panel.getByLabelText('API key');
+    expect(input).toHaveAttribute('type', 'password');
+    await user.type(input, ' $2a$10$abcdefghijklmnop ');
+    await user.click(panel.getByRole('button', { name: 'Save key' }));
+    expect(await panel.findByText('The key was checked with CurseForge and saved.')).toBeInTheDocument();
+    expect(api.callsTo('PUT /api/system/curseforge').map((call) => call.body)).toEqual([{ apiKey: '$2a$10$abcdefghijklmnop' }]);
+    expect(panel.getByText('An API key is set.')).toBeInTheDocument();
+    expect(panel.getByLabelText('New API key')).toHaveValue('');
+
+    await user.click(panel.getByRole('button', { name: 'Remove key' }));
+    expect(await panel.findByText('The key was removed.')).toBeInTheDocument();
+    expect(api.callsTo('DELETE /api/system/curseforge')).toHaveLength(1);
+    expect(panel.getByText('No API key is set yet.')).toBeInTheDocument();
+  });
+});

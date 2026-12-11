@@ -652,3 +652,28 @@ export interface NotificationSettings {
   format: 'discord' | 'ntfy' | 'json';
   events: Record<NotificationEvent, boolean>;
 }
+
+// CurseForge (Minecraft): the API key is write-only, the interface only learns whether one is set
+export interface CurseForgeStatus {
+  configured: boolean;
+}
+
+export interface CurseForgeHit {
+  id: number;
+  name: string;
+  summary: string;
+  author: string | null;
+  downloads: number;
+  iconUrl: string | null;
+  websiteUrl: string | null;
+  // false: only the CurseForge website and app may download it
+  downloadable: boolean;
+  installed: boolean;
+}
+
+export interface CurseForgeSearch {
+  hits: CurseForgeHit[];
+  total: number;
+  offset: number;
+  limit: number;
+}

@@ -10,6 +10,8 @@ import type {
   BackupSchedule,
   BackupView,
   Category,
+  CurseForgeSearch,
+  CurseForgeStatus,
   ChangePasswordInput,
   CreateServerInput,
   DiskInfo,
@@ -174,6 +176,16 @@ export interface SearchParams {
   limit: number;
   offset: number;
 }
+
+// CurseForge (Minecraft): the key is write-only, status says only whether one is set
+export const curseforgeApi = {
+  status: (signal?: AbortSignal): Promise<CurseForgeStatus> => request('/api/system/curseforge', signal === undefined ? {} : { signal }),
+  setKey: (apiKey: string): Promise<CurseForgeStatus> => request('/api/system/curseforge', { method: 'PUT', body: { apiKey } }),
+  clearKey: (): Promise<CurseForgeStatus> => request('/api/system/curseforge', { method: 'DELETE' }),
+  search: (id: string, query: string, offset: number, signal?: AbortSignal): Promise<CurseForgeSearch> =>
+    request(`${server(id)}/curseforge/search`, { query: { query, offset }, ...(signal === undefined ? {} : { signal }) }),
+  install: (id: string, modId: number): Promise<{ installed: ModView[] }> => request(`${server(id)}/curseforge/install`, { method: 'POST', body: { modId } }),
+};
 
 export const modsApi = {
   list: async (id: string, signal?: AbortSignal): Promise<ModView[]> =>

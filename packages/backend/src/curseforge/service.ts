@@ -5,34 +5,14 @@ import { AppError } from '../http/errors.js';
 import { cfProjectId, modLoaderTypeOf } from '../mods/curseforge.js';
 import { requireLoaderProfile } from '../mods/profile.js';
 import { SettingsStore } from '../settings/store.js';
+import type { CurseForgeSearch, CurseForgeStatus } from '../contract.js';
+import { allowedImageUrl } from '../lib/images.js';
 import { CLASS_BUKKIT_PLUGINS, CLASS_MODS, type CurseForgeApi } from './client.js';
+
+export type { CurseForgeHit, CurseForgeSearch, CurseForgeStatus } from '../contract.js';
 
 export const KEY_SETTING = 'curseforge.apiKey';
 const PAGE_SIZE = 20;
-
-export interface CurseForgeStatus {
-  configured: boolean;
-}
-
-export interface CurseForgeHit {
-  id: number;
-  name: string;
-  summary: string;
-  author: string | null;
-  downloads: number;
-  iconUrl: string | null;
-  websiteUrl: string | null;
-  // false: only the CurseForge website and app may download it
-  downloadable: boolean;
-  installed: boolean;
-}
-
-export interface CurseForgeSearch {
-  hits: CurseForgeHit[];
-  total: number;
-  offset: number;
-  limit: number;
-}
 
 const notConfigured = (): AppError =>
   new AppError(409, 'CURSEFORGE_NOT_CONFIGURED', 'No CurseForge API key is set. Please enter your own key under System > CurseForge.');
@@ -96,7 +76,7 @@ export class CurseForgeService {
         summary: mod.summary,
         author: mod.authors[0]?.name ?? null,
         downloads: mod.downloadCount,
-        iconUrl: mod.logo?.thumbnailUrl ?? null,
+        iconUrl: allowedImageUrl(mod.logo?.thumbnailUrl),
         websiteUrl: mod.links.websiteUrl ?? null,
         downloadable: mod.allowModDistribution !== false,
         installed: installed.has(cfProjectId(mod.id)),

@@ -10,7 +10,7 @@ WorldFoundry runs dedicated game servers on one of your own computers and is ope
 
 | Game | Status | Server files | Mods |
 | --- | --- | --- | --- |
-| Minecraft: Java Edition | Works | Downloaded from the official source of the loader (Vanilla, Fabric, Paper, NeoForge, Forge) | Modrinth; CurseForge in progress (will need your own API key) |
+| Minecraft: Java Edition | Works | Downloaded from the official source of the loader (Vanilla, Fabric, Paper, NeoForge, Forge) | Modrinth; CurseForge (needs your own free API key) |
 | Project Zomboid | Works: install, start, stop, console, settings files, backups (also while running). Runs a real server (build 42) | SteamCMD, anonymous login | Steam Workshop (ids, mod ids, maps in order) |
 | Satisfactory | Early: install, start, clean stop (Linux), readiness through the server API, settings files, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | ficsit.app (server builds, mod loader, dependencies) |
 | ARK: Survival Evolved | Early: install, start, RCON console, players with kick/ban, clean stop with SaveWorld, settings files, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Steam Workshop (ActiveMods, downloaded by the server) |
