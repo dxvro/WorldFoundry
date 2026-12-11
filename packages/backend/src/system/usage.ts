@@ -1,6 +1,7 @@
 import os from 'node:os';
 import type { UsageResponse, UsagePoint, ServerUsagePoint } from '../contract.js';
 import { diskUsage } from '../lib/disk.js';
+import { HOST_ID, type UsageHistory } from './usage-history.js';
 
 export type { UsageResponse, UsagePoint, ServerUsagePoint };
 
@@ -23,7 +24,7 @@ export interface UsageSources {
   uptimeSeconds: () => number;
   disk: () => Promise<{ totalBytes: number; freeBytes: number } | null>;
   // CPU (percent of the whole machine) and memory of every running server
-  servers: () => Array<{ serverId: string; cpuPercent: number | null; rssBytes: number | null }>;
+  servers: () => Array<{ serverId: string; cpuPercent: number | null; rssBytes: number | null; players?: number | null }>;
   ownMemory: () => number;
   now: () => number;
 }
@@ -82,6 +83,8 @@ export class UsageMonitor {
     private readonly sources: UsageSources,
     private readonly intervalMs = DEFAULT_INTERVAL_MS,
     private readonly keep = DEFAULT_KEEP,
+    // stores a reading per minute for the long history; without one only the last minutes are kept
+    private readonly history: UsageHistory | null = null,
   ) {
     this.host = new Ring(keep);
   }
@@ -99,13 +102,20 @@ export class UsageMonitor {
     this.timer = null;
   }
 
+  // writes the minute that is still open (when WorldFoundry stops)
+  async flush(): Promise<void> {
+    await this.history?.flush(true);
+  }
+
   async sample(): Promise<void> {
     const at = this.sources.now();
     const times = this.sources.cpuTimes();
     const cpuPercent = this.last === null ? null : cpuBetween(this.last, times);
     this.last = times;
     const total = this.sources.totalMemory();
-    this.host.push({ at, cpuPercent, memoryUsedBytes: Math.max(0, total - this.sources.freeMemory()) });
+    const memoryUsedBytes = Math.max(0, total - this.sources.freeMemory());
+    this.host.push({ at, cpuPercent, memoryUsedBytes });
+    this.history?.add(at, HOST_ID, { cpuPercent, memoryBytes: memoryUsedBytes });
     const running = new Set<string>();
     for (const server of this.sources.servers()) {
       if (server.cpuPercent === null && server.rssBytes === null) continue;
@@ -116,7 +126,9 @@ export class UsageMonitor {
         this.perServer.set(server.serverId, ring);
       }
       ring.push({ at, cpuPercent: server.cpuPercent, rssBytes: server.rssBytes });
+      this.history?.add(at, server.serverId, { cpuPercent: server.cpuPercent, memoryBytes: server.rssBytes, players: server.players ?? null });
     }
+    void this.history?.flush();
     // a stopped server keeps its last history until it has aged out of the window
     for (const [serverId, ring] of this.perServer) {
       const points = ring.all();

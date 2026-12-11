@@ -154,6 +154,27 @@ export interface UsageResponse {
   servers: Array<{ serverId: string; samples: ServerUsagePoint[] }>;
 }
 
+export type UsageRange = 'day' | 'week' | 'month';
+
+// one point of the stored history: a bucket of bucketMs; null where nothing was measured (WorldFoundry or the server off)
+export interface UsageHistoryPoint {
+  at: number;
+  cpuAvg: number | null;
+  cpuMax: number | null;
+  memoryBytes: number | null;
+  // most players online at once (servers only)
+  players: number | null;
+}
+
+export interface UsageHistoryResponse {
+  range: UsageRange;
+  bucketMs: number;
+  from: number;
+  to: number;
+  host: UsageHistoryPoint[];
+  servers: Array<{ serverId: string; points: UsageHistoryPoint[] }>;
+}
+
 // GET /api/system/disk: the volume that holds the data folder, and what the backups of each server take on it
 export interface DiskInfo {
   // null when the platform cannot tell

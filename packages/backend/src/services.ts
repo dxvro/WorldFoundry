@@ -32,6 +32,7 @@ import { ArkModsService } from './games/ark/mods.js';
 import { FicsitClient, FicsitService, type FicsitApi } from './games/satisfactory/ficsit.js';
 import { VRisingAdapter } from './games/vrising/adapter.js';
 import { UsageMonitor, defaultSources } from './system/usage.js';
+import { UsageHistory } from './system/usage-history.js';
 import { ThunderstoreClient, ThunderstoreService, type ThunderstoreApi } from './games/valheim/thunderstore.js';
 import { SteamCmd } from './steam/steamcmd.js';
 import { JavaDetector, type JavaProbe } from './java/detect.js';
@@ -167,6 +168,7 @@ export interface Services {
   ficsit: FicsitService;
   thunderstore: ThunderstoreService;
   usage: UsageMonitor;
+  usageHistory: UsageHistory;
   notify: NotifyService;
   gamePlayers: GamePlayersService;
   arkMods: ArkModsService;
@@ -571,13 +573,21 @@ export function createServices(options: ServiceOptions): Services {
     api: options.thunderstoreApi ?? new ThunderstoreClient(options.fetch ?? fetch, userAgent),
     ...(options.thunderstoreFetch === undefined ? {} : { fetch: options.thunderstoreFetch }),
   });
+  const usageHistory = new UsageHistory(db, Date.now, logger);
   const usage = new UsageMonitor(
     defaultSources(config.dataDir, () =>
-      manager.statuses().map(({ serverId, status }) => ({ serverId, cpuPercent: status.cpuPercent, rssBytes: status.rssBytes })),
+      manager.statuses().map(({ serverId, status }) => ({
+        serverId,
+        cpuPercent: status.cpuPercent,
+        rssBytes: status.rssBytes,
+        players: status.state === 'online' ? (status.playerCount ?? status.players.length) : null,
+      })),
     ),
     timings.usageIntervalMs,
+    undefined,
+    usageHistory,
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, users, activity, offsite, exports: exportsService, imports, gameWorlds, customMods };
+  return { lock, bus, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, users, activity, offsite, exports: exportsService, imports, gameWorlds, customMods };
 }

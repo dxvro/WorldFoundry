@@ -42,6 +42,7 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 ## Usage
 
 - `GET /api/system/usage`: the load of the machine and of every running server, sampled every 5 seconds and kept for 10 minutes. `host`: cores, CPU model, load average (null on Windows), uptime, total memory, the disk of the data folder and the memory of WorldFoundry itself. `samples`: `{ at, cpuPercent, memoryUsedBytes }` of the machine (CPU is the busy share of all cores). `servers`: per server `{ serverId, samples: [{ at, cpuPercent, rssBytes }] }`, CPU in percent of the whole machine. A stopped server keeps its history until it is older than the window.
+- `GET /api/system/usage/history?range=day|week|month`: the stored history (table `usage_history`, one row per minute and server, kept 30 days, also across restarts). `day` has points of 5 minutes, `week` of 1 hour, `month` of 6 hours; every point is `{ at, cpuAvg, cpuMax, memoryBytes, players }` (players: the most online at once), with `null` where nothing was measured. The answer has `host` (the machine) and `servers` (`{ serverId, points }`). Like the live usage, only for accounts that see every server.
 
 ## Servers
 

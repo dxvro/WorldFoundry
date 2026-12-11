@@ -35,4 +35,18 @@ export const usage = {
   noLimitHint: 'This game has no memory setting: it takes what it needs. The chart is scaled to the memory of the machine.',
   chartLabel: (what: string, server: string) => `${what} of ${server}, last minutes`,
   at: (time: string) => `at ${time}`,
+  history: 'History',
+  historyIntro: 'Kept for 30 days, also across restarts. The lines show the average of each period; the peak is in the text. Gaps: WorldFoundry or the server was not running.',
+  ranges: {
+    day: '24 hours',
+    week: '7 days',
+    month: '30 days',
+  },
+  rangeLabel: 'Period',
+  peak: (value: string) => `peak ${value}`,
+  players: 'Players',
+  playersPeak: (count: number) => (count === 1 ? 'at most 1 player at once' : `at most ${count} players at once`),
+  noPlayersData: 'No players online in this period.',
+  historyEmpty: 'Nothing recorded in this period yet.',
+  historyChart: (what: string, server: string, range: string) => `${what} of ${server}, ${range}`,
 };

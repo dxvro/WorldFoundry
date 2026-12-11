@@ -59,6 +59,11 @@ export function formatDateTime(value: string | number): string {
   return date.toLocaleString(getCurrentLocale(), { dateStyle: 'short', timeStyle: 'medium' });
 }
 
+// day and time without seconds, for points of the long usage history
+export function formatDayTime(value: number): string {
+  return new Date(value).toLocaleString(getCurrentLocale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
 export function formatClock(value: number): string {
   return new Date(value).toLocaleTimeString(getCurrentLocale(), { hour12: false });
 }

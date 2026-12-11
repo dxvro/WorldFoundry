@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, real, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { GAME_IDS } from '../games/types.js';
 import { BACKUP_KINDS, SELF_UPDATE_RESULTS, BACKUP_STATUSES, DEPENDENCY_TYPES, INSTALL_STATES, LOADERS, MEMBER_ROLES, OFFSITE_STATES, MOD_SOURCES, UPDATE_STATUSES } from './enums.js';
 
@@ -221,6 +221,24 @@ export const activity = sqliteTable(
     detail: text('detail'),
   },
   (t) => [index('activity_at_idx').on(t.at), index('activity_server_at_idx').on(t.serverId, t.at)],
+);
+
+// One minute of load, for the history on the usage page (30 days). serverId '' is the machine itself.
+export const usageHistory = sqliteTable(
+  'usage_history',
+  {
+    serverId: text('server_id').notNull(),
+    // start of the minute
+    at: integer('at', { mode: 'timestamp_ms' }).notNull(),
+    // percent of the whole machine: average and peak of the readings in the minute
+    cpuAvg: real('cpu_avg'),
+    cpuMax: real('cpu_max'),
+    // average memory: used memory of the machine, or the memory of the server process
+    memoryBytes: integer('memory_bytes'),
+    // most players online at once in the minute (servers only)
+    players: integer('players'),
+  },
+  (t) => [primaryKey({ columns: [t.serverId, t.at] }), index('usage_history_at_idx').on(t.at)],
 );
 
 export type Server = typeof servers.$inferSelect;

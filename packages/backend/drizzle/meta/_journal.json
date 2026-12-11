@@ -106,6 +106,13 @@
       "when": 1796994548010,
       "tag": "0014_backup_copies",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1796996454243,
+      "tag": "0015_usage_history",
+      "breakpoints": true
     }
   ]
 }

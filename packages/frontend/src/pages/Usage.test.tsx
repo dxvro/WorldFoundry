@@ -69,3 +69,49 @@ describe('usage page', () => {
     expect(within(servers).getByText(/takes what it needs/)).toBeInTheDocument();
   });
 });
+
+describe('usage history', () => {
+  const MINUTE = 60_000;
+  const point = (at: number, values: Partial<{ cpuAvg: number; cpuMax: number; memoryBytes: number; players: number }> = {}) => ({ at, cpuAvg: null, cpuMax: null, memoryBytes: null, players: null, ...values });
+  const history = (range: string) => {
+    const bucketMs = range === 'day' ? 5 * MINUTE : range === 'week' ? 60 * MINUTE : 360 * MINUTE;
+    const to = Date.UTC(2026, 10, 27, 10, 0);
+    const points = [0, 1, 2].map((i) => to - (2 - i) * bucketMs);
+    return {
+      range,
+      bucketMs,
+      from: points[0],
+      to,
+      host: points.map((at, i) => point(at, { cpuAvg: 10 + i, cpuMax: range === 'day' ? 70 : 95, memoryBytes: 8 * GB })),
+      servers: [{ serverId: 'srv-1', points: points.map((at, i) => point(at, { cpuAvg: 5, cpuMax: 9, memoryBytes: 1.5 * GB, players: i })) }],
+    };
+  };
+
+  it('shows the stored days with peaks and players, and switches the period', async () => {
+    const api = mockApi({
+      ...baseRoutes(serverFixture({ name: 'Survival', maxRamMb: 2048, status: running })),
+      'GET /api/system/usage': () => ({ body: usage }),
+      'GET /api/system/usage/history': (call) => ({ body: history(new URL(call.url, 'http://x').searchParams.get('range') ?? 'day') }),
+    });
+    render(<App />);
+    const section = (await screen.findByRole('heading', { name: 'History' })).closest('section') as HTMLElement;
+    expect(await within(section).findByText('peak 70 %')).toBeInTheDocument();
+    expect(within(section).getByText('at most 2 players at once')).toBeInTheDocument();
+    expect(within(section).getByRole('img', { name: /Players of Survival, 24 hours/ })).toBeInTheDocument();
+    expect(within(section).getByRole('button', { name: '24 hours' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(within(section).getByRole('button', { name: '7 days' }));
+    expect(await within(section).findByText('peak 95 %')).toBeInTheDocument();
+    expect(api.callsTo('GET /api/system/usage/history').map((call) => new URL(call.url, 'http://x').searchParams.get('range'))).toEqual(['day', 'week']);
+  });
+
+  it('says when nothing was recorded yet', async () => {
+    mockApi({
+      ...baseRoutes(serverFixture({ name: 'Survival', status: running })),
+      'GET /api/system/usage': () => ({ body: usage }),
+      'GET /api/system/usage/history': () => ({ body: { ...history('day'), host: [point(0)], servers: [] } }),
+    });
+    render(<App />);
+    expect(await screen.findByText('Nothing recorded in this period yet.')).toBeInTheDocument();
+  });
+});

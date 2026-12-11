@@ -57,7 +57,7 @@ const OPERATOR_READ_ROUTES: ReadonlySet<string> = new Set([
 const OPERATOR_WORLD_ROUTES: ReadonlySet<string> = new Set(['GET /api/exports/:exportId', 'DELETE /api/exports/:exportId', 'GET /api/exports/:exportId/download']);
 
 // the whole machine: only for principals that see every server
-const UNRESTRICTED_READ_ROUTES: ReadonlySet<string> = new Set(['GET /api/system/usage']);
+const UNRESTRICTED_READ_ROUTES: ReadonlySet<string> = new Set(['GET /api/system/usage', 'GET /api/system/usage/history']);
 
 const SERVER_SCOPE = '/api/servers/:serverId';
 // deleting a server, and own mod files: a file uploaded as a mod is a program that runs with the server, unlike the

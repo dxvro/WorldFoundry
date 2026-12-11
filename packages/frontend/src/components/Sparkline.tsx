@@ -17,6 +17,8 @@ interface SparklineProps {
   // a level drawn as a dashed line (85 % of the scale: "high")
   warnAt?: number;
   className?: string;
+  // how the time of a point is shown on hover (default: the clock time)
+  formatAt?: (at: number) => string;
 }
 
 const W = 240;
@@ -25,7 +27,7 @@ const PAD = 3;
 
 // One series over time: a 2px line over a faint area, a recessive baseline, and on hover a crosshair with the value
 // and the time. Gaps (no reading) break the line instead of drawing to zero.
-export function Sparkline({ points, max, label, format, warnAt, className }: SparklineProps): ReactNode {
+export function Sparkline({ points, max, label, format, warnAt, className, formatAt = formatClock }: SparklineProps): ReactNode {
   const gradient = useId();
   const box = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -101,7 +103,7 @@ export function Sparkline({ points, max, label, format, warnAt, className }: Spa
             style={{ left: `${(x(hover) / W) * 100}%` }}
           >
             <strong className="font-semibold text-ink">{hovered.value === null ? '–' : format(hovered.value)}</strong>
-            <span className="ml-1.5 text-faint">{formatClock(hovered.at)}</span>
+            <span className="ml-1.5 text-faint">{formatAt(hovered.at)}</span>
           </span>
         </>
       )}

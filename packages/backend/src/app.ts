@@ -177,6 +177,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     services.restartScheduler.stop();
     services.modWatch.stop();
     services.usage.stop();
+    await services.usage.flush();
     services.notify.stop();
     services.update.stop();
     await services.manager.shutdown(config.stopTimeoutMs + 15_000);

@@ -2,6 +2,7 @@ import { AlertTriangle, Cpu, HardDrive, MemoryStick, Server as ServerIcon } from
 import { useEffect, type ReactNode } from 'react';
 import { Sparkline, type SparkPoint } from '../components/Sparkline';
 import { StatusChip } from '../components/status';
+import { UsageHistorySection } from '../components/UsageHistory';
 import { Button, ErrorNotice, LoadingBlock, Section, cx } from '../components/ui';
 import { useGames } from '../games/GamesProvider';
 import { useI18n } from '../i18n';
@@ -236,6 +237,8 @@ export function UsagePage(): ReactNode {
           )}
         </div>
       </Section>
+
+      <UsageHistorySection servers={servers} totalMemoryBytes={host.totalMemoryBytes} />
     </div>
   );
 }

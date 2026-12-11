@@ -56,6 +56,8 @@ import type {
   ToggleView,
   UpdateResult,
   UpdateServerInput,
+  UsageHistoryResponse,
+  UsageRange,
   UsageResponse,
 } from './types';
 
@@ -145,6 +147,7 @@ export const systemApi = {
     request('/api/system', { query: rescan ? { rescan: true } : {}, ...(signal === undefined ? {} : { signal }) }),
   disk: (signal?: AbortSignal): Promise<DiskInfo> => request('/api/system/disk', signal === undefined ? {} : { signal }),
   usage: (signal?: AbortSignal): Promise<UsageResponse> => request('/api/system/usage', signal === undefined ? {} : { signal }),
+  usageHistory: (range: UsageRange, signal?: AbortSignal): Promise<UsageHistoryResponse> => request('/api/system/usage/history', { query: { range }, ...(signal === undefined ? {} : { signal }) }),
   loaders: async (): Promise<LoaderInfo[]> => (await request<{ loaders: LoaderInfo[] }>('/api/loaders')).loaders,
   mcVersions: async (loader: Loader, snapshots: boolean, signal?: AbortSignal): Promise<McVersion[]> =>
     (await request<{ mcVersions: McVersion[] }>(`/api/loaders/${enc(loader)}/mc-versions`, { query: { snapshots }, ...(signal === undefined ? {} : { signal }) }))

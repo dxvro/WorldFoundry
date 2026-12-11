@@ -4,7 +4,7 @@ import path from 'node:path';
 import { count, sum } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AppContext } from '../../app.js';
-import type { DiskInfo, ManagedJavaDto, SystemInfo, UsageResponse } from '../../contract.js';
+import type { DiskInfo, ManagedJavaDto, SystemInfo, UsageHistoryResponse, UsageResponse } from '../../contract.js';
 import { backups } from '../../db/schema.js';
 import { LOADERS } from '../../db/enums.js';
 import { describeOrigin, describeOriginMsg } from '../../java/managed.js';
@@ -54,6 +54,12 @@ export function registerSystemRoutes(app: FastifyInstance, { services, db, confi
   });
 
   app.get('/api/system/usage', async (): Promise<UsageResponse> => services.usage.snapshot());
+
+  // the stored history: the last 24 hours, 7 days or 30 days
+  app.get('/api/system/usage/history', async (request): Promise<UsageHistoryResponse> => {
+    const { range } = z.object({ range: z.enum(['day', 'week', 'month']).default('day') }).parse(request.query ?? {});
+    return services.usageHistory.query(range);
+  });
 
   app.get('/api/system/disk', async (): Promise<DiskInfo> => {
     const usage = await diskUsage(config.dataDir);
