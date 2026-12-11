@@ -4,7 +4,7 @@ import { mods, servers } from '../db/schema.js';
 import { AppError } from '../http/errors.js';
 import { cfProjectId, modLoaderTypeOf } from '../mods/curseforge.js';
 import { requireLoaderProfile } from '../mods/profile.js';
-import { SettingsStore } from '../settings/store.js';
+import { SecretSettings, SecretUnreadableError, type SecretBox } from '../settings/secrets.js';
 import type { CurseForgeSearch, CurseForgeStatus } from '../contract.js';
 import { allowedImageUrl } from '../lib/images.js';
 import { CLASS_BUKKIT_PLUGINS, CLASS_MODS, type CurseForgeApi } from './client.js';
@@ -17,19 +17,31 @@ const PAGE_SIZE = 20;
 const notConfigured = (): AppError =>
   new AppError(409, 'CURSEFORGE_NOT_CONFIGURED', 'No CurseForge API key is set. Please enter your own key under System > CurseForge.');
 
-// The user's own CurseForge API key. It is kept in the database of this computer and never sent anywhere but to CurseForge.
+// The user's own CurseForge API key. It is kept encrypted in the database of this computer and never sent anywhere but
+// to CurseForge.
 export class CurseForgeService {
-  private readonly settings: SettingsStore;
+  private readonly settings: SecretSettings;
 
   constructor(
     private readonly db: Db,
     readonly api: CurseForgeApi,
+    box: SecretBox | null = null,
   ) {
-    this.settings = new SettingsStore(db);
+    this.settings = new SecretSettings(db, box);
+  }
+
+  // the stored key; a key that cannot be decrypted any more (lost key file) counts as none
+  private async stored(): Promise<string | null> {
+    try {
+      return await this.settings.get(KEY_SETTING);
+    } catch (error) {
+      if (error instanceof SecretUnreadableError) return null;
+      throw error;
+    }
   }
 
   async status(): Promise<CurseForgeStatus> {
-    return { configured: (await this.settings.get(KEY_SETTING)) !== null };
+    return { configured: (await this.stored()) !== null };
   }
 
   async setKey(raw: string): Promise<CurseForgeStatus> {
@@ -50,11 +62,11 @@ export class CurseForgeService {
 
   // the key for background checks: null instead of an error when none is set
   async optionalKey(): Promise<string | null> {
-    return this.settings.get(KEY_SETTING);
+    return this.stored();
   }
 
   async key(): Promise<string> {
-    const key = await this.settings.get(KEY_SETTING);
+    const key = await this.stored();
     if (key === null) throw notConfigured();
     return key;
   }

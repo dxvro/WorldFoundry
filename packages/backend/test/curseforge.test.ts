@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { CurseForgeClient, type CfFile, type CfMod, type CurseForgeApi } from '../src/curseforge/client.js';
-import { servers } from '../src/db/schema.js';
+import { appSettings, servers } from '../src/db/schema.js';
 import { AppError } from '../src/http/errors.js';
 import { pickFile } from '../src/mods/curseforge.js';
 import { FakeModrinth } from './fake-modrinth.js';
@@ -131,6 +132,10 @@ describe('the CurseForge API key', () => {
     const status = await call('GET', '/api/system/curseforge');
     expect(status.body).toEqual({ configured: true });
     expect(status.raw).not.toContain(KEY);
+    // and it is stored encrypted: a copy of the database alone does not tell it
+    const stored = await t.db.select().from(appSettings).where(eq(appSettings.key, 'curseforge.apiKey'));
+    expect(stored[0]?.value).toMatch(/^enc:v1:/);
+    expect(stored[0]?.value).not.toContain(KEY);
 
     expect((await call('DELETE', '/api/system/curseforge')).body).toEqual({ configured: false });
   });

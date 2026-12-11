@@ -9,6 +9,7 @@ import { DEFAULT_IMPORT_MAX_MB, type AppConfig } from './config/env.js';
 import type { Db } from './db/client.js';
 import { GuestPasswordStore, PasswordStore, SessionStore } from './auth/store.js';
 import { TotpStore } from './auth/totp.js';
+import { SecretBox } from './settings/secrets.js';
 import { EventBus } from './events/bus.js';
 import { Auth } from './http/auth.js';
 import type { ScryptCost } from './auth/password.js';
@@ -361,7 +362,9 @@ export function createServices(options: ServiceOptions): Services {
     logger,
     intervalMs: timings.modUpdateCheckMs ?? config.modUpdateCheckHours * 60 * 60 * 1000,
   });
-  const curseforge = new CurseForgeService(db, options.curseforgeApi ?? new CurseForgeClient({ userAgent, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) }));
+  // secrets in the database (CurseForge key, webhook address, key of two-step login) are encrypted with a key file
+  const secrets = SecretBox.inDataDir(config.dataDir);
+  const curseforge = new CurseForgeService(db, options.curseforgeApi ?? new CurseForgeClient({ userAgent, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) }), secrets);
 
   const install = new InstallService({
     db,
@@ -446,7 +449,7 @@ export function createServices(options: ServiceOptions): Services {
     store: new PasswordStore(db),
     sessions: new SessionStore(db),
     guestStore: new GuestPasswordStore(db),
-    totp: new TotpStore(db),
+    totp: new TotpStore(db, secrets),
     ...options.authOptions,
     ...(timings.loginFailureDelayMs === undefined ? {} : { failureDelayMs: timings.loginFailureDelayMs }),
   });
@@ -575,6 +578,6 @@ export function createServices(options: ServiceOptions): Services {
     timings.usageIntervalMs,
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
-  const notify = new NotifyService({ db, bus, logger, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
+  const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
   return { lock, bus, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, users, activity, offsite, exports: exportsService, imports, gameWorlds, customMods };
 }

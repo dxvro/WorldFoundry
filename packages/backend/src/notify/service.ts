@@ -6,7 +6,7 @@ import { servers } from '../db/schema.js';
 import type { AppEvent, EventBus } from '../events/bus.js';
 import { AppError } from '../http/errors.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
-import { SettingsStore } from '../settings/store.js';
+import { SecretSettings, SecretUnreadableError, type SecretBox } from '../settings/secrets.js';
 
 export const KEY_NOTIFICATIONS = 'notify.webhook';
 export const NOTIFICATION_EVENTS = ['crash', 'crashGaveUp', 'backupFailed', 'update', 'modUpdates'] as const satisfies readonly NotificationEvent[];
@@ -57,12 +57,15 @@ export interface NotifyOptions {
   logger?: Logger;
   fetch?: typeof fetch;
   now?: () => number;
+  // encrypts the stored settings; without one they are stored as they are
+  secrets?: SecretBox;
 }
 
 // Sends what a person running servers around the clock wants to hear about to one webhook: Discord, ntfy or any
 // address that takes JSON. Off until an address is saved; a failing webhook is logged and never stops anything else.
 export class NotifyService {
-  private readonly settings: SettingsStore;
+  // the webhook address carries a token (Discord), so the settings are kept encrypted
+  private readonly settings: SecretSettings;
   private readonly logger: Logger;
   private readonly fetchFn: typeof fetch;
   private readonly now: () => number;
@@ -74,14 +77,21 @@ export class NotifyService {
   private lastPhase: string | null = null;
 
   constructor(private readonly options: NotifyOptions) {
-    this.settings = new SettingsStore(options.db);
+    this.settings = new SecretSettings(options.db, options.secrets ?? null);
     this.logger = options.logger ?? silentLogger;
     this.fetchFn = options.fetch ?? fetch;
     this.now = options.now ?? Date.now;
   }
 
   async get(): Promise<NotificationSettings> {
-    const stored = await this.settings.getJson<Partial<NotificationSettings>>(KEY_NOTIFICATIONS);
+    let stored: Partial<NotificationSettings> | null;
+    try {
+      stored = await this.settings.getJson<Partial<NotificationSettings>>(KEY_NOTIFICATIONS);
+    } catch (error) {
+      // the key file is gone: the address has to be entered again
+      if (!(error instanceof SecretUnreadableError)) throw error;
+      stored = null;
+    }
     const parsed = NotificationSettingsSchema.safeParse(stored ?? {});
     const value = parsed.success ? parsed.data : {};
     return { url: value.url ?? null, format: value.format ?? DEFAULT_SETTINGS.format, events: { ...DEFAULT_SETTINGS.events, ...value.events } };

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { base32Decode, base32Encode, matchTotp, otpauthUri, stepAt, totpCode, TotpStore } from '../src/auth/totp.js';
 import type { ActivityPage, AuthStatus } from '../src/contract.js';
+import { SecretBox } from '../src/settings/secrets.js';
 import { ServerEnv } from './server-env.js';
 
 const TOKEN = 'machine-token-123';
@@ -91,7 +92,7 @@ describe('two-step login of the owner', () => {
     expect((await env.call('POST', '/api/auth/totp/disable', { currentPassword: TOKEN, code: '123456' }, session)).body).toMatchObject({ error: { code: 'TOTP_INVALID' } });
     expect((await env.call('POST', '/api/auth/totp/disable', { currentPassword: TOKEN, code: codeNow(secret, 1) }, session)).body).toMatchObject({ error: { code: 'TOTP_INVALID' } });
     // half a minute later (here: the record of the used code moved back) the next code works
-    const store = new TotpStore(env.t.db);
+    const store = new TotpStore(env.t.db, SecretBox.inDataDir(env.config.dataDir));
     await store.save({ ...(await store.load())!, usedStep: stepAt(Date.now()) - 2 });
     expect((await env.call('POST', '/api/auth/totp/disable', { currentPassword: TOKEN, code: codeNow(secret) }, session)).body).toEqual({ enabled: false, available: true });
     expect((await env.call('POST', '/api/auth/login', { password: TOKEN })).status).toBe(200);
@@ -101,7 +102,7 @@ describe('two-step login of the owner', () => {
     env = await ServerEnv.create({ authToken: TOKEN });
     const { secret } = (await env.call<{ secret: string }>('POST', '/api/auth/totp/setup', { currentPassword: TOKEN }, owner)).body;
     await env.call('POST', '/api/auth/totp/enable', { code: codeNow(secret) }, owner);
-    const store = new TotpStore(env.t.db);
+    const store = new TotpStore(env.t.db, SecretBox.inDataDir(env.config.dataDir));
     expect(await store.load()).toMatchObject({ secret });
     // what `worldfoundry reset-password` does besides the new password
     await store.save(null);

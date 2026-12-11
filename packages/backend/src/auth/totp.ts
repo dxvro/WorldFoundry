@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { SettingsStore } from '../settings/store.js';
+import { SecretSettings, SecretUnreadableError, type SecretBox } from '../settings/secrets.js';
 import type { Db } from '../db/client.js';
 
 // Time-based one-time codes (RFC 6238 with the defaults every authenticator app uses: SHA-1, 30 seconds, 6 digits)
@@ -62,7 +62,8 @@ export const stepAt = (nowMs: number): number => Math.floor(nowMs / 1000 / TOTP_
 // The step a code belongs to, or null. A step at or before `usedStep` is refused: a code works only once.
 export function matchTotp(secret: string, code: string, nowMs: number, usedStep: number | null): number | null {
   const candidate = code.replace(/\s/g, '');
-  if (!/^\d{6}$/.test(candidate)) return null;
+  // no key (it could not be decrypted): no code fits
+  if (secret === '' || !/^\d{6}$/.test(candidate)) return null;
   const current = stepAt(nowMs);
   for (let step = current - WINDOW; step <= current + WINDOW; step++) {
     if (usedStep !== null && step <= usedStep) continue;
@@ -91,16 +92,23 @@ export interface TotpSource {
 
 export const KEY_TOTP = 'auth.totp';
 
-// The second step of the owner's login, in app_settings
+// The second step of the owner's login, in app_settings (encrypted with the box of the installation)
 export class TotpStore implements TotpSource {
-  private readonly settings: SettingsStore;
+  private readonly settings: SecretSettings;
 
-  constructor(db: Db, now?: () => number) {
-    this.settings = new SettingsStore(db, now);
+  constructor(db: Db, box: SecretBox | null = null, now?: () => number) {
+    this.settings = new SecretSettings(db, box, now);
   }
 
   async load(): Promise<TotpRecord | null> {
-    const record = await this.settings.getJson<TotpRecord>(KEY_TOTP);
+    let record: TotpRecord | null;
+    try {
+      record = await this.settings.getJson<TotpRecord>(KEY_TOTP);
+    } catch (error) {
+      // switched on but unreadable (the key file is gone): it stays on and no code fits, until reset-password
+      if (error instanceof SecretUnreadableError) return { secret: '', usedStep: null, enabledAt: 0 };
+      throw error;
+    }
     return record !== null && typeof record.secret === 'string' && record.secret !== '' ? record : null;
   }
 
