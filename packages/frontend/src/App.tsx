@@ -9,6 +9,7 @@ import { GamesProvider } from './games/GamesProvider';
 import { NewServer } from './pages/NewServer';
 import { Login } from './pages/Login';
 import { GuestHome } from './pages/GuestHome';
+import { AccountPage } from './pages/Account';
 import { Overview } from './pages/Overview';
 import { ServerPage } from './pages/ServerPage';
 import { SearchX } from 'lucide-react';
@@ -34,9 +35,35 @@ function Routes(): ReactNode {
   );
 }
 
-function Route(): ReactNode {
-  const { route, visit, navigate } = useRouter();
+function NotFound(): ReactNode {
+  const { navigate } = useRouter();
   const { t } = useI18n();
+  return (
+    <EmptyState icon={SearchX} title={t.shell.notFoundTitle} action={<Button onClick={() => navigate('/')}>{t.shell.toOverview}</Button>}>
+      <p>{t.shell.notFoundText}</p>
+    </EmptyState>
+  );
+}
+
+function Route(): ReactNode {
+  const { route, visit } = useRouter();
+  const { isOwner, servers } = useAuth();
+  // operators manage their servers; creating servers and WorldFoundry itself stay with the owner
+  if (!isOwner) {
+    switch (route.name) {
+      case 'new':
+      case 'new-game':
+      case 'new-world':
+        return <NotFound />;
+      case 'system':
+        return <AccountPage />;
+      case 'usage':
+        if (servers !== null) return <NotFound />;
+        break;
+      default:
+        break;
+    }
+  }
   switch (route.name) {
     case 'overview':
       return <Overview />;
@@ -60,11 +87,7 @@ function Route(): ReactNode {
     case 'server':
       return <ServerPage id={route.id} tab={route.tab} />;
     case 'not-found':
-      return (
-        <EmptyState icon={SearchX} title={t.shell.notFoundTitle} action={<Button onClick={() => navigate('/')}>{t.shell.toOverview}</Button>}>
-          <p>{t.shell.notFoundText}</p>
-        </EmptyState>
-      );
+      return <NotFound />;
   }
 }
 

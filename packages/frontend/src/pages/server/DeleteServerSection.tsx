@@ -1,3 +1,4 @@
+import { useAuth } from '../../auth/AuthProvider';
 import { Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Dialog } from '../../components/Dialog';
@@ -12,7 +13,13 @@ import { useLive } from '../../live/LiveProvider';
 // Deleting a server removes its whole folder on the machine (world or save games, settings, mods, the installed server
 // files). Because nothing can be restored afterwards, the dialog says so plainly and asks for two confirmations: a
 // checkbox that the data is lost, and the server name typed by hand. Shared by every game.
+// only the owner deletes servers
 export function DeleteServerSection({ server, status }: { server: ServerView; status: RuntimeStatus }): ReactNode {
+  const { isOwner } = useAuth();
+  return isOwner ? <DeleteServerPanel server={server} status={status} /> : null;
+}
+
+function DeleteServerPanel({ server, status }: { server: ServerView; status: RuntimeStatus }): ReactNode {
   const { t } = useI18n();
   const d = t.config.danger;
   const { navigate } = useRouter();

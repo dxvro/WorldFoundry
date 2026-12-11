@@ -5,6 +5,8 @@ import { CurseForgeSection } from '../components/CurseForgeSettings';
 import { NotificationsSection } from '../components/NotificationSettings';
 import { PasswordSection } from '../components/PasswordSettings';
 import { GuestSection } from '../components/GuestSettings';
+import { AccountsSection } from '../components/AccountSettings';
+import { ActivitySection } from '../components/ActivityLog';
 import { ApplyUpdate, UpdateProgress, useUpdateActions } from '../components/UpdateControls';
 import { Button, ErrorNotice, LoadingBlock, Notice, Section, Toggle } from '../components/ui';
 import { renderOptionalRef, useI18n } from '../i18n';
@@ -63,6 +65,8 @@ export function SystemPage(): ReactNode {
         <NetworkSection />
         <PasswordSection />
         <GuestSection />
+        <AccountsSection />
+        <ActivitySection />
         <NotificationsSection />
         <CurseForgeSection />
         <LoadingBlock label={t.system.loadingUpdate} />
@@ -118,6 +122,8 @@ export function SystemPage(): ReactNode {
       <PasswordSection />
 
       <GuestSection />
+
+      <AccountsSection />
 
       <NotificationsSection />
 
@@ -195,6 +201,8 @@ export function SystemPage(): ReactNode {
           )}
         </div>
       </Section>
+
+      <ActivitySection />
 
       <Section title={t.system.history.title} description={t.system.history.description}>
         <History state={update} />

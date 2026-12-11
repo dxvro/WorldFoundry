@@ -27,12 +27,15 @@ import { thunderstore } from './thunderstore';
 import { usage } from './usage';
 import { hosted } from './hosted';
 import { guest } from './guest';
+import { accounts, activity } from './accounts';
 
 export const en = {
   common,
   shell,
   login,
   guest,
+  accounts,
+  activity,
   errors,
   system,
   overview,

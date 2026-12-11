@@ -44,7 +44,7 @@ For every game:
 - **Live console** with command input and history (RCON, telnet or the REST API where the game has one)
 - **Players:** who is online, and kick, ban and admin lists where the game supports them
 - **Settings files** of the game in an editor
-- **Guest access** for friends: a second password that can only start, stop and restart servers
+- **Guest access** for friends: a second password that can only start, stop and restart servers, or **accounts of their own** with the role operator or guest, limited to chosen servers, and an **activity log** of who did what
 - **Notifications** to Discord, ntfy or any webhook when a server crashes, a backup fails or an update is out
 - **Backups** by hand or on a schedule, with restore, also while the server runs: the game saves first, or (Satisfactory, Valheim, V Rising, which have no save command) the server restarts briefly for it
 - **Import and export** of worlds

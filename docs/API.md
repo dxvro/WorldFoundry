@@ -21,6 +21,8 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 - [Installation log](#installation-log)
 - [Autostart](#autostart)
 - [Authentication](#authentication)
+  - [Accounts and roles](#accounts-and-roles)
+  - [Activity](#activity)
 - [WebSockets](#websockets)
 
 ## System and loaders
@@ -187,7 +189,17 @@ Project Zomboid, Satisfactory and ARK use the same export routes (`mods` is igno
 
 ## Authentication
 
-`GET /api/auth/status` (`authRequired`, `authenticated`, `credential` = `none | token | password`, `role` = `owner | guest | null`), `POST /api/auth/login` with `{ "token": "…" }` (also `{ "password": "…" }`), `POST /api/auth/logout` (ends this session), `POST /api/auth/logout-all` (ends every session; the bearer token stays valid), `GET /api/auth/guest` and `PUT /api/auth/guest` with `{ password: string | null }` (the guest password; `409 GUEST_NEEDS_LOGIN`, `422 PASSWORD_TOO_WEAK | GUEST_PASSWORD_SAME`), `GET /api/guest/servers` (what a guest sees; a guest may otherwise only call `POST /api/servers/:id/start|stop|restart`, anything else is `403 GUEST_FORBIDDEN`), `POST /api/auth/password` with `{ currentPassword?, newPassword }` (`403 CURRENT_PASSWORD_WRONG`, `422 PASSWORD_TOO_WEAK | PASSWORD_UNCHANGED`, `429`). Details: [CONFIGURATION.md](CONFIGURATION.md#web-interface-password).
+`GET /api/auth/status` (`authRequired`, `authenticated`, `credential` = `none | token | password`, `role` = `owner | operator | guest | null`, `name` = the account name or `null`, `servers` = the server ids an account may use or `null` for all), `POST /api/auth/login` with `{ "token": "…" }` (also `{ "password": "…" }`; with `{ "username": "…", "password": "…" }` for an account of a friend, `401 INVALID_LOGIN` for a wrong name or password alike), `POST /api/auth/logout` (ends this session), `POST /api/auth/logout-all` (ends every session; the bearer token stays valid), `GET /api/auth/guest` and `PUT /api/auth/guest` with `{ password: string | null }` (the guest password; `409 GUEST_NEEDS_LOGIN`, `422 PASSWORD_TOO_WEAK | GUEST_PASSWORD_SAME`), `GET /api/guest/servers` (what a guest sees; a guest may otherwise only call `POST /api/servers/:id/start|stop|restart`, anything else is `403 GUEST_FORBIDDEN`), `POST /api/auth/password` with `{ currentPassword?, newPassword }` (`403 CURRENT_PASSWORD_WRONG`, `422 PASSWORD_TOO_WEAK | PASSWORD_UNCHANGED`, `429`). Details: [CONFIGURATION.md](CONFIGURATION.md#web-interface-password).
+
+### Accounts and roles
+
+The owner (password or `AUTH_TOKEN`) may do everything. Accounts of friends have the role `operator` (everything under `/api/servers/:id/…` except deleting the server, plus what the pages need to read) or `guest` (like the guest password), and either every server (`servers: null`) or a list of server ids. A request to a server outside the list is `403 SERVER_FORBIDDEN`, anything else the role does not allow is `403 ACCOUNT_FORBIDDEN` (`GUEST_FORBIDDEN` for guests). `GET /api/servers`, `GET /api/guest/servers` and `/api/events` only show the servers of the list. The OpenAPI description names the roles of every route in `x-worldfoundry-roles`.
+
+Owner only: `GET /api/auth/users` (list of `{ id, name, role, servers, createdAt, lastLoginAt }`), `POST /api/auth/users` with `{ name, password, role, servers? }` (`201`; `409 ACCOUNTS_NEED_LOGIN` without a login, `409 USER_NAME_TAKEN`, `422 PASSWORD_TOO_WEAK | ACCOUNT_PASSWORD_SAME`), `PATCH /api/auth/users/:userId` with any of these fields (a new password, role or server list applies to the open sessions at once; a new password ends them), `DELETE /api/auth/users/:userId` (`204`, `404 USER_NOT_FOUND`; the account's sessions end). An account changes its own password with `POST /api/auth/me/password` and `{ currentPassword, newPassword }`; the answer carries the new session cookie and the other sessions of the account end. Deleting a server removes it from every list.
+
+### Activity
+
+`GET /api/activity?serverId=&before=&limit=` (newest first, `limit` 1–200, default 50): `{ entries: [{ id, at, actorKind, actorName, action, serverId, detail }], nextBefore }`. `actorKind` is `owner`, `guest` (the shared guest password), `member` (an account, `actorName` is its name) or `anonymous` (a failed sign-in, `detail` holds the address and the name tried). `action` is `login`, `login.failed`, `password.changed`, `guest-password.set | removed`, `account.created | changed | deleted`, `sessions.ended`, `console.command` (sent over the console socket, `detail.command`) or `METHOD /route/pattern` for every other successful change made through the API. Operators see only entries of their servers; guests have no access. Entries are kept for 90 days.
 
 ## WebSockets
 

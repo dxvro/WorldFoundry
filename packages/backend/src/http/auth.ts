@@ -3,8 +3,11 @@ import { posix } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { DEFAULT_COST, hashPassword, validateNewPassword, verifyPassword, type ScryptCost } from '../auth/password.js';
-import type { AuthRole, AuthStatus } from '../contract.js';
+import type { AccountView, AuthRole, AuthStatus } from '../contract.js';
+import { CreateMemberSchema, UpdateMemberSchema, toMemberView, type Member, type UserStore } from '../auth/users.js';
+import type { ActivityLog } from '../activity/log.js';
 import { AppError } from './errors.js';
+import { OWNER, SHARED_GUEST, permits, seesServer, type Principal } from './permissions.js';
 import { dropUpgradeAfterResponse } from './upgrade.js';
 
 export const SESSION_COOKIE = 'cm_session';
@@ -30,13 +33,6 @@ export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   'HEAD /*',
 ]);
 
-// What a guest may do besides the public routes: see the servers (without settings) and start, stop or restart them
-const GUEST_ROUTES: ReadonlySet<string> = new Set([
-  'GET /api/guest/servers',
-  'POST /api/servers/:serverId/start',
-  'POST /api/servers/:serverId/stop',
-  'POST /api/servers/:serverId/restart',
-]);
 const CATCH_ALL_ROUTES: ReadonlySet<string> = new Set(['GET /*', 'HEAD /*']);
 
 // Unmatched requests are answered 404, but anything that could be meant as an API path (after decoding
@@ -139,6 +135,11 @@ export interface GuestCredentialSource {
   save(record: string | null): Promise<void>;
 }
 
+// The accounts of friends (table users); without a source there are none
+export interface MemberSource {
+  members(): Promise<Member[]>;
+}
+
 export interface AuthOptions {
   // AUTH_TOKEN of the config file: the machine credential (Authorization: Bearer) and the initial web password
   token: string | undefined;
@@ -148,6 +149,7 @@ export interface AuthOptions {
   sessions?: SessionSource;
   // the guest password (start, stop and restart only); without a store there are no guests
   guestStore?: GuestCredentialSource;
+  users?: MemberSource;
   cost?: ScryptCost;
   // how long a loaded password record counts as current (a reset from the command line shows up within this time)
   refreshMs?: number;
@@ -188,6 +190,10 @@ export class Auth {
   private lastRefresh = Number.NEGATIVE_INFINITY;
   private refreshing: Promise<void> | null = null;
   private readonly listeners = new Set<() => void>();
+  private readonly memberSource: MemberSource | null;
+  private members: Member[] = [];
+  // checked against for unknown account names, so a wrong name costs as long as a wrong password
+  private dummyRecord: Promise<string> | null = null;
   private readonly sessionStore: SessionSource | null;
   private readonly sessions = new Map<string, SessionRecord>();
   private sessionsLoaded = false;
@@ -200,6 +206,7 @@ export class Auth {
     this.store = options.store ?? null;
     this.sessionStore = options.sessions ?? null;
     this.guestStore = options.guestStore ?? null;
+    this.memberSource = options.users ?? null;
     this.cost = options.cost ?? DEFAULT_COST;
     this.refreshMs = options.refreshMs ?? 1000;
     this.now = options.now ?? Date.now;
@@ -220,10 +227,11 @@ export class Auth {
   // Reads the stored password record. Another process (the reset command) may have changed it: when the record
   // differs, every session and open socket of the old one is revoked.
   refresh(): Promise<void> {
-    if (this.store === null) return this.loadSessions();
+    if (this.store === null) return this.loadSessions().then(() => this.loadMembers());
     this.refreshing ??= (async () => {
       try {
         await this.loadSessions();
+        await this.loadMembers();
         const record = await this.store?.load();
         this.guestRecord = (await this.guestStore?.load()) ?? null;
         this.lastRefresh = this.now();
@@ -244,6 +252,24 @@ export class Auth {
   async refreshIfStale(): Promise<void> {
     if (this.store !== null && (!this.loaded || this.now() - this.lastRefresh >= this.refreshMs)) await this.refresh();
     else if (!this.sessionsLoaded) await this.loadSessions();
+  }
+
+  private async loadMembers(): Promise<void> {
+    if (this.memberSource === null) return;
+    try {
+      this.members = await this.memberSource.members();
+    } catch {
+      // an unreadable database keeps the last known accounts
+    }
+  }
+
+  // After an account was created, changed or deleted: sessions of an old password or a deleted account end, and every
+  // open socket reconnects so a narrower server list applies at once.
+  async reloadMembers(): Promise<void> {
+    await this.loadMembers();
+    const dead = this.prune();
+    await this.persist((store) => store.remove(dead));
+    this.notify();
   }
 
   // The sessions of the last run, once. Expired ones and those of an older password are dropped on the way.
@@ -271,16 +297,24 @@ export class Auth {
     return this.guestRecord === null || !this.enabled ? '' : digest(`worldfoundry-guest:${this.guestRecord}`).toString('hex');
   }
 
-  private roleOfRecord(record: SessionRecord): AuthRole | null {
+  private memberTag(member: Member): string {
+    return digest(`worldfoundry-member:${member.id}:${member.passwordHash}`).toString('hex');
+  }
+
+  private principalOfRecord(record: SessionRecord): Principal | null {
     if (record.expiresAt <= this.now()) return null;
     const owner = this.credentialTag();
-    if (owner !== '' && record.credential === owner) return 'owner';
+    if (owner !== '' && record.credential === owner) return OWNER;
     const guest = this.guestTag();
-    return guest !== '' && record.credential === guest ? 'guest' : null;
+    if (guest !== '' && record.credential === guest) return SHARED_GUEST;
+    // accounts of friends need a login of the owner in place, like the guest password
+    if (!this.enabled) return null;
+    const member = this.members.find((entry) => this.memberTag(entry) === record.credential);
+    return member === undefined ? null : { role: member.role, kind: 'member', userId: member.id, name: member.name, servers: member.servers };
   }
 
   private isLive(record: SessionRecord): boolean {
-    return this.roleOfRecord(record) !== null;
+    return this.principalOfRecord(record) !== null;
   }
 
   get guestsEnabled(): boolean {
@@ -310,12 +344,14 @@ export class Auth {
   }
 
   // A new session for a browser that just signed in; returns the cookie value
-  async createSession(role: AuthRole = 'owner'): Promise<string> {
+  async createSession(principal: Principal = OWNER): Promise<string> {
     await this.loadSessions();
     const dead = this.prune();
     const value = randomBytes(32).toString('hex');
     const now = this.now();
-    const record: SessionRecord = { id: digest(value).toString('hex'), credential: role === 'guest' ? this.guestTag() : this.credentialTag(), createdAt: now, lastSeenAt: now, expiresAt: now + SESSION_IDLE_MS };
+    const member = principal.kind === 'member' ? this.members.find((entry) => entry.id === principal.userId) : undefined;
+    const credential = member !== undefined ? this.memberTag(member) : principal.kind === 'guest' ? this.guestTag() : this.credentialTag();
+    const record: SessionRecord = { id: digest(value).toString('hex'), credential, createdAt: now, lastSeenAt: now, expiresAt: now + SESSION_IDLE_MS };
     this.sessions.set(record.id, record);
     await this.persist(async (store) => {
       await store.remove(dead);
@@ -372,6 +408,18 @@ export class Auth {
     return this.guestsEnabled && this.guestRecord !== null && verifyPassword(candidate, this.guestRecord);
   }
 
+  // The login of a friend's account: name and own password. Returns the account, or null.
+  async verifyMember(name: string, candidate: string): Promise<Member | null> {
+    await this.refresh();
+    if (!this.enabled) return null;
+    const key = name.trim().toLocaleLowerCase('en-US');
+    const member = this.members.find((entry) => entry.name.toLocaleLowerCase('en-US') === key);
+    // a password check also for unknown names, so the answer time does not tell which names exist
+    this.dummyRecord ??= hashPassword(randomBytes(16).toString('hex'), this.cost);
+    const ok = await verifyPassword(candidate, member?.passwordHash ?? (await this.dummyRecord));
+    return ok && member !== undefined ? member : null;
+  }
+
   // A new guest password (every guest session of the old one ends) or none (guests can no longer sign in)
   async setGuestPassword(password: string | null): Promise<void> {
     if (this.guestStore === null) throw new Error('No store for the guest password is available.');
@@ -401,29 +449,34 @@ export class Auth {
     return material === undefined ? '' : digest(`worldfoundry-session:${material}`).toString('hex');
   }
 
-  private sessionRole(candidate: string): AuthRole | null {
+  private sessionPrincipal(candidate: string): Principal | null {
     const record = this.sessions.get(digest(candidate).toString('hex'));
-    const role = record === undefined ? null : this.roleOfRecord(record);
-    if (record === undefined || role === null) return null;
+    const principal = record === undefined ? null : this.principalOfRecord(record);
+    if (record === undefined || principal === null) return null;
     const now = this.now();
     if (now - record.lastSeenAt >= SESSION_TOUCH_MS) {
       record.lastSeenAt = now;
       record.expiresAt = now + SESSION_IDLE_MS;
       void this.persist((store) => store.touch(record.id, record.lastSeenAt, record.expiresAt));
     }
-    return role;
+    return principal;
   }
 
-  // who sent the request: the owner (bearer token, owner session, or anyone when there is no login), a guest, or nobody
-  roleOf(request: FastifyRequest): AuthRole | null {
-    if (!this.enabled) return 'owner';
+  // who sent the request: the owner (bearer token, owner session, or anyone when there is no login), a guest, a friend's
+  // account, or nobody
+  principalOf(request: FastifyRequest): Principal | null {
+    if (!this.enabled) return OWNER;
     const header = request.headers.authorization;
     if (header !== undefined) {
       const match = /^Bearer\s+(.+)$/i.exec(header);
-      if (match?.[1] !== undefined && this.verifyToken(match[1].trim())) return 'owner';
+      if (match?.[1] !== undefined && this.verifyToken(match[1].trim())) return OWNER;
     }
     const cookie = parseCookies(request.headers.cookie)[SESSION_COOKIE];
-    return cookie === undefined ? null : this.sessionRole(cookie);
+    return cookie === undefined ? null : this.sessionPrincipal(cookie);
+  }
+
+  roleOf(request: FastifyRequest): AuthRole | null {
+    return this.principalOf(request)?.role ?? null;
   }
 
   isAuthenticated(request: FastifyRequest): boolean {
@@ -431,8 +484,8 @@ export class Auth {
   }
 
   // secure: the browser reached WorldFoundry over HTTPS (through a trusted proxy), so the cookie never travels in plain text
-  async loginCookie(secure = false, role: AuthRole = 'owner'): Promise<string> {
-    return `${SESSION_COOKIE}=${await this.createSession(role)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}${secure ? '; Secure' : ''}`;
+  async loginCookie(secure = false, principal: Principal = OWNER): Promise<string> {
+    return `${SESSION_COOKIE}=${await this.createSession(principal)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}${secure ? '; Secure' : ''}`;
   }
 
   clearCookie(secure = false): string {
@@ -440,41 +493,100 @@ export class Auth {
   }
 }
 
-const loginBody = z
-  .object({ token: z.string().min(1).max(500).optional(), password: z.string().min(1).max(500).optional() })
+export const LoginSchema = z
+  .object({ token: z.string().min(1).max(500).optional(), password: z.string().min(1).max(500).optional(), username: z.string().max(64).optional() })
   .refine((value) => value.token !== undefined || value.password !== undefined, { message: 'Password is missing' });
-const passwordBody = z.object({ currentPassword: z.string().max(500).optional(), newPassword: z.string().max(500) });
-const guestBody = z.object({ password: z.string().max(500).nullable() }).strict();
+export const PasswordChangeSchema = z.object({ currentPassword: z.string().max(500).optional(), newPassword: z.string().max(500) });
+export const OwnPasswordSchema = z.object({ currentPassword: z.string().max(500), newPassword: z.string().max(500) }).strict();
+export const GuestPasswordSchema = z.object({ password: z.string().max(500).nullable() }).strict();
+const userParams = z.object({ userId: z.string().min(1).max(64) });
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function registerAuth(app: FastifyInstance, auth: Auth): void {
+declare module 'fastify' {
+  interface FastifyRequest {
+    // who sent the request; null: nobody signed in (only public routes get that far)
+    principal: Principal | null;
+  }
+}
+
+export interface AuthExtras {
+  users?: UserStore;
+  activity?: ActivityLog;
+}
+
+const serverIdOf = (request: FastifyRequest): string | undefined => {
+  const params = request.params as Record<string, unknown> | undefined;
+  const value = params?.serverId;
+  return typeof value === 'string' ? value : undefined;
+};
+
+export function actorOf(principal: Principal | null): { actorKind: 'owner' | 'guest' | 'member' | 'anonymous'; actorName: string | null } {
+  if (principal === null) return { actorKind: 'anonymous', actorName: null };
+  return { actorKind: principal.kind, actorName: principal.name };
+}
+
+export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtras = {}): void {
+  const { users, activity } = extras;
+  app.decorateRequest('principal', null);
   app.addHook('onRequest', async (request, reply) => {
     await auth.refreshIfStale();
-    const role = auth.roleOf(request);
-    if (role === 'owner') return;
-    if (role === 'guest') {
-      const route = `${request.method} ${request.routeOptions.url ?? ''}`;
-      if (GUEST_ROUTES.has(route) || (PUBLIC_ROUTES.has(route) && !(CATCH_ALL_ROUTES.has(route) && targetsApi(request.url)))) return;
-      if (request.is404 && !targetsApi(request.url)) return;
+    const principal = auth.principalOf(request);
+    request.principal = principal;
+    if (principal?.role === 'owner') return;
+    const route = `${request.method} ${request.routeOptions.url ?? ''}`;
+    // the static catch-all also matches /api/... paths that have no route of their own; those stay protected
+    const isPublic = !request.is404 && PUBLIC_ROUTES.has(route) && !(CATCH_ALL_ROUTES.has(route) && targetsApi(request.url));
+    if (isPublic || (request.is404 && !targetsApi(request.url))) return;
+    if (principal === null) {
       dropUpgradeAfterResponse(request, reply);
-      throw new AppError(403, 'GUEST_FORBIDDEN', 'Guests can only start, stop and restart servers.');
+      throw new AppError(401, 'UNAUTHORIZED', 'Sign-in required. Please sign in.');
     }
-    if (request.is404) {
-      if (!targetsApi(request.url)) return;
-    } else {
-      const route = `${request.method} ${request.routeOptions.url ?? ''}`;
-      // the static catch-all also matches /api/... paths that have no route of their own; those stay protected
-      if (PUBLIC_ROUTES.has(route) && !(CATCH_ALL_ROUTES.has(route) && targetsApi(request.url))) return;
+    if (request.is404 || !permits(principal, request.method, request.routeOptions.url ?? '')) {
+      dropUpgradeAfterResponse(request, reply);
+      if (principal.role === 'guest') throw new AppError(403, 'GUEST_FORBIDDEN', 'Guests can only start, stop and restart servers.');
+      throw new AppError(403, 'ACCOUNT_FORBIDDEN', 'Your account may not do this. Ask the owner of WorldFoundry.');
     }
-    dropUpgradeAfterResponse(request, reply);
-    throw new AppError(401, 'UNAUTHORIZED', 'Sign-in required. Please sign in.');
+    const serverId = serverIdOf(request);
+    if (serverId !== undefined && !seesServer(principal, serverId)) {
+      dropUpgradeAfterResponse(request, reply);
+      throw new AppError(403, 'SERVER_FORBIDDEN', 'Your account has no access to this server.');
+    }
   });
 
-  const status = (request: FastifyRequest): AuthStatus => ({
-    authRequired: auth.enabled,
-    authenticated: auth.isAuthenticated(request),
+  // every change made through the API lands in the activity log, with who made it
+  if (activity !== undefined) {
+    app.addHook('onResponse', async (request, reply) => {
+      if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS') return;
+      const route = request.routeOptions.url ?? '';
+      if (!route.startsWith('/api/') || route.startsWith('/api/auth/') || reply.statusCode >= 400) return;
+      await activity.record({
+        ...actorOf(request.principal),
+        action: `${request.method} ${route}`,
+        serverId: serverIdOf(request) ?? null,
+        detail: { status: reply.statusCode },
+      });
+    });
+  }
+
+  const status = (request: FastifyRequest): AuthStatus => {
+    const principal = auth.principalOf(request);
+    return {
+      authRequired: auth.enabled,
+      authenticated: principal !== null,
+      credential: auth.credential,
+      role: principal?.role ?? null,
+      name: principal?.name ?? null,
+      servers: principal?.servers === null || principal === null ? null : [...principal.servers],
+    };
+  };
+
+  const signedIn = (principal: Principal): AuthStatus => ({
+    authRequired: true,
+    authenticated: true,
     credential: auth.credential,
-    role: auth.roleOf(request),
+    role: principal.role,
+    name: principal.name,
+    servers: principal.servers === null ? null : [...principal.servers],
   });
 
   const throttle = (request: FastifyRequest, reply: FastifyReply): void => {
@@ -490,26 +602,36 @@ export function registerAuth(app: FastifyInstance, auth: Auth): void {
   app.get('/api/auth/status', async (request): Promise<AuthStatus> => status(request));
 
   app.post('/api/auth/login', async (request, reply) => {
-    const body = loginBody.parse(request.body);
+    const body = LoginSchema.parse(request.body);
     const candidate = body.password ?? body.token ?? '';
-    if (!auth.enabled) return { authRequired: false, authenticated: true, credential: 'none', role: 'owner' } satisfies AuthStatus;
+    if (!auth.enabled) return { authRequired: false, authenticated: true, credential: 'none', role: 'owner', name: null, servers: null } satisfies AuthStatus;
     throttle(request, reply);
-    const role = (await auth.verifyLogin(candidate)) ? 'owner' : (await auth.verifyGuest(candidate)) ? 'guest' : null;
-    if (role === null) {
+    const username = body.username?.trim() ?? '';
+    let principal: Principal | null = null;
+    if (username !== '') {
+      const member = await auth.verifyMember(username, candidate);
+      if (member !== null) principal = { role: member.role, kind: 'member', userId: member.id, name: member.name, servers: member.servers };
+    } else if (await auth.verifyLogin(candidate)) principal = OWNER;
+    else if (await auth.verifyGuest(candidate)) principal = SHARED_GUEST;
+    if (principal === null) {
       auth.limiter.recordFailure(request.ip);
+      await activity?.record({ actorKind: 'anonymous', action: 'login.failed', detail: { ip: request.ip, ...(username === '' ? {} : { name: username }) } });
       await wait(auth.failureDelayMs);
+      if (username !== '') throw new AppError(401, 'INVALID_LOGIN', 'The name or the password is wrong.');
       throw new AppError(401, 'INVALID_TOKEN', auth.credential === 'password' ? 'The password is invalid.' : 'The access token is invalid.');
     }
     auth.limiter.reset(request.ip);
-    void reply.header('Set-Cookie', await auth.loginCookie(request.protocol === 'https', role));
-    return { authRequired: true, authenticated: true, credential: auth.credential, role } satisfies AuthStatus;
+    if (principal.userId !== null) await users?.touchLogin(principal.userId);
+    await activity?.record({ ...actorOf(principal), action: 'login', detail: { ip: request.ip } });
+    void reply.header('Set-Cookie', await auth.loginCookie(request.protocol === 'https', principal));
+    return signedIn(principal);
   });
 
   // Choose or change the web password. With a login in place the current password (or, before the first change,
   // the access token) must be given again, and a wrong one counts like a wrong login. Success revokes every other
   // session: the cookie value follows the password, and the response carries the new one for this browser.
   app.post('/api/auth/password', async (request, reply) => {
-    const body = passwordBody.parse(request.body ?? {});
+    const body = PasswordChangeSchema.parse(request.body ?? {});
     const problem = validateNewPassword(body.newPassword);
     if (problem !== null) throw new AppError(422, 'PASSWORD_TOO_WEAK', problem);
     await auth.refresh();
@@ -526,14 +648,15 @@ export function registerAuth(app: FastifyInstance, auth: Auth): void {
       }
     }
     await auth.setPassword(body.newPassword);
+    await activity?.record({ actorKind: 'owner', action: 'password.changed' });
     void reply.header('Set-Cookie', await auth.loginCookie(request.protocol === 'https'));
-    return { authRequired: true, authenticated: true, credential: 'password', role: 'owner' } satisfies AuthStatus;
+    return { authRequired: true, authenticated: true, credential: 'password', role: 'owner', name: null, servers: null } satisfies AuthStatus;
   });
 
   // the guest password: friends sign in with it and may only start, stop and restart servers
   app.get('/api/auth/guest', async () => ({ enabled: auth.guestsEnabled, available: auth.enabled }));
   app.put('/api/auth/guest', async (request) => {
-    const body = guestBody.parse(request.body ?? {});
+    const body = GuestPasswordSchema.parse(request.body ?? {});
     if (!auth.enabled) throw new AppError(409, 'GUEST_NEEDS_LOGIN', 'Guests need a login: set a password for WorldFoundry first.');
     if (body.password !== null) {
       const problem = validateNewPassword(body.password);
@@ -541,8 +664,69 @@ export function registerAuth(app: FastifyInstance, auth: Auth): void {
       if (await auth.verifyLogin(body.password)) throw new AppError(422, 'GUEST_PASSWORD_SAME', 'The guest password must differ from your own password.');
     }
     await auth.setGuestPassword(body.password);
+    await activity?.record({ actorKind: 'owner', action: body.password === null ? 'guest-password.removed' : 'guest-password.set' });
     return { enabled: auth.guestsEnabled, available: true };
   });
+
+  if (users !== undefined) {
+    const needsLogin = (): void => {
+      if (!auth.enabled) throw new AppError(409, 'ACCOUNTS_NEED_LOGIN', 'Accounts need a login: set a password for WorldFoundry first.');
+    };
+    // accounts of friends: the owner manages them
+    app.get('/api/auth/users', async (): Promise<AccountView[]> => (await users.all()).map(toMemberView));
+    app.post('/api/auth/users', async (request, reply): Promise<AccountView> => {
+      needsLogin();
+      const body = CreateMemberSchema.parse(request.body ?? {});
+      if (await auth.verifyLogin(body.password)) throw new AppError(422, 'ACCOUNT_PASSWORD_SAME', 'The password of an account must differ from your own password.');
+      const created = await users.create(body);
+      await auth.reloadMembers();
+      await activity?.record({ actorKind: 'owner', action: 'account.created', detail: { name: created.name, role: created.role } });
+      void reply.code(201);
+      return created;
+    });
+    app.patch('/api/auth/users/:userId', async (request): Promise<AccountView> => {
+      const { userId } = userParams.parse(request.params);
+      const body = UpdateMemberSchema.parse(request.body ?? {});
+      if (body.password !== undefined && (await auth.verifyLogin(body.password))) {
+        throw new AppError(422, 'ACCOUNT_PASSWORD_SAME', 'The password of an account must differ from your own password.');
+      }
+      const updated = await users.update(userId, body);
+      await auth.reloadMembers();
+      await activity?.record({ actorKind: 'owner', action: 'account.changed', detail: { name: updated.name, fields: Object.keys(body).filter((key) => key !== 'password').concat(body.password === undefined ? [] : ['password']) } });
+      return updated;
+    });
+    app.delete('/api/auth/users/:userId', async (request, reply) => {
+      const { userId } = userParams.parse(request.params);
+      const name = (await users.all()).find((row) => row.id === userId)?.name ?? null;
+      await users.remove(userId);
+      await auth.reloadMembers();
+      await activity?.record({ actorKind: 'owner', action: 'account.deleted', detail: { name } });
+      return reply.code(204).send();
+    });
+    // a friend changes the password of their own account; the other sessions of the account end
+    app.post('/api/auth/me/password', async (request, reply): Promise<AuthStatus> => {
+      const principal = request.principal;
+      if (principal?.kind !== 'member' || principal.userId === null) throw new AppError(403, 'ACCOUNT_FORBIDDEN', 'Only accounts of friends change their password here.');
+      const body = OwnPasswordSchema.parse(request.body ?? {});
+      throttle(request, reply);
+      if ((await auth.verifyMember(principal.name ?? '', body.currentPassword)) === null) {
+        auth.limiter.recordFailure(request.ip);
+        await wait(auth.failureDelayMs);
+        throw new AppError(403, 'CURRENT_PASSWORD_WRONG', 'The current password is wrong.');
+      }
+      auth.limiter.reset(request.ip);
+      if (body.currentPassword === body.newPassword) throw new AppError(422, 'PASSWORD_UNCHANGED', 'The new password must differ from the current one.');
+      if (await auth.verifyLogin(body.newPassword)) throw new AppError(422, 'ACCOUNT_PASSWORD_SAME', 'Please choose another password.');
+      await users.update(principal.userId, { password: body.newPassword });
+      await auth.reloadMembers();
+      await activity?.record({ ...actorOf(principal), action: 'password.changed' });
+      const member = (await users.members()).find((entry) => entry.id === principal.userId);
+      if (member === undefined) throw new AppError(404, 'USER_NOT_FOUND', 'The account was not found.');
+      const fresh: Principal = { role: member.role, kind: 'member', userId: member.id, name: member.name, servers: member.servers };
+      void reply.header('Set-Cookie', await auth.loginCookie(request.protocol === 'https', fresh));
+      return signedIn(fresh);
+    });
+  }
 
   app.post('/api/auth/logout', async (request, reply) => {
     await auth.endSession(parseCookies(request.headers.cookie)[SESSION_COOKIE]);
@@ -553,6 +737,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth): void {
   // every browser has to sign in again (a lost phone, a shared computer); the access token for scripts stays valid
   app.post('/api/auth/logout-all', async (request, reply) => {
     await auth.endAllSessions();
+    await activity?.record({ actorKind: 'owner', action: 'sessions.ended' });
     void reply.header('Set-Cookie', auth.clearCookie(request.protocol === 'https'));
     return { authenticated: false };
   });

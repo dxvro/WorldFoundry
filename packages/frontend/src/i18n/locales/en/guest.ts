@@ -2,6 +2,7 @@ export const guest = {
   documentTitle: 'Servers · WorldFoundry',
   title: 'Servers',
   intro: 'You are signed in as a guest: you can start, stop and restart the servers.',
+  introNamed: (name: string) => `Hello ${name}! You can start, stop and restart these servers.`,
   empty: 'There are no servers yet.',
   notInstalled: 'Not installed yet',
   address: (address: string) => `Address: ${address}`,

@@ -33,6 +33,7 @@ export const overview = {
   listLoadFailed: 'The server list could not be loaded',
   loadingServers: 'Loading servers …',
   noServerYet: 'No server created yet',
+  noServerForAccount: 'There is no server for your account yet. The owner of WorldFoundry can create one or give you access.',
   createFirst: 'Create the first server',
   wizardIntro:
     'The assistant guides you in a few steps through loader, version, port and memory. The installation then runs in the background.',

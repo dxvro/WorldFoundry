@@ -26,6 +26,7 @@ export const shell = {
   noticeModUpdates: (name: string, count: number) => (count === 1 ? `1 mod update for "${name}"` : `${count} mod updates for "${name}"`),
   needAttention: (count: number) => (count === 1 ? '1 server needs attention' : `${count} servers need attention`),
   signedIn: 'Signed in',
+  signedInAs: (name: string) => `Signed in as ${name}`,
   helpNavigation: 'Help and documentation',
   docs: 'Docs',
   help: 'Help',

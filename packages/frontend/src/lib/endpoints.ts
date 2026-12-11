@@ -1,6 +1,8 @@
 import type { GamesInfo } from '@worldfoundry/backend/contract';
 import { request } from './api';
 import type {
+  AccountView,
+  ActivityPage,
   VersionChangeMode,
   VersionChangePreview,
   VersionJob,
@@ -60,7 +62,9 @@ const server = (id: string): string => `/api/servers/${enc(id)}`;
 
 export const authApi = {
   status: (): Promise<AuthStatus> => request('/api/auth/status'),
-  login: (token: string): Promise<AuthStatus> => request('/api/auth/login', { method: 'POST', body: { token }, ignoreUnauthorized: true }),
+  // with a name: the account of a friend; without: the owner's password (or token) or the shared guest password
+  login: (token: string, username?: string): Promise<AuthStatus> =>
+    request('/api/auth/login', { method: 'POST', body: username === undefined || username.trim() === '' ? { token } : { password: token, username: username.trim() }, ignoreUnauthorized: true }),
   logout: (): Promise<{ authenticated: false }> => request('/api/auth/logout', { method: 'POST', ignoreUnauthorized: true }),
   // every browser, this one included, has to sign in again
   logoutAll: (): Promise<{ authenticated: false }> => request('/api/auth/logout-all', { method: 'POST' }),
@@ -69,7 +73,26 @@ export const authApi = {
   // the guest password: friends who may only start, stop and restart servers
   guest: (signal?: AbortSignal): Promise<GuestAccess> => request('/api/auth/guest', signal === undefined ? {} : { signal }),
   setGuest: (password: string | null): Promise<GuestAccess> => request('/api/auth/guest', { method: 'PUT', body: { password } }),
+  // accounts of friends (owner only)
+  users: (signal?: AbortSignal): Promise<AccountView[]> => request('/api/auth/users', signal === undefined ? {} : { signal }),
+  createUser: (input: AccountInput): Promise<AccountView> => request('/api/auth/users', { method: 'POST', body: input }),
+  updateUser: (id: string, input: Partial<AccountInput>): Promise<AccountView> => request(`/api/auth/users/${enc(id)}`, { method: 'PATCH', body: input }),
+  deleteUser: (id: string): Promise<void> => request(`/api/auth/users/${enc(id)}`, { method: 'DELETE' }),
+  // the signed-in account changes its own password
+  changeOwnPassword: (input: { currentPassword: string; newPassword: string }): Promise<AuthStatus> => request('/api/auth/me/password', { method: 'POST', body: input }),
   guestServers: (signal?: AbortSignal): Promise<{ servers: GuestServerView[] }> => request('/api/guest/servers', signal === undefined ? {} : { signal }),
+};
+
+export interface AccountInput {
+  name: string;
+  password: string;
+  role: 'operator' | 'guest';
+  servers: string[] | null;
+}
+
+export const activityApi = {
+  list: (query: { serverId?: string; before?: number; limit?: number } = {}, signal?: AbortSignal): Promise<ActivityPage> =>
+    request('/api/activity', { query, ...(signal === undefined ? {} : { signal }) }),
 };
 
 export interface GuestAccess {

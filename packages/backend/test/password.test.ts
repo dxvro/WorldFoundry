@@ -85,7 +85,7 @@ describe('web password and machine token', () => {
 
   it('starts with the token as the web password and reports which credential the login asks for', async () => {
     await start();
-    expect((await env.call('GET', '/api/auth/status')).body).toEqual({ authRequired: true, authenticated: false, credential: 'token', role: null });
+    expect((await env.call('GET', '/api/auth/status')).body).toEqual({ authRequired: true, authenticated: false, credential: 'token', role: null, name: null, servers: null });
     const ok = await login(TOKEN);
     expect(ok.status).toBe(200);
     expect(cookieOf(ok.headers)).toMatch(/^cm_session=[0-9a-f]{64}$/);
@@ -100,7 +100,7 @@ describe('web password and machine token', () => {
 
     const res = await change({ currentPassword: TOKEN, newPassword: 'a new password' }, { Cookie: sessionA });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ authRequired: true, authenticated: true, credential: 'password', role: 'owner' });
+    expect(res.body).toEqual({ authRequired: true, authenticated: true, credential: 'password', role: 'owner', name: null, servers: null });
     const fresh = cookieOf(res.headers);
     expect(fresh).toMatch(/^cm_session=[0-9a-f]{64}$/);
     expect(fresh).not.toBe(sessionA);
@@ -108,7 +108,7 @@ describe('web password and machine token', () => {
     // the old cookie (own earlier cookie and "other browsers" alike) is dead, the new one works
     expect((await env.call<ErrorBody>('GET', '/api/servers', undefined, { Cookie: sessionB })).status).toBe(401);
     expect((await env.call('GET', '/api/servers', undefined, { Cookie: fresh })).status).toBe(200);
-    expect((await env.call('GET', '/api/auth/status', undefined, { Cookie: fresh })).body).toEqual({ authRequired: true, authenticated: true, credential: 'password', role: 'owner' });
+    expect((await env.call('GET', '/api/auth/status', undefined, { Cookie: fresh })).body).toEqual({ authRequired: true, authenticated: true, credential: 'password', role: 'owner', name: null, servers: null });
 
     // the token no longer opens the web login, the password does
     const refused = await login(TOKEN);
@@ -168,7 +168,7 @@ describe('web password and machine token', () => {
 
   it('lets an open installation (no token) choose a first password, which switches the login on', async () => {
     await start({ token: null });
-    expect((await env.call('GET', '/api/auth/status')).body).toEqual({ authRequired: false, authenticated: true, credential: 'none', role: 'owner' });
+    expect((await env.call('GET', '/api/auth/status')).body).toEqual({ authRequired: false, authenticated: true, credential: 'none', role: 'owner', name: null, servers: null });
     expect((await env.call('GET', '/api/servers')).status).toBe(200);
     const set = await change({ newPassword: 'my first password' }, {});
     expect(set.status).toBe(200);

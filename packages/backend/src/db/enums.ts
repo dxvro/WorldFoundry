@@ -16,4 +16,7 @@ export type BackupStatus = (typeof BACKUP_STATUSES)[number];
 
 // outcome of an update of WorldFoundry itself
 export const SELF_UPDATE_RESULTS = ['success', 'failed', 'rolled_back', 'cancelled'] as const;
+// what an account of a friend may do: operators manage their servers, guests only start, stop and restart them
+export const MEMBER_ROLES = ['operator', 'guest'] as const;
+export type MemberRole = (typeof MEMBER_ROLES)[number];
 export type SelfUpdateResult = (typeof SELF_UPDATE_RESULTS)[number];

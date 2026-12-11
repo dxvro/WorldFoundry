@@ -199,9 +199,43 @@ export interface AuthStatus {
   // who is signed in: the owner (password or token) or a guest who may only start, stop and restart servers; null:
   // not signed in. Without a login (no token and no password) everyone is the owner.
   role: AuthRole | null;
+  // the account name of a friend signed in with an account of their own; null for the owner and the shared guest password
+  name: string | null;
+  // the servers the signed-in account may see; null: all
+  servers: string[] | null;
 }
 
-export type AuthRole = 'owner' | 'guest';
+// operator: an account of a friend that manages its servers but not WorldFoundry itself
+export type AuthRole = 'owner' | 'operator' | 'guest';
+
+// GET /api/auth/users: an account of a friend (never the password)
+export interface AccountView {
+  id: string;
+  name: string;
+  role: 'operator' | 'guest';
+  // null: every server, also ones created later
+  servers: string[] | null;
+  createdAt: number;
+  lastLoginAt: number | null;
+}
+
+// GET /api/activity: who did what and when
+export interface ActivityEntry {
+  id: number;
+  at: number;
+  // owner, guest (shared guest password), member (own account), anonymous (failed sign-in), system
+  actorKind: 'owner' | 'guest' | 'member' | 'anonymous' | 'system';
+  actorName: string | null;
+  action: string;
+  serverId: string | null;
+  detail: string | null;
+}
+
+export interface ActivityPage {
+  entries: ActivityEntry[];
+  // pass as before= for older entries; null: no more
+  nextBefore: number | null;
+}
 
 // GET /api/guest/servers: what a guest sees of a server, without settings or secrets
 export interface GuestServerView {

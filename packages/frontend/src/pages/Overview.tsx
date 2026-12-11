@@ -1,5 +1,6 @@
 import { Plus, RefreshCw, Server, Upload } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
+import { useAuth } from '../auth/AuthProvider';
 import { ActionBar, ActionFeedback, useServerActions } from '../components/ServerActions';
 import { LOADER_LABEL, StatusChip } from '../components/status';
 import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice, cx } from '../components/ui';
@@ -135,6 +136,7 @@ export function Overview(): ReactNode {
   const { t } = useI18n();
   const { state, statusFor, listError, refresh } = useLive();
   const { navigate } = useRouter();
+  const { isOwner } = useAuth();
   const host = useLanHost();
   const servers = state.servers;
 
@@ -174,12 +176,14 @@ export function Overview(): ReactNode {
           icon={Server}
           title={t.overview.noServerYet}
           action={
-            <Button variant="primary" icon={Plus} onClick={() => navigate('/new')}>
-              {t.overview.createFirst}
-            </Button>
+            isOwner ? (
+              <Button variant="primary" icon={Plus} onClick={() => navigate('/new')}>
+                {t.overview.createFirst}
+              </Button>
+            ) : undefined
           }
         >
-          <p>{t.overview.wizardIntro}</p>
+          <p>{isOwner ? t.overview.wizardIntro : t.overview.noServerForAccount}</p>
         </EmptyState>
       ) : (
         <>
@@ -213,12 +217,16 @@ export function Overview(): ReactNode {
               <Button icon={RefreshCw} className="bg-transparent" onClick={() => void refresh()}>
                 {t.overview.refresh}
               </Button>
-              <Button icon={Upload} className="bg-transparent" onClick={() => navigate('/new/world')}>
-                {t.overview.importWorld}
-              </Button>
-              <Button variant="primary" icon={Plus} onClick={() => navigate('/new')}>
-                {t.shell.newServer}
-              </Button>
+              {isOwner ? (
+                <>
+                  <Button icon={Upload} className="bg-transparent" onClick={() => navigate('/new/world')}>
+                    {t.overview.importWorld}
+                  </Button>
+                  <Button variant="primary" icon={Plus} onClick={() => navigate('/new')}>
+                    {t.shell.newServer}
+                  </Button>
+                </>
+              ) : null}
             </div>
           </div>
 

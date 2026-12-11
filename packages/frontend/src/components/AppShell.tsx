@@ -79,6 +79,7 @@ interface Attention {
 // What the bell lists: servers that crashed or failed to install, and a new version of WorldFoundry
 function useAttention(): { items: Attention[]; servers: number } {
   const { state, statusFor } = useLive();
+  const { isOwner } = useAuth();
   const { t } = useI18n();
   return useMemo(() => {
     const items: Attention[] = [];
@@ -94,11 +95,11 @@ function useAttention(): { items: Attention[]; servers: number } {
       if (count > 0) items.push({ key: `mods-${server.id}`, text: t.shell.noticeModUpdates(server.name, count), to: serverPath(server.id, 'mods'), tone: 'accent' });
     }
     const latest = state.update?.latest;
-    if (bannerKind(state.update) === 'available' && latest !== null && latest !== undefined) {
+    if (isOwner && bannerKind(state.update) === 'available' && latest !== null && latest !== undefined) {
       items.push({ key: 'update', text: t.shell.noticeUpdate(latest.version), to: '/system', tone: 'accent' });
     }
     return { items, servers };
-  }, [state.servers, state.update, state.modUpdates, statusFor, t]);
+  }, [state.servers, state.update, state.modUpdates, statusFor, t, isOwner]);
 }
 
 interface SearchEntry {
@@ -124,17 +125,18 @@ function ShellSearch({ open, onClose }: { open: boolean; onClose: () => void }):
     if (open) input.current?.focus();
   }, [open]);
 
+  const { isOwner, servers: scope } = useAuth();
   const entries = useMemo<SearchEntry[]>(() => {
     const pages: SearchEntry[] = [
       { key: 'overview', label: t.shell.overview, detail: '', to: '/' },
-      { key: 'new', label: t.shell.newServer, detail: '', to: '/new' },
+      ...(isOwner ? [{ key: 'new', label: t.shell.newServer, detail: '', to: '/new' }] : []),
       { key: 'games', label: t.games.nav, detail: '', to: '/games' },
-      { key: 'usage', label: t.usage.nav, detail: '', to: '/usage' },
-      { key: 'system', label: t.shell.system, detail: '', to: '/system' },
+      ...(scope === null ? [{ key: 'usage', label: t.usage.nav, detail: '', to: '/usage' }] : []),
+      { key: 'system', label: isOwner ? t.shell.system : t.accounts.page.nav, detail: '', to: '/system' },
     ];
     const servers = (state.servers ?? []).map((server) => ({ key: server.id, label: server.name, detail: nameOf(server.game), to: serverPath(server.id) }));
     return [...servers, ...pages];
-  }, [state.servers, nameOf, t]);
+  }, [state.servers, nameOf, t, isOwner, scope]);
 
   const needle = query.trim().toLowerCase();
   const results = needle === '' ? [] : entries.filter((entry) => `${entry.label} ${entry.detail}`.toLowerCase().includes(needle)).slice(0, 8);
@@ -408,6 +410,7 @@ function ServerList(): ReactNode {
 function Sidebar({ attention }: { attention: number }): ReactNode {
   const { route } = useRouter();
   const { t } = useI18n();
+  const { isOwner, servers: scope } = useAuth();
   const [serversOpen, setServersOpen] = useState(() => readFlag(KEY_SERVERS_OPEN, true));
   const subId = useId();
   const isNew = route.name === 'new' || route.name === 'new-game' || route.name === 'new-world';
@@ -445,21 +448,25 @@ function Sidebar({ attention }: { attention: number }): ReactNode {
           <div id={subId} hidden={!serversOpen} className="ml-[18px] border-l border-line py-1 pl-2">
             <ServerList />
           </div>
-          <Link to="/new" className={navClass(isNew)} aria-current={isNew ? 'page' : undefined}>
-            <Plus aria-hidden className="size-4 shrink-0" />
-            {t.shell.newServer}
-          </Link>
+          {isOwner ? (
+            <Link to="/new" className={navClass(isNew)} aria-current={isNew ? 'page' : undefined}>
+              <Plus aria-hidden className="size-4 shrink-0" />
+              {t.shell.newServer}
+            </Link>
+          ) : null}
           <Link to="/games" className={navClass(route.name === 'games')} aria-current={route.name === 'games' ? 'page' : undefined}>
             <Gamepad2 aria-hidden className="size-4 shrink-0" />
             {t.games.nav}
           </Link>
-          <Link to="/usage" className={navClass(route.name === 'usage')} aria-current={route.name === 'usage' ? 'page' : undefined}>
-            <Activity aria-hidden className="size-4 shrink-0" />
-            {t.usage.nav}
-          </Link>
+          {scope === null ? (
+            <Link to="/usage" className={navClass(route.name === 'usage')} aria-current={route.name === 'usage' ? 'page' : undefined}>
+              <Activity aria-hidden className="size-4 shrink-0" />
+              {t.usage.nav}
+            </Link>
+          ) : null}
           <Link to="/system" className={navClass(route.name === 'system')} aria-current={route.name === 'system' ? 'page' : undefined}>
-            <Settings aria-hidden className="size-4 shrink-0" />
-            {t.shell.system}
+            {isOwner ? <Settings aria-hidden className="size-4 shrink-0" /> : <User aria-hidden className="size-4 shrink-0" />}
+            {isOwner ? t.shell.system : t.accounts.page.nav}
           </Link>
         </nav>
       </div>
@@ -483,7 +490,7 @@ function Sidebar({ attention }: { attention: number }): ReactNode {
 
 export function AppShell({ children }: { children: ReactNode }): ReactNode {
   const { visit } = useRouter();
-  const { authRequired, logout } = useAuth();
+  const { authRequired, logout, isOwner, name } = useAuth();
   const { t } = useI18n();
   const { theme, toggle: toggleTheme } = useTheme();
   const attention = useAttention();
@@ -523,10 +530,12 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
           <button type="button" className="icon-btn md:hidden" aria-label={t.shell.openSearch} onClick={() => setSearchOpen(true)}>
             <Search aria-hidden className="size-4" />
           </button>
-          <Link to="/new" className="btn-nav" aria-label={t.shell.newServer}>
-            <Plus aria-hidden className="size-3.5 shrink-0" />
-            <span className="hidden sm:inline">{t.shell.newServer}</span>
-          </Link>
+          {isOwner ? (
+            <Link to="/new" className="btn-nav" aria-label={t.shell.newServer}>
+              <Plus aria-hidden className="size-3.5 shrink-0" />
+              <span className="hidden sm:inline">{t.shell.newServer}</span>
+            </Link>
+          ) : null}
           <div className="flex items-center gap-0.5">
             <button type="button" className="icon-btn" aria-label={theme === 'dark' ? t.shell.themeToLight : t.shell.themeToDark} onClick={toggleTheme}>
               {theme === 'dark' ? <Sun aria-hidden className="size-4" /> : <Moon aria-hidden className="size-4" />}
@@ -535,9 +544,10 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
           </div>
           {authRequired ? (
             <>
-              <span role="img" aria-label={t.shell.signedIn} className="grid size-7 shrink-0 place-items-center rounded-full border border-line-strong bg-raised text-dim">
+              <span role="img" aria-label={name === null ? t.shell.signedIn : t.shell.signedInAs(name)} title={name ?? undefined} className="grid size-7 shrink-0 place-items-center rounded-full border border-line-strong bg-raised text-dim">
                 <User aria-hidden className="size-4" />
               </span>
+              {name === null ? null : <span className="hidden max-w-32 truncate text-sm text-dim md:inline">{name}</span>}
               <button type="button" className="hidden cursor-pointer border-0 bg-transparent p-0 text-sm font-medium text-dim hover:text-ink hover:underline sm:inline" onClick={() => void logout()}>
                 {t.shell.logout}
               </button>
@@ -568,7 +578,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
         {/* the frame fills the window; only this column scrolls, so the navbar and the sidebar stay in place */}
         <div id={SCROLL_ID} className="flex min-w-0 flex-1 flex-col overflow-y-auto">
           <ConnectionBanner />
-          <UpdateBanner />
+          {isOwner ? <UpdateBanner /> : null}
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 lg:pb-8">{children}</main>
           {/* the sidebar carries the disclaimer; where it is not on screen, the foot of the page does */}
           {sidebarShown && isDesktop ? null : (

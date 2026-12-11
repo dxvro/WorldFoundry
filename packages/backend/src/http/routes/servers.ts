@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import path from 'node:path';
 import { z } from 'zod';
 import type { AppContext } from '../../app.js';
@@ -11,6 +11,7 @@ import { CreateServerSchema, UpdateServerSchema } from '../../servers/service.js
 import { MAX_ICON_BYTES } from '../../servers/icon.js';
 import { VersionChangeSchema, VersionPreviewQuerySchema } from '../../servers/version-change.js';
 import { AppError } from '../errors.js';
+import { seesServer, type Principal } from '../permissions.js';
 
 const serverParams = z.object({ serverId: z.string().min(1).max(100) });
 const deleteQuery = z.object({ confirm: z.enum(['true', 'false']).default('false'), backups: z.enum(['delete', 'keep']).optional() });
@@ -21,11 +22,14 @@ const historyQuery = z.object({ limit: z.coerce.number().int().min(1).max(2000).
 export function registerServerRoutes(app: FastifyInstance, { services, config }: AppContext): void {
   const { servers, manager, install, properties, versions } = services;
 
-  app.get('/api/servers', async () => ({ servers: await servers.list() }));
+  // an account limited to some servers sees only those
+  const visibleTo = <T extends { id: string }>(request: FastifyRequest, list: T[]): T[] =>
+    request.principal === null ? list : list.filter((server) => seesServer(request.principal as Principal, server.id));
+  app.get('/api/servers', async (request) => ({ servers: visibleTo(request, await servers.list()) }));
 
   // what guests see: name, game, port and state, nothing from the settings (passwords, paths)
-  app.get('/api/guest/servers', async (): Promise<{ servers: GuestServerView[] }> => ({
-    servers: (await servers.list()).map((server) => ({
+  app.get('/api/guest/servers', async (request): Promise<{ servers: GuestServerView[] }> => ({
+    servers: visibleTo(request, await servers.list()).map((server) => ({
       id: server.id,
       name: server.name,
       game: server.game,
@@ -69,6 +73,8 @@ export function registerServerRoutes(app: FastifyInstance, { services, config }:
       throw new AppError(400, 'CONFIRMATION_REQUIRED', 'To delete, the parameter confirm=true must be provided.');
     }
     await servers.remove(serverId, backups);
+    await services.users.forgetServer(serverId);
+    await services.auth.reloadMembers();
     return { deleted: true };
   });
 

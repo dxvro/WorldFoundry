@@ -1,4 +1,7 @@
 import type {
+  AccountView,
+  ActivityEntry,
+  ActivityPage,
   AppEvent,
   AuthStatus,
   CurseForgeHit,
@@ -52,6 +55,9 @@ import type {
 } from '@worldfoundry/backend/contract';
 
 export type {
+  AccountView,
+  ActivityEntry,
+  ActivityPage,
   AppEvent,
   AuthStatus,
   CurseForgeHit,

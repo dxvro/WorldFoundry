@@ -147,7 +147,18 @@ If the port is already in use at start (and no fallback is possible), start abor
 
 ## Guest access
 
-Friends can get a second password under **System > Guest access**. Someone who signs in with it sees only a list of the servers with their state, the number of players and the address, and can start, stop and restart them. Every other part of the API answers `403 GUEST_FORBIDDEN`: no settings, files, console, backups, mods or passwords. Guest access needs a login of the owner (a token or a password); a new guest password signs out every guest, and **Turn guest access off** makes the guest password stop working. To reach WorldFoundry from outside the home network, see [HTTPS with a reverse proxy](#https-with-a-reverse-proxy).
+Friends can get a second password under **System > Guest access** (or an account of their own, see [Accounts for friends](#accounts-for-friends)). Someone who signs in with it sees only a list of the servers with their state, the number of players and the address, and can start, stop and restart them. Every other part of the API answers `403 GUEST_FORBIDDEN`: no settings, files, console, backups, mods or passwords. Guest access needs a login of the owner (a token or a password); a new guest password signs out every guest, and **Turn guest access off** makes the guest password stop working. To reach WorldFoundry from outside the home network, see [HTTPS with a reverse proxy](#https-with-a-reverse-proxy).
+
+## Accounts for friends
+
+Instead of one shared guest password, every friend can get an account of their own under **System > Accounts for friends**: a name, a password and a role. They sign in with their name and password (the name field of the sign-in page stays empty for the owner and the guest password).
+
+- **Operator**: manages servers: console, settings, server properties, mods, backups, players, worlds, version changes. Operators cannot create or delete servers, change the network, notifications, CurseForge key or updates of WorldFoundry, see or change accounts, or sign other people out. The **System** page becomes an **Account** page with their own password and the activity of their servers.
+- **Guest**: like the guest password (start, stop and restart), but with a name of its own.
+
+Each account sees either every server (also ones created later) or only the servers ticked in its list; other servers do not show up anywhere for it, and requests to them answer `403 SERVER_FORBIDDEN`. A changed role or server list applies at once; a new password, and deleting the account, sign it out everywhere. Accounts need a login of the owner, like guest access. Every account can change its own password after signing in.
+
+The **Activity** section on the System page lists who signed in (and failed sign-ins with the address and the name tried) and every change made through the web interface or the API, with the account that made it, for 90 days. Operators see the entries of their servers on their Account page.
 
 ## HTTPS with a reverse proxy
 

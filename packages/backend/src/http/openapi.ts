@@ -9,7 +9,9 @@ import { PropertiesEntriesPatchSchema } from '../properties/catalog.js';
 import { PropertiesPatchSchema } from '../properties/typed.js';
 import { CreateServerSchema, UpdateServerSchema } from '../servers/schemas.js';
 import { VersionChangeSchema } from '../servers/version-change.js';
-import { PUBLIC_ROUTES, SESSION_COOKIE } from './auth.js';
+import { GuestPasswordSchema, LoginSchema, OwnPasswordSchema, PasswordChangeSchema, PUBLIC_ROUTES, SESSION_COOKIE } from './auth.js';
+import { CreateMemberSchema, UpdateMemberSchema } from '../auth/users.js';
+import { permits, type Principal } from './permissions.js';
 
 // GET /api/openapi.json: an OpenAPI 3.1 description built from the routes the application really registers, so it
 // cannot fall behind them. Request bodies are described where a route checks its body with one shared schema;
@@ -33,6 +35,12 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'PUT /api/system/notifications': NotificationSettingsSchema,
   'PUT /api/servers/:serverId/workshop': WorkshopSaveSchema,
   'PUT /api/servers/:serverId/ark-mods': ArkModsSaveSchema,
+  'POST /api/auth/login': LoginSchema,
+  'POST /api/auth/password': PasswordChangeSchema,
+  'PUT /api/auth/guest': GuestPasswordSchema,
+  'POST /api/auth/users': CreateMemberSchema,
+  'PATCH /api/auth/users/:userId': UpdateMemberSchema,
+  'POST /api/auth/me/password': OwnPasswordSchema,
 };
 
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
@@ -53,6 +61,14 @@ export function collectRoutes(app: FastifyInstance): RouteEntry[] {
   });
   return routes;
 }
+
+const SAMPLE_OPERATOR: Principal = { role: 'operator', kind: 'member', userId: 'x', name: 'x', servers: null };
+const SAMPLE_GUEST: Principal = { role: 'guest', kind: 'member', userId: 'x', name: 'x', servers: null };
+const rolesFor = (method: string, url: string): string[] => [
+  'owner',
+  ...(permits(SAMPLE_OPERATOR, method, url) ? ['operator'] : []),
+  ...(permits(SAMPLE_GUEST, method, url) ? ['guest'] : []),
+];
 
 // /api/servers/:serverId/mods/:modId → /api/servers/{serverId}/mods/{modId}
 const openApiPath = (url: string): string => url.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
@@ -84,6 +100,8 @@ export function buildOpenApi(routes: readonly RouteEntry[], version: string): Re
         default: { description: 'JSON answer; errors are { error: { code, message, details? } } (see docs/API.md)' },
       },
       ...(PUBLIC_ROUTES.has(key) ? { security: [] } : {}),
+      // who may call it: the owner always; operators and guests (accounts or the guest password) as listed
+      'x-worldfoundry-roles': PUBLIC_ROUTES.has(key) ? ['public'] : rolesFor(method, url),
     };
     (paths[openApiPath(url)] ??= {})[method.toLowerCase()] = operation;
   }

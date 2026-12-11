@@ -5,7 +5,7 @@ import { ServerEnv } from './server-env.js';
 interface Doc {
   openapi: string;
   info: { version: string };
-  paths: Record<string, Record<string, { operationId: string; tags: string[]; parameters?: Array<{ name: string; in: string }>; requestBody?: { content: Record<string, { schema: { properties?: Record<string, unknown> } }> }; security?: unknown[] }>>;
+  paths: Record<string, Record<string, { operationId: string; tags: string[]; parameters?: Array<{ name: string; in: string }>; requestBody?: { content: Record<string, { schema: { properties?: Record<string, unknown> } }> }; security?: unknown[]; 'x-worldfoundry-roles'?: string[] }>>;
 }
 
 let env: ServerEnv | null = null;
@@ -31,6 +31,12 @@ describe('OpenAPI description', () => {
     expect(doc.paths['/api/health']?.get?.security).toEqual([]);
     expect(doc.paths['/api/servers']?.get?.security).toBeUndefined();
     expect(doc.paths['/api/openapi.json']?.get).toBeDefined();
+    // who may call what
+    expect(doc.paths['/api/servers/{serverId}/start']?.post?.['x-worldfoundry-roles']).toEqual(['owner', 'operator', 'guest']);
+    expect(doc.paths['/api/servers/{serverId}']?.patch?.['x-worldfoundry-roles']).toEqual(['owner', 'operator']);
+    expect(doc.paths['/api/servers/{serverId}']?.delete?.['x-worldfoundry-roles']).toEqual(['owner']);
+    expect(doc.paths['/api/health']?.get?.['x-worldfoundry-roles']).toEqual(['public']);
+    expect(doc.paths['/api/auth/users']?.post?.requestBody).toBeDefined();
 
     // every schema of the table belongs to a real route, so the table cannot point at a renamed one
     for (const key of Object.keys(BODY_SCHEMAS)) {

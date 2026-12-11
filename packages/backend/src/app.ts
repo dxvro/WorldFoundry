@@ -28,6 +28,7 @@ import { registerPlayerRoutes } from './http/routes/players.js';
 import { registerServerRoutes } from './http/routes/servers.js';
 import { registerSystemRoutes } from './http/routes/system.js';
 import { registerUpdateRoutes } from './http/routes/update.js';
+import { registerActivityRoutes } from './http/routes/activity.js';
 import { registerWorldIoRoutes } from './http/routes/worldio.js';
 import { registerWebSocketRoutes } from './http/ws.js';
 import { readVersion } from './lib/version.js';
@@ -93,7 +94,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.setNotFoundHandler(frontend === null ? notFoundHandler : frontend.notFound);
   registerHostGuard(app, config.allowedHosts);
   registerOriginGuard(app, config.allowedOrigins);
-  registerAuth(app, services.auth);
+  registerAuth(app, services.auth, { users: services.users, activity: services.activity });
   // a new or reset password revokes the open sockets of the old sessions; the clients reconnect with their new cookie
   services.auth.onCredentialChange(() => {
     for (const client of app.websocketServer?.clients ?? []) client.close(4401, 'Session invalid');
@@ -121,6 +122,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerGamePlayerRoutes(app, services.gamePlayers);
   registerArkModRoutes(app, services.arkMods);
   registerWorldIoRoutes(app, context);
+  registerActivityRoutes(app, services.activity);
   registerOpenApiRoute(app, apiRoutes, context.version);
 
   // Boot sequence: recover whatever the last run left half done, then start the background services. The
@@ -138,6 +140,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     await recover('Incomplete Java runtimes were removed', () => services.java.cleanup());
     await recover('Interrupted backups were marked as failed', () => services.backups.recoverInterrupted());
     await services.auth.refresh();
+    await recover('Old activity entries were removed', () => services.activity.prune());
     await recover('Leftovers of world export and import could not be cleaned up', async () => {
       await services.exports.recoverInterrupted();
       await services.imports.recoverInterrupted();

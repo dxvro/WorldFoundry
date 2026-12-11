@@ -67,6 +67,8 @@ import { GameWorldService } from './worldio/game-world.js';
 import { CustomModsService } from './games/custom-mods.js';
 import { AsaAdapter } from './games/asa/adapter.js';
 import { ValheimAdapter } from './games/valheim/adapter.js';
+import { ActivityLog } from './activity/log.js';
+import { UserStore } from './auth/users.js';
 import { SevenDaysAdapter, type Telnet } from './games/sevendays/adapter.js';
 import { PalworldAdapter, type PalRest } from './games/palworld/adapter.js';
 import { TerrariaAdapter } from './games/terraria/adapter.js';
@@ -178,6 +180,9 @@ export interface Services {
   network: NetworkService;
   restart: RestartService;
   auth: Auth;
+  // accounts of friends and the log of who did what
+  users: UserStore;
+  activity: ActivityLog;
   // world export and import
   exports: ExportService;
   imports: ImportService;
@@ -412,8 +417,11 @@ export function createServices(options: ServiceOptions): Services {
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...options.players,
   });
+  const users = new UserStore(db, options.authOptions?.cost);
+  const activity = new ActivityLog(db, logger);
   const auth = new Auth({
     token: config.authToken,
+    users,
     store: new PasswordStore(db),
     sessions: new SessionStore(db),
     guestStore: new GuestPasswordStore(db),
@@ -546,5 +554,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, exports: exportsService, imports, gameWorlds, customMods };
+  return { lock, bus, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, users, activity, exports: exportsService, imports, gameWorlds, customMods };
 }

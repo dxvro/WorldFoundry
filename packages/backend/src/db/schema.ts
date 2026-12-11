@@ -1,6 +1,6 @@
-import { index, integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { GAME_IDS } from '../games/types.js';
-import { BACKUP_KINDS, SELF_UPDATE_RESULTS, BACKUP_STATUSES, DEPENDENCY_TYPES, INSTALL_STATES, LOADERS, MOD_SOURCES, UPDATE_STATUSES } from './enums.js';
+import { BACKUP_KINDS, SELF_UPDATE_RESULTS, BACKUP_STATUSES, DEPENDENCY_TYPES, INSTALL_STATES, LOADERS, MEMBER_ROLES, MOD_SOURCES, UPDATE_STATUSES } from './enums.js';
 
 export const servers = sqliteTable(
   'servers',
@@ -183,6 +183,42 @@ export const sessions = sqliteTable(
   (t) => [index('sessions_expires_idx').on(t.expiresAt)],
 );
 
+// Accounts of friends: each signs in with a name and an own password. The owner (password or AUTH_TOKEN of the
+// config file) is no row here. `servers` is a JSON list of server ids the account may see; null: all servers.
+export const users = sqliteTable(
+  'users',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    // lower-case name, unique: "Alex" and "alex" are one account
+    nameKey: text('name_key').notNull(),
+    passwordHash: text('password_hash').notNull(),
+    role: text('role', { enum: MEMBER_ROLES }).notNull(),
+    servers: text('servers'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+    lastLoginAt: integer('last_login_at', { mode: 'timestamp_ms' }),
+  },
+  (t) => [uniqueIndex('users_name_key_idx').on(t.nameKey)],
+);
+
+// Who did what: sign-ins and every change made through the API. Kept for ACTIVITY_KEEP_DAYS.
+export const activity = sqliteTable(
+  'activity',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    at: integer('at', { mode: 'timestamp_ms' }).notNull(),
+    // 'owner', 'guest' (the shared guest password), 'member', 'system' or 'anonymous' (a failed sign-in)
+    actorKind: text('actor_kind').notNull(),
+    actorName: text('actor_name'),
+    action: text('action').notNull(),
+    serverId: text('server_id'),
+    // JSON with what helps to read the entry (status code, the name tried at a failed sign-in, the address)
+    detail: text('detail'),
+  },
+  (t) => [index('activity_at_idx').on(t.at), index('activity_server_at_idx').on(t.serverId, t.at)],
+);
+
 export type Server = typeof servers.$inferSelect;
 export type NewServer = typeof servers.$inferInsert;
 export type Mod = typeof mods.$inferSelect;
@@ -193,5 +229,7 @@ export type ModUpdateLogEntry = typeof modUpdateLog.$inferSelect;
 export type NewModUpdateLogEntry = typeof modUpdateLog.$inferInsert;
 export type Backup = typeof backups.$inferSelect;
 export type NewBackup = typeof backups.$inferInsert;
+export type UserRow = typeof users.$inferSelect;
+export type ActivityRow = typeof activity.$inferSelect;
 export type UpdateHistoryRow = typeof updateHistory.$inferSelect;
 export type NewUpdateHistoryRow = typeof updateHistory.$inferInsert;

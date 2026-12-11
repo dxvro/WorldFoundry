@@ -1,3 +1,5 @@
+import { actorOf } from './auth.js';
+import { seesServer, type Principal } from './permissions.js';
 import websocket, { type WebSocket } from '@fastify/websocket';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -103,17 +105,21 @@ export function registerWebSocketRoutes(app: FastifyInstance, { services }: AppC
         socket.on('close', cleanup);
         socket.on('error', cleanup);
         socket.on('message', (data, isBinary) => {
-          handleMessage(socket, serverId, data, isBinary).catch((error: unknown) => {
+          handleMessage(socket, serverId, data, isBinary, request.principal).catch((error: unknown) => {
             app.log.error({ err: error, serverId }, 'WebSocket message could not be processed');
           });
         });
       },
     );
 
-    scope.get('/api/events', { websocket: true }, (socket) => {
+    scope.get('/api/events', { websocket: true }, (socket, request) => {
       const stopBeat = keepAlive(socket);
-      sendEvent(socket, { type: 'snapshot', serverTime: Date.now(), servers: manager.statuses() });
+      // an account limited to some servers hears only of those
+      const principal = request.principal;
+      const visible = (serverId: string): boolean => principal === null || seesServer(principal, serverId);
+      sendEvent(socket, { type: 'snapshot', serverTime: Date.now(), servers: manager.statuses().filter((entry) => visible(entry.serverId)) });
       const unsubscribe = bus.subscribe((event) => {
+        if ('serverId' in event && typeof event.serverId === 'string' && !visible(event.serverId)) return;
         sendEvent(socket, event);
       });
       let cleaned = false;
@@ -147,7 +153,7 @@ export function registerWebSocketRoutes(app: FastifyInstance, { services }: AppC
     return parsed.success ? parsed.data : { type: 'invalid', message: 'Unknown or incomplete message.' };
   }
 
-  async function handleMessage(socket: WebSocket, serverId: string, data: unknown, isBinary: boolean): Promise<void> {
+  async function handleMessage(socket: WebSocket, serverId: string, data: unknown, isBinary: boolean, principal: Principal | null): Promise<void> {
     const parsed = parseMessage(data, isBinary);
     if (parsed.type === 'invalid') {
       sendConsole(socket, errorMessage('INVALID_MESSAGE', parsed.message));
@@ -157,6 +163,7 @@ export function registerWebSocketRoutes(app: FastifyInstance, { services }: AppC
       try {
         await manager.sendCommand(serverId, parsed.command);
         sendConsole(socket, { type: 'ack', ...(parsed.id === undefined ? {} : { id: parsed.id }) });
+        await services.activity.record({ ...actorOf(principal), action: 'console.command', serverId, detail: { command: parsed.command.slice(0, 200) } });
       } catch (error) {
         if (error instanceof AppError) sendConsole(socket, errorMessage(error.code, error.message, parsed.id));
         else sendConsole(socket, errorMessage('INTERNAL_ERROR', 'The command could not be sent.', parsed.id));

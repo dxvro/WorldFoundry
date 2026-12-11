@@ -1,6 +1,7 @@
 import { LogOut, Play, RotateCw, Server, Square } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
+import { OwnPasswordSection } from '../components/AccountSettings';
 import { BrandMark } from '../components/Brand';
 import { Disclaimer } from '../components/Disclaimer';
 import { stateLabel } from '../components/status';
@@ -70,7 +71,7 @@ function GuestServer({ server, onChanged }: { server: GuestServerView; onChanged
 export function GuestHome(): ReactNode {
   const { t } = useI18n();
   const g = t.guest;
-  const { logout } = useAuth();
+  const { logout, name } = useAuth();
   const [tick, setTick] = useState(0);
   const servers = useQuery((signal) => authApi.guestServers(signal), [tick]);
   useEffect(() => {
@@ -93,7 +94,7 @@ export function GuestHome(): ReactNode {
       </header>
       <div className="space-y-1">
         <h1 className="text-xl">{g.title}</h1>
-        <p className="text-dim">{g.intro}</p>
+        <p className="text-dim">{name === null ? g.intro : g.introNamed(name)}</p>
       </div>
       {list === undefined ? (
         servers.error === null ? (
@@ -110,6 +111,7 @@ export function GuestHome(): ReactNode {
           ))}
         </ul>
       )}
+      {name === null ? null : <OwnPasswordSection />}
       <Disclaimer className="text-center" />
     </div>
   );

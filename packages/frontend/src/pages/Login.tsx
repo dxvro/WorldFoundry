@@ -1,4 +1,4 @@
-import { KeyRound, Lock } from 'lucide-react';
+import { KeyRound, Lock, UserRound } from 'lucide-react';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { Disclaimer } from '../components/Disclaimer';
@@ -12,6 +12,9 @@ export function Login(): ReactNode {
   const { t } = useI18n();
   const usesPassword = credential === 'password';
   const [token, setToken] = useState('');
+  const [username, setUsername] = useState('');
+  const nameId = useId();
+  const withName = username.trim() !== '';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [retryIn, setRetryIn] = useState(0);
@@ -30,7 +33,7 @@ export function Login(): ReactNode {
     setBusy(true);
     setError(null);
     try {
-      await login(token);
+      await login(token, username);
     } catch (cause) {
       setError(cause);
       setToken('');
@@ -55,9 +58,30 @@ export function Login(): ReactNode {
           <p className="text-dim">{usesPassword ? t.login.passwordIntro : t.login.tokenIntro}</p>
         </div>
         <div className="space-y-1.5">
+          <label htmlFor={nameId} className="label">
+            {t.login.nameLabel}
+          </label>
+          <div className="relative">
+            <UserRound aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
+            <input
+              id={nameId}
+              className="input pl-[34px]"
+              type="text"
+              name="username"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={32}
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+            />
+          </div>
+          <p className="hint">{t.login.nameHint}</p>
+        </div>
+        <div className="space-y-1.5">
           <div className="flex items-center gap-1">
             <label htmlFor={fieldId} className="label">
-              {usesPassword ? t.login.passwordLabel : t.login.tokenLabel}
+              {usesPassword || withName ? t.login.passwordLabel : t.login.tokenLabel}
             </label>
             <span className="text-xs text-bad" title={t.login.required} aria-hidden>
               *
