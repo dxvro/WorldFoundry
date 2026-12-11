@@ -42,6 +42,8 @@ export interface ModServiceOptions {
   lock?: KeyedLock;
   // backups per project kept in <mods|plugins>_backup
   backupKeep?: number;
+  // the user's CurseForge key, when one is set: CurseForge mods are then checked for updates and versions too
+  curseforgeAccess?: () => Promise<{ api: CurseForgeApi; apiKey: string } | null>;
 }
 
 export type { RemoveResult, SearchResponse };
@@ -76,6 +78,7 @@ export class ModService {
     const server = (await this.options.db.select().from(servers).where(eq(servers.id, serverId)))[0];
     if (server === undefined) throw new AppError(404, 'SERVER_NOT_FOUND', 'The server was not found.');
     const profile = requireLoaderProfile(server.loader);
+    const curseforge = (await this.options.curseforgeAccess?.()) ?? null;
     return {
       server,
       profile,
@@ -88,6 +91,7 @@ export class ModService {
         downloader: this.downloader,
         mcVersion: server.mcVersion,
         backupKeep: this.backupKeep,
+        curseforge: curseforge === null ? null : { ...curseforge, loader: server.loader },
         ...(this.options.logger === undefined ? {} : { logger: this.options.logger }),
       },
     };
@@ -152,7 +156,7 @@ export class ModService {
 
   // After the server was moved to another Minecraft version (the server row already names it): mods with a version
   // for it are updated, the others are switched off together with every mod that needs them, so the server can start.
-  // Files that are not from Modrinth stay as they are.
+  // Manual files stay as they are; CurseForge files are handled like Modrinth ones when a CurseForge key is set.
   adaptToVersion(serverId: string): Promise<ModVersionAdjustment> {
     return this.locked(serverId, true, async ({ env }) => {
       await scanServer(env);

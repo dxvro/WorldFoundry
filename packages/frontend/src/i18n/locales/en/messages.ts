@@ -98,6 +98,7 @@ export const messages: MessageTexts = {
   // ---- mod updates ----
   MOD_UPDATE_UNEXPECTED: 'Unexpected error during the update.',
   MOD_UPDATE_GONE: 'Mod no longer exists.',
+  MOD_UPDATE_CF_DEPENDENCIES: (p) => `The new file needs CurseForge projects that are not installed (${p.ids}). Please install them first.`,
   MOD_UPDATE_BACKUP_KEPT: (p) => `${p.reason} The original file is still in the backup folder (${p.backup}).`,
   // ---- mods: scan, toggle and install warnings ----
   MOD_SCAN_UNREADABLE: (p) => `File "${p.file}" could not be read and was skipped.`,

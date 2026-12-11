@@ -48,6 +48,11 @@ export class CurseForgeService {
     return { configured: false };
   }
 
+  // the key for background checks: null instead of an error when none is set
+  async optionalKey(): Promise<string | null> {
+    return this.settings.get(KEY_SETTING);
+  }
+
   async key(): Promise<string> {
     const key = await this.settings.get(KEY_SETTING);
     if (key === null) throw notConfigured();

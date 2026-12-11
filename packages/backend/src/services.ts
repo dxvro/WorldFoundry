@@ -332,6 +332,11 @@ export function createServices(options: ServiceOptions): Services {
     lock,
     logger,
     backupKeep: config.modBackupKeep,
+    // read at use: the CurseForge service is created further down
+    curseforgeAccess: async () => {
+      const apiKey = await curseforge.optionalKey();
+      return apiKey === null ? null : { api: curseforge.api, apiKey };
+    },
     ...(options.downloader === undefined ? {} : { downloader: options.downloader }),
   });
   hooks.modService = mods;

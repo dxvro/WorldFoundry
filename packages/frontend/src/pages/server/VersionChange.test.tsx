@@ -53,7 +53,7 @@ describe('changing the Minecraft version', () => {
     expect(within(mods).getByText('is updated to 0.15')).toBeInTheDocument();
     expect(within(mods).getByText('no version for it: is switched off')).toBeInTheDocument();
     expect(within(mods).getByText('needs Old Lib: is switched off')).toBeInTheDocument();
-    expect(within(mods).getByText('not from Modrinth: please check it yourself')).toBeInTheDocument();
+    expect(within(mods).getByText('cannot be checked (own file, or CurseForge without an API key): please check it yourself')).toBeInTheDocument();
 
     await user.click(within(box).getByRole('radio', { name: /Create a copy on the new version/ }));
     const nameField = within(box).getByLabelText('Name of the new server');

@@ -162,7 +162,7 @@ export const config = {
       update: (version: string) => `is updated to ${version}`,
       missing: 'no version for it: is switched off',
       dependent: (names: string) => `needs ${names}: is switched off`,
-      unknown: 'not from Modrinth: please check it yourself',
+      unknown: 'cannot be checked (own file, or CurseForge without an API key): please check it yourself',
     },
     modeLegend: 'What should happen?',
     inPlace: 'Update this server',

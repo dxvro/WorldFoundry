@@ -81,7 +81,7 @@ async function plan(env: CfEnv, modId: number, fileId: number | undefined, insta
   return items;
 }
 
-async function sha512Of(file: string): Promise<string> {
+export async function sha512Of(file: string): Promise<string> {
   const hash = createHash('sha512');
   await pipeline(createReadStream(file), hash);
   return hash.digest('hex');

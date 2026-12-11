@@ -221,6 +221,73 @@ describe('CurseForge for a server', () => {
   });
 });
 
+describe('CurseForge updates', () => {
+  type Updates = { updates: Array<{ projectId: string; newVersionId: string; newVersionNumber: string }> };
+  beforeEach(async () => {
+    expect((await call('PUT', '/api/system/curseforge', { apiKey: KEY })).status).toBe(200);
+  });
+
+  it('finds a newer file, swaps it and keeps the old one in the backup folder', async () => {
+    cf.add(mod(10, 'Alpha'), [{ file: file(101, 10, 'old'), content: 'old' }]);
+    expect((await call('POST', '/api/servers/s1/curseforge/install', { modId: 10 })).status).toBe(201);
+    // a newer release and a newer beta appear; only the release is offered after a release
+    cf.add(mod(10, 'Alpha'), [
+      { file: file(101, 10, 'old'), content: 'old' },
+      { file: file(105, 10, 'new'), content: 'new' },
+      { file: file(106, 10, 'beta', { releaseType: 2 }), content: 'beta' },
+    ]);
+    const checked = await call<Updates>('POST', '/api/servers/s1/mods/updates/check');
+    expect(checked.body.updates.map((entry) => [entry.projectId, entry.newVersionId])).toEqual([['cf:10', '105']]);
+
+    const applied = await call<{ results: Array<{ status: string }> }>('POST', '/api/servers/s1/mods/updates/apply', { projectIds: ['cf:10'] });
+    expect(applied.body.results.map((entry) => entry.status)).toEqual(['success']);
+    const dir = path.join(t.dir, 'servers', 's1');
+    expect(await readFile(path.join(dir, 'mods', 'mod-10-105.jar'), 'utf8')).toBe('new');
+    expect(await readFile(path.join(dir, 'mods_backup', 'mod-10-101.jar'), 'utf8')).toBe('old');
+    const listed = await call<{ mods: Array<{ versionId: string; fileName: string }> }>('GET', '/api/servers/s1/mods');
+    expect(listed.body.mods.map((row) => [row.versionId, row.fileName])).toEqual([['105', 'mod-10-105.jar']]);
+    expect((await call<Updates>('POST', '/api/servers/s1/mods/updates/check')).body.updates).toEqual([]);
+  });
+
+  it('refuses an update that needs a project the server does not have', async () => {
+    cf.add(mod(10, 'Alpha'), [{ file: file(101, 10, 'old'), content: 'old' }]);
+    await call('POST', '/api/servers/s1/curseforge/install', { modId: 10 });
+    cf.add(mod(10, 'Alpha'), [
+      { file: file(101, 10, 'old'), content: 'old' },
+      { file: file(105, 10, 'new', { dependencies: [{ modId: 77, relationType: 3 }] }), content: 'new' },
+    ]);
+    const applied = await call<{ results: Array<{ status: string; errorRef: { key: string } }> }>('POST', '/api/servers/s1/mods/updates/apply', {});
+    expect(applied.body.results).toMatchObject([{ status: 'failed', errorRef: { key: 'MOD_UPDATE_CF_DEPENDENCIES' } }]);
+    expect(await readFile(path.join(t.dir, 'servers', 's1', 'mods', 'mod-10-101.jar'), 'utf8')).toBe('old');
+  });
+
+  it('tells for another Minecraft version which files fit, need an update or are missing', async () => {
+    cf.add(mod(10, 'Alpha'), [{ file: file(101, 10, 'old', { gameVersions: ['1.21.1', '1.21.4'] }), content: 'old' }]);
+    cf.add(mod(20, 'Beta'), [{ file: file(201, 20, 'b') }].map((entry) => ({ ...entry, content: 'b' })));
+    cf.add(mod(30, 'Gamma'), [{ file: file(301, 30, 'g'), content: 'g' }]);
+    for (const id of [10, 20, 30]) await call('POST', '/api/servers/s1/curseforge/install', { modId: id });
+    cf.add(mod(20, 'Beta'), [
+      { file: file(201, 20, 'b'), content: 'b' },
+      { file: file(202, 20, 'b2', { gameVersions: ['1.21.4'] }), content: 'b2' },
+    ]);
+    const services = (app as unknown as { services: { mods: { compatibility: (id: string, target: string) => Promise<Array<{ name: string; status: string; newVersionNumber: string | null }>> } } }).services;
+    const result = await services.mods.compatibility('s1', '1.21.4');
+    expect(result.map((entry) => [entry.name, entry.status, entry.newVersionNumber])).toEqual([
+      ['Alpha', 'ok', null],
+      ['Beta', 'update', '20-202'],
+      ['Gamma', 'missing', null],
+    ]);
+  });
+
+  it('leaves CurseForge files unchecked without a key', async () => {
+    cf.add(mod(10, 'Alpha'), [{ file: file(101, 10, 'old'), content: 'old' }]);
+    await call('POST', '/api/servers/s1/curseforge/install', { modId: 10 });
+    await call('DELETE', '/api/system/curseforge');
+    const services = (app as unknown as { services: { mods: { compatibility: (id: string, target: string) => Promise<Array<{ status: string }>> } } }).services;
+    expect((await services.mods.compatibility('s1', '1.21.4')).map((entry) => entry.status)).toEqual(['unknown']);
+  });
+});
+
 describe('CurseForge client', () => {
   it('sends the key as x-api-key, maps a refused key and keeps the key out of the URL', async () => {
     const seen: Array<{ url: string; key: string | null }> = [];

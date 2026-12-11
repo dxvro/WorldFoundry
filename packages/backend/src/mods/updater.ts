@@ -7,6 +7,10 @@ import { modDependencies, modUpdateLog, mods, type Mod } from '../db/schema.js';
 import { AppError, errorMsg } from '../http/errors.js';
 import { msg, parseRef, serializeRef, type MessageRef, type Msg } from '../messages.js';
 import type { ModrinthApi, Version } from '../modrinth/types.js';
+import { CURSEFORGE_DOWNLOAD_HOSTS, HASH_ALGO, type CfFile } from '../curseforge/client.js';
+import { sha512Of } from './curseforge.js';
+import { cfVersionType, lookupCfFile, missingCfDependencies, newerCfFile, type CfAccess } from './curseforge-updates.js';
+import { downloadToTmp, sanitizeJarName } from './downloader.js';
 import { pruneModBackups } from './mod-backups.js';
 import { DISABLED_SUFFIX, diskNameOf, removeQuietly } from './files.js';
 import { lockedFileError, type ModLogger } from './fs-errors.js';
@@ -15,6 +19,7 @@ import {
   assertDestinationsFree,
   contentDirOf,
   downloadItems,
+  tmpDirOf,
   insertDependencyRows,
   insertPlannedMods,
   moveAll,
@@ -37,14 +42,13 @@ export interface UpdateEnv extends InstallEnv {
   // backups per project that stay in <mods|plugins>_backup after an update
   backupKeep?: number;
   logger?: ModLogger;
+  // the user's CurseForge key; without it, CurseForge mods are not checked
+  curseforge?: CfAccess | null;
 }
 
 export type { UpdateCandidate, UpdateResult };
 
-interface InternalCandidate {
-  info: UpdateCandidate;
-  version: Version;
-}
+type InternalCandidate = { info: UpdateCandidate; version: Version; cfFile?: undefined } | { info: UpdateCandidate; version?: undefined; cfFile: CfFile };
 
 export async function loadResolverContext(env: UpdateEnv): Promise<ResolverContext> {
   const installed = await env.db.select().from(mods).where(eq(mods.serverId, env.serverId));
@@ -65,10 +69,35 @@ export async function loadResolverContext(env: UpdateEnv): Promise<ResolverConte
 }
 
 async function findCandidates(env: UpdateEnv): Promise<InternalCandidate[]> {
-  const rows = (await env.db.select().from(mods).where(eq(mods.serverId, env.serverId))).filter(
-    // only Modrinth mods are checked; CurseForge and manual files are not
-    (row): row is Mod & { projectId: string } => row.projectId !== null && row.source === 'modrinth',
-  );
+  const all = await env.db.select().from(mods).where(eq(mods.serverId, env.serverId));
+  // manual files cannot be checked; CurseForge files only with the user's key
+  const rows = all.filter((row): row is Mod & { projectId: string } => row.projectId !== null && row.source === 'modrinth');
+  const out = await findModrinthCandidates(env, rows);
+  const access = env.curseforge;
+  if (access === null || access === undefined) return out;
+  for (const row of all) {
+    if (row.source !== 'curseforge' || row.projectId === null) continue;
+    const file = await newerCfFile(access, row, env.mcVersion);
+    if (file === null) continue;
+    out.push({
+      cfFile: file,
+      info: {
+        modId: row.id,
+        projectId: row.projectId,
+        name: row.name,
+        currentVersionId: row.versionId ?? '',
+        currentVersionNumber: row.versionNumber ?? '',
+        newVersionId: String(file.id),
+        newVersionNumber: file.displayName,
+        versionType: cfVersionType(file),
+        newFileName: file.fileName,
+      },
+    });
+  }
+  return out;
+}
+
+async function findModrinthCandidates(env: UpdateEnv, rows: Array<Mod & { projectId: string }>): Promise<InternalCandidate[]> {
   if (rows.length === 0) return [];
   const hashes = rows.map((row) => row.sha512);
   const current = await env.modrinth.versionFilesByHash(hashes);
@@ -117,6 +146,13 @@ export async function checkCompatibility(env: UpdateEnv, target: string): Promis
   const byId = new Map<string, ModCompatibility>();
   for (const row of rows) {
     const base = { modId: row.id, name: row.name, fileName: row.fileName, enabled: row.enabled, requires: [] as string[] };
+    if (row.source === 'curseforge' && env.curseforge !== null && env.curseforge !== undefined) {
+      const lookup = await lookupCfFile(env.curseforge, row, target);
+      if (lookup !== null) {
+        byId.set(row.id, lookup.status === 'update' ? { ...base, status: 'update', newVersionNumber: lookup.file.displayName } : { ...base, status: lookup.status, newVersionNumber: null });
+        continue;
+      }
+    }
     if (row.projectId === null || row.source !== 'modrinth') {
       byId.set(row.id, { ...base, status: 'unknown', newVersionNumber: null });
       continue;
@@ -223,7 +259,7 @@ async function pruneBackups(env: UpdateEnv, justCreated: string): Promise<void> 
   }
 }
 
-async function applyOne(env: UpdateEnv, candidate: InternalCandidate): Promise<UpdateResult> {
+async function applyOne(env: UpdateEnv, candidate: InternalCandidate & { version: Version }): Promise<UpdateResult> {
   const info = candidate.info;
   const mod = (await env.db.select().from(mods).where(eq(mods.id, info.modId)))[0];
   if (mod === undefined) return { modId: info.modId, name: info.name, status: 'failed', ...errorFields(msg('MOD_UPDATE_GONE')) };
@@ -318,7 +354,7 @@ export async function applyUpdates(env: UpdateEnv, projectIds?: readonly string[
     (candidate) => projectIds === undefined || projectIds.includes(candidate.info.projectId),
   );
   const results: UpdateResult[] = [];
-  for (const candidate of candidates) results.push(await applyOne(env, candidate));
+  for (const candidate of candidates) results.push(candidate.cfFile === undefined ? await applyOne(env, candidate) : await applyCurseForgeOne(env, candidate.info, candidate.cfFile));
   return results;
 }
 
@@ -330,4 +366,76 @@ export async function listUpdateLog(env: Pick<UpdateEnv, 'db' | 'serverId'>, lim
     .orderBy(desc(modUpdateLog.createdAt), desc(modUpdateLog.id))
     .limit(limit);
   return rows.map((row) => ({ ...row, errorRef: parseRef(row.errorRef) }));
+}
+
+// A CurseForge file is swapped like a Modrinth one: download and check it, move the old file into the backup folder,
+// put the new one in its place (a switched-off mod stays switched off). New required projects are not installed on
+// the way: such an update is refused, so the server never ends up with a missing dependency.
+async function applyCurseForgeOne(env: UpdateEnv, info: UpdateCandidate, file: CfFile): Promise<UpdateResult> {
+  const mod = (await env.db.select().from(mods).where(eq(mods.id, info.modId)))[0];
+  if (mod === undefined) return { modId: info.modId, name: info.name, status: 'failed', ...errorFields(msg('MOD_UPDATE_GONE')) };
+  const rows = await env.db.select().from(mods).where(eq(mods.serverId, env.serverId));
+  const missing = missingCfDependencies(file, new Set(rows.map((row) => row.projectId).filter((id): id is string => id !== null)));
+  if (missing.length > 0) {
+    const message = msg('MOD_UPDATE_CF_DEPENDENCIES', { ids: missing.join(', ') });
+    await writeLog(env, info, mod, 'failed', { error: message });
+    return { modId: mod.id, name: mod.name, status: 'failed', ...errorFields(message) };
+  }
+  let tmp: string | null = null;
+  let backupFull: string | null = null;
+  let placed: string | null = null;
+  const oldPath = path.join(contentDirOf(env), diskNameOf(mod));
+  try {
+    const name = sanitizeJarName(file.fileName);
+    const sha1 = file.hashes.find((hash) => hash.algo === HASH_ALGO.sha1)?.value;
+    if (sha1 === undefined || file.downloadUrl === null) throw new AppError(502, 'DOWNLOAD_HASH_MISMATCH', 'No checksum is available for the file.');
+    if (name !== mod.fileName && rows.some((row) => row.id !== mod.id && (row.fileName === name || row.fileName === `${name}${DISABLED_SUFFIX}`))) {
+      throw new AppError(409, 'FILE_EXISTS', `The file "${name}" already exists in the server folder.`, undefined, { file: name });
+    }
+    tmp = await downloadToTmp(
+      { url: file.downloadUrl, fileName: name, hash: { algorithm: 'sha1', value: sha1 }, size: file.fileLength, allowedHosts: CURSEFORGE_DOWNLOAD_HOSTS },
+      tmpDirOf(env),
+      env.downloader,
+    );
+    const sha512 = await sha512Of(tmp);
+    const backupDirPath = path.join(env.serverDir, env.profile.backupDir);
+    await mkdir(backupDirPath, { recursive: true });
+    const taken = await access(path.join(backupDirPath, diskNameOf(mod))).then(
+      () => true,
+      () => false,
+    );
+    const backupPath = path.join(backupDirPath, backupName(mod, taken));
+    await rename(oldPath, backupPath);
+    backupFull = backupPath;
+    const target = path.join(contentDirOf(env), `${name}${mod.enabled ? '' : DISABLED_SUFFIX}`);
+    await rename(tmp, target);
+    placed = target;
+    tmp = null;
+    const backupRelative = path.join(env.profile.backupDir, path.basename(backupFull)).replaceAll('\\', '/');
+    await env.db.transaction(async (tx) => {
+      await tx
+        .update(mods)
+        .set({ versionId: String(file.id), versionNumber: file.displayName, fileName: name, sha512, sizeBytes: file.fileLength, updatedAt: new Date() })
+        .where(eq(mods.id, mod.id));
+      await tx.insert(modUpdateLog).values(logValues(env, info, mod, 'success', { backupPath: backupRelative, toFileName: name }));
+    });
+    await pruneBackups(env, backupFull);
+    return { modId: mod.id, name: mod.name, status: 'success' };
+  } catch (error) {
+    let status: UpdateStatus = 'failed';
+    let message = errorText(env, mod, error);
+    if (backupFull !== null) {
+      status = 'rolled_back';
+      if (placed !== null) await removeQuietly(placed);
+      try {
+        await rename(backupFull, oldPath);
+      } catch {
+        message = msg('MOD_UPDATE_BACKUP_KEPT', { reason: message, backup: path.basename(backupFull) });
+      }
+    }
+    await writeLog(env, info, mod, status, { error: message, backupPath: null });
+    return { modId: mod.id, name: mod.name, status, ...errorFields(message) };
+  } finally {
+    if (tmp !== null) await removeQuietly(tmp);
+  }
 }
