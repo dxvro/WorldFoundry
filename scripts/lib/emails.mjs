@@ -16,7 +16,7 @@ export const ALLOWED_IN_FILES = new Set([
 const PLACEHOLDER_DOMAIN = /(^|\.)(example\.(com|org|net)|invalid|test|localhost|example)$/i;
 
 // Who may be named as author, committer or co-author of a commit
-// support@github.com: the "Signed-off-by" line of commits GitHub's own bots (Dependabot) write
+// the support address of GitHub: the "Signed-off-by" line of commits that GitHub's own bots (Dependabot) write
 const NOREPLY = /^(?:[0-9]+\+)?[A-Za-z0-9-]+@users\.noreply\.github\.com$|^noreply@github\.com$|^support@github\.com$|^noreply@anthropic\.com$/;
 
 const ADDRESS = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
