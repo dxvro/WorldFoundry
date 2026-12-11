@@ -78,11 +78,11 @@ describe('the newer games', () => {
     await user.clear(times);
     await user.type(times, '16:00, 4:00, banana');
     expect(screen.getByText(/Please enter the times as hours and minutes/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save restart times' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save restarts and limits' })).toBeDisabled();
     await user.clear(times);
     await user.type(times, '16:00, 4:00');
     await user.selectOptions(screen.getByLabelText('Warn the players'), '10 minutes before');
-    await user.click(screen.getByRole('button', { name: 'Save restart times' }));
+    await user.click(screen.getByRole('button', { name: 'Save restarts and limits' }));
     await waitFor(() => expect(api.callsTo('PATCH /api/servers/srv-1')).toHaveLength(1));
     const body = api.callsTo('PATCH /api/servers/srv-1')[0]?.body as { restartSchedule: { times: string[]; warnMinutes: number; timeZone: string } };
     expect(body.restartSchedule).toMatchObject({ times: ['04:00', '16:00'], warnMinutes: 10 });

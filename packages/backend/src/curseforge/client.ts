@@ -106,7 +106,7 @@ export class CurseForgeClient implements CurseForgeApi {
     }
     if (response.status === 404) throw new AppError(404, 'CURSEFORGE_NOT_FOUND', 'The project or file was not found on CurseForge.');
     if (response.status === 429) throw new AppError(503, 'CURSEFORGE_RATE_LIMITED', 'CurseForge is limiting requests at the moment. Please try again later.');
-    if (!response.ok) throw new AppError(502, 'UPSTREAM_ERROR', `CurseForge responded with HTTP ${response.status}.`, undefined, { host: HOST });
+    if (!response.ok) throw new AppError(502, 'UPSTREAM_ERROR', `CurseForge responded with HTTP ${response.status}.`, undefined, { host: HOST, status: response.status });
     let body: unknown;
     try {
       body = await response.json();

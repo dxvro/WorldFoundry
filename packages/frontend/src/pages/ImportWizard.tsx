@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, ExternalLink, Rocket } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { InstallPanel } from '../components/InstallPanel';
 import { LOADER_LABEL } from '../components/status';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Toggle, cx } from '../components/ui';
@@ -152,8 +152,10 @@ export function ImportWizard(): ReactNode {
   }, [t]);
 
   // the proposal of the analysis fills the choices once per uploaded archive
+  const proposedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (analysis === null || jobId === null) return;
+    if (analysis === null || jobId === null || proposedFor.current === jobId) return;
+    proposedFor.current = jobId;
     setName((analysis.world.levelName ?? getCurrentDictionary().import.defaultWorldName).slice(0, NAME_MAX));
     setLoader(analysis.proposal.loader);
     setMcVersion(analysis.proposal.mcVersion ?? '');
@@ -161,7 +163,7 @@ export function ImportWizard(): ReactNode {
     setImportConfig(analysis.config.items.length > 0 || analysis.config.properties);
     setAcknowledged([]);
     setStep('review');
-  }, [jobId, analysis === null]);
+  }, [jobId, analysis]);
 
   const mcVersions = useQuery((signal) => systemApi.mcVersions(loader as Loader, snapshots, signal), [loader, snapshots], loader !== null && step === 'review');
   const needsLoaderVersion = loader !== null && loader !== 'vanilla';

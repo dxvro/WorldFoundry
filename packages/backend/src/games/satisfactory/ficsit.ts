@@ -64,7 +64,7 @@ export class FicsitClient implements FicsitApi {
     } catch {
       throw new AppError(502, 'UPSTREAM_UNREACHABLE', 'ficsit.app cannot be reached. Please check the internet connection.', undefined, { host: 'api.ficsit.app' });
     }
-    if (!response.ok) throw new AppError(502, 'UPSTREAM_ERROR', `ficsit.app responded with HTTP ${response.status}.`, undefined, { host: 'api.ficsit.app' });
+    if (!response.ok) throw new AppError(502, 'UPSTREAM_ERROR', `ficsit.app responded with HTTP ${response.status}.`, undefined, { host: 'api.ficsit.app', status: response.status });
     const parsed = z.object({ data: schema }).safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new AppError(502, 'UPSTREAM_INVALID', 'ficsit.app returned data in an unexpected format.', undefined, { host: 'api.ficsit.app' });
     return parsed.data.data;

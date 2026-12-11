@@ -111,6 +111,10 @@ describe('accounts', () => {
     expect((await env.call('GET', `/api/servers/${a.id}`, undefined, ann)).status).toBe(200);
     expect((await env.call('GET', `/api/servers/${b.id}`, undefined, ann)).body).toMatchObject({ error: { code: 'SERVER_FORBIDDEN' } });
     expect((await env.call('PATCH', `/api/servers/${a.id}`, { name: 'Alpha 2' }, ann)).status).toBe(200);
+    // what decides which program runs stays with the owner
+    expect((await env.call('PATCH', `/api/servers/${a.id}`, { extraJvmArgs: '-XX:OnOutOfMemoryError=calc' }, ann)).body).toMatchObject({ error: { code: 'OWNER_ONLY_SETTING' } });
+    expect((await env.call('PATCH', `/api/servers/${a.id}`, { javaPath: '/bin/java' }, ann)).body).toMatchObject({ error: { code: 'OWNER_ONLY_SETTING' } });
+    expect((await env.call('POST', `/api/servers/${a.id}/custom-mods`, undefined, ann)).body).toMatchObject({ error: { code: 'ACCOUNT_FORBIDDEN' } });
     expect((await env.call('DELETE', `/api/servers/${a.id}?confirm=true`, undefined, ann)).body).toMatchObject({ error: { code: 'ACCOUNT_FORBIDDEN' } });
     expect((await env.call('GET', '/api/auth/users', undefined, ann)).status).toBe(403);
     expect((await env.call('GET', '/api/system/usage', undefined, ann)).status).toBe(403);

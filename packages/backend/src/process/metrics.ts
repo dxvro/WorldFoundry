@@ -23,7 +23,7 @@ const run = (file: string, args: readonly string[]): Promise<string> =>
   new Promise((resolve, reject) => {
     execFile(file, [...args], { windowsHide: true, timeout: 20_000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
       if (error === null) resolve(stdout);
-      else reject(error);
+      else reject(new Error(error.message, { cause: error }));
     });
   });
 

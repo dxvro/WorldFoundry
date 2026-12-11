@@ -23,7 +23,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('memory and CPU limits', () => {
-  it('saves both limits, and empty fields as no limit', async () => {
+  it('saves both limits, and only what differs from the stored values', async () => {
     setup();
     const user = userEvent.setup();
     render(<App />);
@@ -31,13 +31,14 @@ describe('memory and CPU limits', () => {
     const cpu = screen.getByLabelText('CPU limit (%)');
     await user.type(memory, '6144');
     await user.type(cpu, '150');
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-    expect(await screen.findByText('The limits are saved.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save restarts and limits' }));
+    await waitFor(() => expect(api.callsTo('PATCH /api/servers/srv-1')).toHaveLength(1));
     expect(api.callsTo('PATCH /api/servers/srv-1').map((call) => call.body)).toEqual([{ memoryLimitMb: 6144, cpuLimitPercent: 150 }]);
 
+    // the stored server (no limits) did not change in this fake: an emptied memory field equals it and is not sent
     await user.clear(memory);
-    await user.click(screen.getByRole('button', { name: 'Save limits' }));
-    await waitFor(() => expect(api.callsTo('PATCH /api/servers/srv-1').at(-1)?.body).toEqual({ memoryLimitMb: null, cpuLimitPercent: 150 }));
+    await user.click(screen.getByRole('button', { name: 'Save restarts and limits' }));
+    await waitFor(() => expect(api.callsTo('PATCH /api/servers/srv-1').at(-1)?.body).toEqual({ cpuLimitPercent: 150 }));
   });
 
   it('does not save values out of range', async () => {
@@ -46,7 +47,7 @@ describe('memory and CPU limits', () => {
     render(<App />);
     await user.type(await screen.findByLabelText('CPU limit (%)'), '5');
     expect(screen.getByText(/Please enter whole numbers/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save limits' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save restarts and limits' })).toBeDisabled();
   });
 
   it('says why limits do not work on this computer', async () => {

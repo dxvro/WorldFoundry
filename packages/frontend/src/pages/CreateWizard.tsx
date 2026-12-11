@@ -113,7 +113,7 @@ export function CreateWizard(): ReactNode {
   const { t } = useI18n();
   const { navigate } = useRouter();
   const { state, refresh } = useLive();
-  const existing = state.servers ?? [];
+  const existing = useMemo(() => state.servers ?? [], [state.servers]);
 
   const loaders = useQuery(() => systemApi.loaders(), []);
   const system = useQuery((signal) => systemApi.system(false, signal), []);

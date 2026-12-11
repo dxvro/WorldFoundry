@@ -46,6 +46,10 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Lint
+        if: runner.os == 'Linux'
+        run: npm run lint
+
       - name: Tests
         run: npm test
 

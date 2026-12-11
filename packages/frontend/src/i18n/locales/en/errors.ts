@@ -16,6 +16,15 @@ const sizeMb = (mb: number): string => (mb >= 1024 ? `${(mb / 1024).toLocaleStri
 const named = (details: Details): string | undefined => text(opt(details, 'name'));
 const levelOf = (details: Details): number | undefined => num(opt(details, 'level'));
 
+// what an HTTP status of another service usually means for the owner
+const upstreamHint = (status: number): string => {
+  if (status === 401 || status === 403) return 'The service refused the request: an API key may be missing or wrong.';
+  if (status === 404) return 'The file or entry no longer exists there.';
+  if (status === 429) return 'Too many requests: please wait a few minutes and try again.';
+  if (status >= 500) return 'The service has a problem of its own; please try again later.';
+  return '';
+};
+
 const seconds = (details: Details): number => num(details.seconds) ?? num(opt(details, 'retryAfterSeconds')) ?? 0;
 
 // names of a list of { name } objects, e.g. the dependents of a mod or the servers that use a Java runtime
@@ -57,6 +66,7 @@ export const errors = {
     GUEST_FORBIDDEN: 'Guests can only start, stop and restart servers.',
     ACCOUNT_FORBIDDEN: 'Your account may not do this. Ask the owner of WorldFoundry.',
     SERVER_FORBIDDEN: 'Your account has no access to this server.',
+    OWNER_ONLY_SETTING: 'Only the owner of WorldFoundry can change the Java program and its options.',
     INVALID_LOGIN: 'The name or the password is wrong.',
     ACCOUNTS_NEED_LOGIN: 'Accounts need a login: set a password for WorldFoundry first.',
     ACCOUNT_PASSWORD_SAME: 'The password of an account must differ from the owner password.',
@@ -351,8 +361,12 @@ export const errors = {
       text(p.host) === undefined ? 'The download address for the update is not allowed.' : `The download address for the update ("${p.host}") is not allowed.`,
     UPLOAD_ABORTED: 'The upload was cancelled.',
     UPLOAD_EMPTY: 'No file was transferred.',
-    UPSTREAM_ERROR: (p: Details) =>
-      text(p.host) === undefined ? 'An external service responded with an error.' : `The service "${p.host}" responded with an error.`,
+    UPSTREAM_ERROR: (p: Details) => {
+      const host = text(p.host);
+      const status = num(opt(p, 'status'));
+      const who = host === undefined ? 'An external service' : `The service "${host}"`;
+      return status === undefined ? `${who} responded with an error.` : `${who} responded with HTTP ${status}. ${upstreamHint(status)}`.trim();
+    },
     UPSTREAM_INVALID: (p: Details) =>
       text(p.host) === undefined ? 'An external service returned data in an unexpected format.' : `The service "${p.host}" returned data in an unexpected format.`,
     UPSTREAM_TIMEOUT: (p: Details) => (text(p.host) === undefined ? 'An external service did not respond in time.' : `The service "${p.host}" did not respond in time.`),

@@ -46,7 +46,7 @@ export async function ensureProton(root: string, ctx: InstallContext, fetcher: t
   const release = (await (await fetchAllowed(RELEASES, HOSTS, options, { Accept: 'application/vnd.github+json' })).json().catch(() => null)) as { tag_name?: unknown; assets?: ReleaseAsset[] } | null;
   const tarball = release?.assets?.find((asset) => ASSET.test(asset.name));
   const sums = release?.assets?.find((asset) => asset.name === tarball?.name.replace(/\.tar\.gz$/, '.sha512sum'));
-  if (tarball === undefined || sums === undefined) throw new AppError(502, 'UPSTREAM_UNREACHABLE', 'The GE-Proton release on GitHub could not be read.', undefined, { service: 'github.com' });
+  if (tarball === undefined || sums === undefined) throw new AppError(502, 'UPSTREAM_UNREACHABLE', 'The GE-Proton release on GitHub could not be read.', undefined, { host: 'github.com' });
   const sumText = await (await fetchAllowed(sums.browser_download_url, HOSTS, options)).text();
   const sha512 = /^([0-9a-f]{128})\s/m.exec(sumText)?.[1];
   if (sha512 === undefined) throw new AppError(502, 'DOWNLOAD_HASH_MISMATCH', 'The checksum file of GE-Proton is invalid.');

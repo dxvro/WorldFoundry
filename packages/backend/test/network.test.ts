@@ -47,7 +47,7 @@ describe('detecting the addresses of this machine', () => {
   });
 
   it('builds the access URLs from the bind address', () => {
-    const detected = detectAddresses(cases[0]?.interfaces as Interfaces);
+    const detected = detectAddresses(cases[0]?.interfaces);
     expect(accessUrls('0.0.0.0', 3000, detected)).toEqual(['http://192.168.178.20:3000']);
     expect(accessUrls('192.168.178.20', 3100, detected)).toEqual(['http://192.168.178.20:3100']);
     expect(accessUrls('127.0.0.1', 3000, detected)).toEqual(['http://127.0.0.1:3000', 'http://localhost:3000']);

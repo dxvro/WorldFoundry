@@ -169,9 +169,9 @@ export class TerrariaAdapter implements GameAdapter {
     const fetcher = this.options.fetch ?? fetch;
     ctx.progress('resolve', null, msg('INSTALL_STEP_RESOLVE'));
     const response = await fetcher(TERRARIA_LIST_URL, { signal: ctx.signal }).catch(() => null);
-    const names = response?.ok === true ? ((await response.json().catch(() => null)) as unknown) : null;
+    const names: unknown = response?.ok === true ? await response.json().catch(() => null) : null;
     const fileName = Array.isArray(names) ? names.find((name): name is string => typeof name === 'string' && /^terraria-server-\d{3,6}\.zip$/.test(name)) : undefined;
-    if (fileName === undefined) throw new AppError(502, 'UPSTREAM_UNREACHABLE', 'The list of Terraria servers on terraria.org could not be read.', undefined, { service: 'terraria.org' });
+    if (fileName === undefined) throw new AppError(502, 'UPSTREAM_UNREACHABLE', 'The list of Terraria servers on terraria.org could not be read.', undefined, { host: 'terraria.org' });
     const version = /(\d+)\.zip$/.exec(fileName)?.[1] ?? '';
     ctx.log(`terraria.org: ${fileName}`);
     const tmp = path.join(this.options.tmpDir, `terraria-${server.id}`);

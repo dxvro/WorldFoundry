@@ -45,6 +45,8 @@ export function useQuery<T>(load: (signal: AbortSignal) => Promise<T>, deps: Dep
         setLoading(false);
       });
     return () => controller.abort();
+    // the caller names what the request depends on, like the deps of useEffect itself
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick, enabled]);
 
   const reload = useCallback(() => setTick((value) => value + 1), []);

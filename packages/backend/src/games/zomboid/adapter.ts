@@ -277,7 +277,7 @@ export class ZomboidAdapter implements GameAdapter {
       if (!Array.isArray(config.vmArgs) || !config.vmArgs.every((value) => typeof value === 'string')) {
         throw new AppError(409, 'SERVER_FILES_MISSING', 'ProjectZomboid64.json has no valid vmArgs. Please start the installation again.');
       }
-      config.vmArgs = [...(config.vmArgs as string[]).filter((value) => !/^-Xm[sx]/.test(value)), ...memory];
+      config.vmArgs = [...config.vmArgs.filter((value) => !/^-Xm[sx]/.test(value)), ...memory];
       await writeFile(json, `${JSON.stringify(config, null, 2)}\n`);
       command = '/bin/bash';
       args = [start, ...gameArgs];

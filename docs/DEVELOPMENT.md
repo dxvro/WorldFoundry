@@ -31,6 +31,7 @@ npm install
 ```
 npm run dev          # backend (tsx watch, port 3000) and Vite dev server (port 5173) together
 npm run typecheck    # TypeScript check of backend and frontend including tests
+npm run lint         # eslint with type information: unhandled promises, React hooks, unsafe comparisons
 npm test             # tests of backend and frontend (vitest, without network and without Java)
 npm run db:generate  # generate a new migration from src/db/schema.ts
 ```
@@ -83,4 +84,4 @@ ISCC.exe /DAppVersion=0.1.0 installer\windows\worldfoundry.iss
 
 `scripts/deploy-vm.sh <user@host>` builds the Linux package, copies it to the machine with `scp` and runs `install.sh` there over `ssh`, exactly as a user would. The first run adds `--open-firewall`; later runs update the installation and keep data and configuration. `--skip-build` reuses the last package, `--arch arm64` deploys the ARM build, and options after `--` go to `install.sh`. Set up a key first (`ssh-copy-id <user@host>`) and run the script in a real terminal, because `sudo` on the machine asks for the password. SteamCMD games also need `sudo apt install lib32gcc-s1` on the machine.
 
-The GitHub workflows (`.github/workflows/ci.yml` and `release.yml`) check every push (typecheck, tests, build, package build, and on Ubuntu additionally a real installation with `install.sh`) and, on a tag `v<version>`, produce all three packages including the installer and create a GitHub release. The tag must match the version in `packages/backend/package.json`. The signing of releases is described in [UPDATES.md](UPDATES.md#how-the-owner-publishes-an-update).
+The GitHub workflows (`.github/workflows/ci.yml` and `release.yml`) check every push (typecheck, lint, tests, build, package build, and on Ubuntu additionally a real installation with `install.sh`) and, on a tag `v<version>`, produce all three packages including the installer and create a GitHub release. The tag must match the version in `packages/backend/package.json`, and the tagged commit must have passed its CI run on `main` first: the release waits for that run (up to two hours) and does not run the tests a second time. Push to `main`, wait for CI, then push the tag. The signing of releases is described in [UPDATES.md](UPDATES.md#how-the-owner-publishes-an-update).

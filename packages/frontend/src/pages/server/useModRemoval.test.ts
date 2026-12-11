@@ -48,7 +48,7 @@ describe('MOD_REQUIRED_BY_OTHERS flow', () => {
   });
 
   it('removes directly when nothing depends on the mod', async () => {
-    removeMock.mockResolvedValueOnce({ removed: { ...mod }, orphaned: [] } as never);
+    removeMock.mockResolvedValueOnce({ removed: { ...mod }, orphaned: [] });
     const { result } = renderHook(() => useModRemoval('srv', vi.fn()));
     act(() => result.current.open(mod));
     await act(() => result.current.confirm());

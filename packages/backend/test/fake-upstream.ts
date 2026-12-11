@@ -174,7 +174,7 @@ export class FakeUpstream {
   }
 
   readonly fetch: typeof fetch = async (input, init) => {
-    const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : (input as Request).url);
+    const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url);
     this.requests.push(url);
     this.headers.push(Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>)));
     if (this.down) throw new TypeError('fetch failed');

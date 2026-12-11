@@ -76,7 +76,7 @@ export class SteamWorkshopClient implements WorkshopApi {
     } catch {
       throw new AppError(502, 'UPSTREAM_UNREACHABLE', 'The Steam Workshop cannot be reached. Please check the internet connection.', undefined, { host: 'api.steampowered.com' });
     }
-    if (!response.ok) throw new AppError(502, 'UPSTREAM_ERROR', `The Steam Workshop responded with HTTP ${response.status}.`, undefined, { host: 'api.steampowered.com' });
+    if (!response.ok) throw new AppError(502, 'UPSTREAM_ERROR', `The Steam Workshop responded with HTTP ${response.status}.`, undefined, { host: 'api.steampowered.com', status: response.status });
     const parsed = ResponseSchema.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new AppError(502, 'UPSTREAM_INVALID', 'The Steam Workshop returned data in an unexpected format.', undefined, { host: 'api.steampowered.com' });
     const byId = new Map(parsed.data.response.publishedfiledetails.map((detail) => [detail.publishedfileid, detail]));

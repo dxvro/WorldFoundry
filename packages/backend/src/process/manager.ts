@@ -576,7 +576,7 @@ export class ProcessManager implements ServerRuntimeGuard {
     const instance = this.instanceOf(serverId);
     if (instance.active) return;
     const failure = typeof reason === 'string' ? { text: reason, ref: null } : reason;
-    this.pushSystem(instance, failure.ref === null ? `The server could not be started: ${failure.text}` : msg('START_FAILED_REASON', { reason: failure as Msg }));
+    this.pushSystem(instance, failure.ref === null ? `The server could not be started: ${failure.text}` : msg('START_FAILED_REASON', { reason: failure }));
     this.update(instance, { state: 'crashed', pid: null, exitCode: null, ...statusMessage(reason) });
   }
 
@@ -893,7 +893,7 @@ export class ProcessManager implements ServerRuntimeGuard {
     const child = instance.child;
     const tick = (): void => {
       if (instance.child !== child || instance.status.state !== 'starting') return;
-      ready()
+      void ready()
         .catch(() => false)
         .then((ok) => {
           if (instance.child !== child) return;

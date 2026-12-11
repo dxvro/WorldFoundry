@@ -129,7 +129,7 @@ export async function readJarMeta(jarPath: string): Promise<JarMeta> {
   const read = (name: string): Promise<Buffer | null> => readZipFile(jarPath, dir, name, MAX_META_BYTES);
   const meta = empty();
   const setIf = <K extends keyof JarMeta>(key: K, value: JarMeta[K] | null): void => {
-    if (value !== null && meta[key] === (empty()[key] as JarMeta[K])) meta[key] = value;
+    if (value !== null && meta[key] === empty()[key]) meta[key] = value;
   };
 
   const fabric = parseJson(await read('fabric.mod.json'));

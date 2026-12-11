@@ -191,7 +191,7 @@ describe('web password and machine token', () => {
     await env.app.listen({ host: '127.0.0.1', port: 0 });
     const port = (env.app.server.address() as { port: number }).port;
     const cookie = cookieOf((await login(TOKEN)).headers);
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/api/events`, { headers: { Cookie: cookie } } as never);
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/api/events`, { headers: { Cookie: cookie } });
     let closeCode: number | null = null;
     socket.onclose = (event) => {
       closeCode = event.code;

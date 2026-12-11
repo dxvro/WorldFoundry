@@ -112,14 +112,16 @@ function ScheduleSection({ server, schedule, restarts, autoCount, onSaved }: { s
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const timeZone = schedule.mode === 'times' && schedule.timeZone ? schedule.timeZone : browserTimeZone();
+  // keyed by the stored times, not the array, which is new with every refresh
+  const savedTimesKey = savedTimes.join(',');
   useEffect(() => {
     setMode(savedMode);
     setIntervalHours(schedule.intervalHours ?? 6);
-    setTimes(savedTimes.length > 0 ? savedTimes : ['03:00']);
+    setTimes(savedTimesKey === '' ? ['03:00'] : savedTimesKey.split(','));
     setEveryDays(savedEveryDays);
     setKeepText(String(schedule.keepLast));
     setIncludeConfig(schedule.includeConfig);
-  }, [savedMode, schedule.intervalHours, savedTimes.join(','), savedEveryDays, schedule.keepLast, schedule.includeConfig]);
+  }, [savedMode, schedule.intervalHours, savedTimesKey, savedEveryDays, schedule.keepLast, schedule.includeConfig]);
 
   const changed = (): void => setSaved(false);
   const keep = parseKeepLast(keepText);

@@ -296,7 +296,7 @@ describe('CurseForge client', () => {
       fetch: (async (input: string | URL | Request, init?: RequestInit) => {
         seen.push({ url: String(input), key: new Headers(init?.headers).get('x-api-key') });
         return new Response('{}', { status: 403 });
-      }) as typeof fetch,
+      }),
     });
     await expect(client.checkKey('secret-key-1234')).rejects.toMatchObject({ code: 'CURSEFORGE_KEY_INVALID' });
     expect(seen).toEqual([{ url: 'https://api.curseforge.com/v1/games/432', key: 'secret-key-1234' }]);

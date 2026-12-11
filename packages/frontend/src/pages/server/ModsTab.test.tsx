@@ -104,7 +104,7 @@ describe('mods tab with switches', () => {
     setup();
     api.set('PATCH /api/servers/srv-1/mods/a', (call) => {
       mods[0] = { ...(mods[0] as object), enabled: (call.body as { enabled: boolean }).enabled };
-      return toggled(mods[0] as Record<string, unknown>, (call.body as { enabled: boolean }).enabled);
+      return toggled(mods[0], (call.body as { enabled: boolean }).enabled);
     });
     const user = userEvent.setup();
     render(<App />);

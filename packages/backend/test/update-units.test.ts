@@ -124,7 +124,7 @@ describe('signature and hash verification', () => {
 
 describe('host allowlist and redirects', () => {
   const base = (github: FakeGithub, extra: Partial<UpdateHttpOptions> = {}): UpdateHttpOptions => ({
-    fetch: github.fetch as typeof fetch,
+    fetch: github.fetch,
     allowedHosts: UPDATE_ALLOWED_HOSTS,
     timeoutMs: 2000,
     userAgent: 'WorldFoundry/0.1.0',

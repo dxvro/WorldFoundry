@@ -167,7 +167,7 @@ export function ModsTab({ server, status }: { server: ServerView; status: Runtim
   const [showLog, setShowLog] = useState(false);
   const [checked, setChecked] = useState(false);
 
-  const updates = scanInfo?.updates ?? [];
+  const updates = useMemo(() => scanInfo?.updates ?? [], [scanInfo]);
   const updateProjects = useMemo(() => new Set(updates.map((update) => update.projectId)), [updates]);
   const mods = list.data ?? [];
   const shown = mods.filter((mod) => matchesFilter(mod, filter));

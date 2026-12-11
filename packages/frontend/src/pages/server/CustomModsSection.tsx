@@ -1,3 +1,4 @@
+import { useAuth } from '../../auth/AuthProvider';
 import { Trash2, Upload } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { Button, ErrorNotice, Notice, Section, Spinner } from '../../components/ui';
@@ -14,6 +15,8 @@ const runningStates: ReadonlySet<string> = new Set(['preparing', 'starting', 'on
 export function CustomModsSection({ server, status, onChanged }: { server: ServerView; status: RuntimeStatus; onChanged?: () => void }): ReactNode {
   const { t } = useI18n();
   const c = t.server.world.customMods;
+  // a mod file of unknown origin is a program that runs with the server: only the owner uploads one
+  const { isOwner } = useAuth();
   const minecraft = server.game === 'minecraft';
   const list = useQuery((signal) => customModsApi.list(server.id, signal), [server.id]);
   const input = useRef<HTMLInputElement | null>(null);
@@ -60,14 +63,16 @@ export function CustomModsSection({ server, status, onChanged }: { server: Serve
       title={c.title}
       description={c.description}
       action={
-        <Button icon={Upload} loading={busy === 'upload'} disabled={!stopped || busy !== null} title={stopped ? undefined : c.locked} onClick={() => input.current?.click()}>
-          {c.upload}
-        </Button>
+        isOwner ? (
+          <Button icon={Upload} loading={busy === 'upload'} disabled={!stopped || busy !== null} title={stopped ? undefined : c.locked} onClick={() => input.current?.click()}>
+            {c.upload}
+          </Button>
+        ) : undefined
       }
     >
       <p className="hint">{c.accepts[server.game]}</p>
       <Notice tone="warn" className="my-3">
-        {c.warning}
+        {isOwner ? c.warning : c.ownerOnly}
       </Notice>
       <input
         ref={input}

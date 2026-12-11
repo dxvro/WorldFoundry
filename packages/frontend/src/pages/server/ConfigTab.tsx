@@ -1,6 +1,5 @@
-import { ResourceLimitsSettings } from '../../components/ResourceLimitsSettings';
-import { RestartOnCrashToggle } from '../../components/RestartOnCrashToggle';
-import { RestartScheduleSettings } from '../../components/RestartScheduleSettings';
+import { RuntimeSettingsSection } from '../../components/RuntimeSettings';
+import { useAuth } from '../../auth/AuthProvider';
 import { ExternalLink, RefreshCw, Save } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section, Toggle } from '../../components/ui';
@@ -203,6 +202,8 @@ function JvmSection({ server, system, onRescan, rescanning, onSaved }: { server:
   const bounds = ramBounds(Math.max(total, server.maxRamMb));
   const [ram, setRam] = useState({ minRamMb: server.minRamMb, maxRamMb: server.maxRamMb });
   const [aikar, setAikar] = useState(server.useAikarFlags);
+  // the Java program and its options decide what runs on this machine: only the owner changes them
+  const { isOwner } = useAuth();
   const [javaPath, setJavaPath] = useState(server.javaPath ?? '');
   const [args, setArgs] = useState(server.extraJvmArgs);
   const [saving, setSaving] = useState(false);
@@ -296,6 +297,7 @@ function JvmSection({ server, system, onRescan, rescanning, onSaved }: { server:
               <select
                 {...props}
                 className="input"
+                disabled={!isOwner}
                 value={javaPath}
                 onChange={(event) => {
                   touch();
@@ -323,9 +325,13 @@ function JvmSection({ server, system, onRescan, rescanning, onSaved }: { server:
             )
           ) : null}
           {javaPath !== '' && known ? <p className="hint break-all">{j.path(javaPath)}</p> : null}
-          <Button size="sm" icon={RefreshCw} loading={rescanning} onClick={onRescan}>
-            {j.rescan}
-          </Button>
+          {isOwner ? (
+            <Button size="sm" icon={RefreshCw} loading={rescanning} onClick={onRescan}>
+              {j.rescan}
+            </Button>
+          ) : (
+            <p className="hint">{j.ownerOnly}</p>
+          )}
         </div>
 
         <Field label={j.extraArgs} hint={j.extraArgsHint}>
@@ -336,6 +342,7 @@ function JvmSection({ server, system, onRescan, rescanning, onSaved }: { server:
               rows={2}
               spellCheck={false}
               maxLength={2000}
+              readOnly={!isOwner}
               value={args}
               onChange={(event) => {
                 touch();
@@ -450,9 +457,6 @@ function GeneralSection({ server, onSaved }: { server: ServerView; onSaved: () =
           label={g.autoStart}
           description={g.autoStartHint}
         />
-        <RestartOnCrashToggle server={server} />
-        <RestartScheduleSettings server={server} />
-        <ResourceLimitsSettings server={server} />
         {error === null ? null : <ErrorNotice error={error} title={g.saveFailed} />}
         {saved ? <Notice tone="success">{t.config.saved}</Notice> : null}
         <Button type="submit" variant="primary" icon={Save} loading={saving} disabled={!dirty}>
@@ -510,6 +514,7 @@ export function ConfigTab({ server, status }: { server: ServerView; status: Runt
       <JvmSection server={server} system={system.data} rescanning={rescanning} onRescan={rescan} onSaved={afterSave} />
       {system.data === undefined ? null : <JavaRuntimes server={server} system={system.data} serverNames={serverNames} onChanged={rescan} />}
       <GeneralSection server={server} onSaved={() => void refresh()} />
+      <RuntimeSettingsSection server={server} />
       {server.modpack === null ? <VersionChangeSection server={server} status={status} /> : null}
       <ServerIconSection server={server} onSaved={afterSave} />
       <DeleteServerSection server={server} status={status} />

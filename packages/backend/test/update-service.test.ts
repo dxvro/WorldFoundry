@@ -27,7 +27,7 @@ async function setup(overrides: { timings?: Record<string, number>; mode?: 'serv
     config: { updateCheck: true, updateRepo: 'owner/repo', updateDir, updateCountdownSeconds: 0 },
     update: {
       currentVersion: '0.1.0',
-      fetch: github.fetch as typeof fetch,
+      fetch: github.fetch,
       keys: [{ id: 'test', publicKey: keys.publicPem }],
       mode: overrides.mode === 'portable' ? { mode: 'portable', note: 'Note only.' } : { mode: 'service', note: null },
       platform: 'linux',
@@ -111,7 +111,7 @@ describe('checking for updates', () => {
   it('refuses checks when UPDATE_CHECK=false', async () => {
     await env.close();
     github = new FakeGithub();
-    env = await ServerEnv.create({ config: { updateCheck: false }, update: { fetch: github.fetch as typeof fetch } });
+    env = await ServerEnv.create({ config: { updateCheck: false }, update: { fetch: github.fetch } });
     await expect(env.services.update.checkNow()).rejects.toMatchObject({ code: 'UPDATE_DISABLED' });
     expect(state()).toMatchObject({ checksEnabled: false, canApply: false });
     expect(github.requests).toEqual([]);

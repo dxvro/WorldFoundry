@@ -88,7 +88,7 @@ export class FakeModrinth {
   }
 
   readonly fetch: typeof fetch = async (input, init) => {
-    const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : (input as Request).url);
+    const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url);
     this.requests.push(url);
     if (this.down) throw new TypeError('fetch failed');
     if (url.hostname !== 'api.modrinth.com') return this.cdn(url);

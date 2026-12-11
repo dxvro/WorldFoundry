@@ -26,7 +26,7 @@ const playersView = (overrides: Record<string, unknown> = {}): View =>
     pending: false,
     notice: null,
     ...overrides,
-  }) as View;
+  });
 
 const onlineStatus = { ...offline, state: 'online', players: ['Steve', 'Notch'] };
 const offlineStatus: Record<string, unknown> = offline;

@@ -1,7 +1,7 @@
 import { getCurrentDictionary } from '../i18n/current';
 import type { ConnectionState } from '../lib/socket';
 import type { MessageRef } from '@worldfoundry/backend/contract';
-import type { AppEvent, EventsServerMessage, InstallLogLine, InstallState, RuntimeStatus, ServerView, SystemUpdateState } from '../lib/types';
+import type { AppEvent, EventsServerMessage, InstallLogLine, RuntimeStatus, ServerView, SystemUpdateState } from '../lib/types';
 
 export const MAX_INSTALL_LOG_LINES = 400;
 
@@ -167,7 +167,7 @@ function reduceEvent(state: LiveState, event: AppEvent): LiveState {
       return {
         ...state,
         installs,
-        servers: patchServer(state.servers, event.serverId, { installState: event.installState as InstallState, installError: event.installError, installErrorRef: event.installErrorRef }),
+        servers: patchServer(state.servers, event.serverId, { installState: event.installState, installError: event.installError, installErrorRef: event.installErrorRef }),
       };
     }
     case 'install.progress': {

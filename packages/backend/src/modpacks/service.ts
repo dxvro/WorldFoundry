@@ -239,6 +239,6 @@ export class ModpackService {
         if (downloader.signal?.aborted === true) throw error;
       }
     }
-    throw lastError ?? new AppError(502, 'DOWNLOAD_FAILED', 'The download could not be started.');
+    throw lastError instanceof Error ? lastError : new AppError(502, 'DOWNLOAD_FAILED', 'The download could not be started.');
   }
 }

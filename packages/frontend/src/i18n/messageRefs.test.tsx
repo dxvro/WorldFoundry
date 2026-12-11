@@ -97,6 +97,14 @@ describe('errors with params', () => {
     expect(errorMessage(error, en)).toBe('The service "api.adoptium.net" cannot be reached. Please check the internet connection.');
   });
 
+  it('names the HTTP status of another service and what it usually means', () => {
+    const forbidden = new ApiError(502, 'UPSTREAM_ERROR', 'CurseForge responded with HTTP 403.', undefined, { host: 'api.curseforge.com', status: 403 });
+    expect(errorMessage(forbidden, en)).toBe('The service "api.curseforge.com" responded with HTTP 403. The service refused the request: an API key may be missing or wrong.');
+    const teapot = new ApiError(502, 'UPSTREAM_ERROR', 'x', undefined, { host: 'example.org', status: 418 });
+    expect(errorMessage(teapot, en)).toBe('The service "example.org" responded with HTTP 418.');
+    expect(errorMessage(new ApiError(502, 'UPSTREAM_ERROR', 'x', undefined, {}), en)).toBe('An external service responded with an error.');
+  });
+
   it('renders a nested reference of an error, and shows the backend text when it cannot', () => {
     const blocked = new ApiError(409, 'UPDATE_BLOCKED', 'x', undefined, { reason: { key: 'UPDATE_WAIT_INSTALL' } });
     expect(errorMessage(blocked, en)).toBe('The update is blocked at the moment: A server installation is currently running. The update is possible afterwards.');

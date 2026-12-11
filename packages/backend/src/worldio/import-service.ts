@@ -455,7 +455,7 @@ export class ImportService {
     setMessage(job, msg('IMPORT_STEP_CREATE'));
     let server: ServerDto;
     try {
-      server = await this.options.servers.create({ ...spec, eulaAccepted: spec.eulaAccepted ?? false } as CreateServerInput);
+      server = await this.options.servers.create({ ...spec, eulaAccepted: spec.eulaAccepted ?? false });
     } catch (error) {
       job.dto.status = 'staged';
       job.dto.phase = null;
@@ -604,7 +604,7 @@ export class ImportService {
     job.dto.status = 'applying';
     job.dto.phase = 'prepare';
     setMessage(job, msg('IMPORT_STEP_REPLACE'));
-    this.launch(job, () => this.options.lock.run(serverId, () => this.finishReplace(job, job.facts as ImportFacts, serverId)));
+    this.launch(job, () => this.options.lock.run(serverId, () => this.finishReplace(job, job.facts, serverId)));
     return this.snapshot(job);
   }
 

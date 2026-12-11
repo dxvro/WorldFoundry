@@ -31,9 +31,52 @@ jobs:
           printf 'probe' > probe.txt
           node scripts/sign-release.mjs --sums probe.txt --out probe.sig
 
+  # The tests run once, in the CI workflow of the commit (Windows and Linux). A release only packages a commit whose CI
+  # run on main succeeded; it waits while that run is still going. Running the tests again here only brought flaky
+  # failures of a commit that CI had already passed.
+  ci-green:
+    name: CI passed for this commit
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 120
+    steps:
+      - name: Wait for the CI run of the tagged commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha="$GITHUB_SHA"
+          for attempt in $(seq 1 110); do
+            runs="$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&per_page=20")"
+            total="$(jq '.workflow_runs | length' <<<"$runs")"
+            if [ "$total" -eq 0 ]; then
+              if [ "$attempt" -ge 10 ]; then
+                echo "::error::No CI run on main for $sha. Push the commit to main first and tag it after its CI run succeeded."
+                exit 1
+              fi
+            else
+              if [ "$(jq '[.workflow_runs[] | select(.conclusion == "success")] | length' <<<"$runs")" -gt 0 ]; then
+                echo "CI succeeded for $sha."
+                exit 0
+              fi
+              if [ "$(jq '[.workflow_runs[] | select(.status != "completed")] | length' <<<"$runs")" -eq 0 ]; then
+                echo "::error::The CI run for $sha did not succeed. Fix it (or re-run the failed jobs) and push the tag again."
+                exit 1
+              fi
+            fi
+            echo "Waiting for CI of $sha ($attempt) …"
+            sleep 60
+          done
+          echo "::error::CI for $sha did not finish in time."
+          exit 1
+
   package:
     name: Package ${{ matrix.target }}
-    needs: [signing-key]
+    needs: [signing-key, ci-green]
     if: github.event_name == 'push'
     runs-on: ${{ matrix.os }}
     strategy:
@@ -61,8 +104,6 @@ jobs:
           fi
 
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
 
       - name: Build package
         run: npm run package -- --target ${{ matrix.target }}
@@ -78,7 +119,7 @@ jobs:
 
   installer:
     name: Windows installer
-    needs: [signing-key]
+    needs: [signing-key, ci-green]
     if: github.event_name == 'push'
     runs-on: windows-latest
     steps:

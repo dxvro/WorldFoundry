@@ -159,7 +159,7 @@ describe('Steam Workshop helpers', () => {
           },
         }),
       );
-    }) as typeof fetch);
+    }));
     const details = await client.details(['1', '2', '3']);
     expect(sent[0]).toBe('https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/ itemcount=3&publishedfileids%5B0%5D=1&publishedfileids%5B1%5D=2&publishedfileids%5B2%5D=3');
     expect(details.map((item) => [item.id, item.found, item.title, item.modIds, item.sizeBytes, item.updatedAt, item.forZomboid])).toEqual([

@@ -48,6 +48,7 @@ export function InstallPanel({ server, onDone }: InstallPanelProps): ReactNode {
   const connection = state.connection;
   const serverId = server.id;
 
+  const connected = connection === 'open';
   useEffect(() => {
     let cancelled = false;
     setLoadingLog(true);
@@ -67,7 +68,7 @@ export function InstallPanel({ server, onDone }: InstallPanelProps): ReactNode {
       cancelled = true;
     };
     // again when the connection came back (events may have been missed) and when the run ended
-  }, [serverId, server.installState, connection === 'open', loadInstallLog]);
+  }, [serverId, server.installState, connected, loadInstallLog]);
 
   const gap = hasLogGap(entries);
   useEffect(() => {

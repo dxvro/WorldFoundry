@@ -127,6 +127,7 @@ export const server = {
       failedTitle: 'The mod could not be added',
       removeFailed: 'The mod could not be removed',
       warning: 'Mods from unknown sources can damage worlds or contain harmful code. Only upload files you trust, and make a backup first.',
+      ownerOnly: 'Only the owner of WorldFoundry can upload mod files of their own, because such a file runs as a program on this computer.',
     },
     // games other than Minecraft
     game: {

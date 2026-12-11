@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { modpacksApi } from '../lib/endpoints';
 import { formatCompact } from '../lib/format';
@@ -40,16 +40,19 @@ export function ModpackPicker({
   const results = useQuery((signal) => modpacksApi.search(query, 0, signal), [query]);
   const versions = useQuery((signal) => modpacksApi.versions(pack?.projectId ?? '', signal), [pack?.projectId], pack !== null);
 
-  // a newly chosen pack starts on its newest supported release
+  // a newly chosen pack starts on its newest supported release; onVersion changes on every render of the parent, so the
+  // effect reads the current selection and callback from a ref and runs only when the list changes
+  const latest = useRef({ version, onVersion });
+  latest.current = { version, onVersion };
+  const list = versions.data;
   useEffect(() => {
-    const list = versions.data;
     if (list === undefined) return;
-    if (version !== null && list.some((entry) => entry.id === version.id && entry.supported)) return;
+    const { version: current, onVersion: choose } = latest.current;
+    if (current !== null && list.some((entry) => entry.id === current.id && entry.supported)) return;
     const supported = list.filter((entry) => entry.supported);
     const pick = supported.find((entry) => entry.versionType === 'release') ?? supported[0];
-    onVersion(pick === undefined ? null : toSelected(pick));
-    // onVersion changes on every render of the parent; the list is what matters
-  }, [versions.data]);
+    choose(pick === undefined ? null : toSelected(pick));
+  }, [list]);
 
   const hits = results.data?.hits ?? [];
   return (

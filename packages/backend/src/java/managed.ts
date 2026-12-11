@@ -307,7 +307,7 @@ export class ManagedRuntimes {
         (error: unknown) => {
           signal?.removeEventListener('abort', onAbort);
           released = true;
-          reject(error);
+          reject(error instanceof Error ? error : new Error(String(error)));
         },
       );
     });

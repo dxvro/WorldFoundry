@@ -97,7 +97,7 @@ describe.runIf(process.platform === 'linux')('a Satisfactory server', () => {
       ficsitFetch: (async (input: string | URL | Request) => {
         const body = files.get(String(input));
         return body === undefined ? new Response('missing', { status: 404 }) : new Response(body, { status: 200 });
-      }) as typeof fetch,
+      }),
     });
     await app.ready();
   });

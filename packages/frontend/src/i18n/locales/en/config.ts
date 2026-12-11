@@ -57,6 +57,7 @@ export const config = {
     rescan: 'Search for Java again',
     extraArgs: 'Additional JVM arguments',
     extraArgsHint: 'For example -Dfoo=bar. Quotation marks protect spaces.',
+    ownerOnly: 'Only the owner of WorldFoundry can change the Java program and its options.',
     saveFailed: 'The settings were not saved',
     save: 'Save Java settings',
   },

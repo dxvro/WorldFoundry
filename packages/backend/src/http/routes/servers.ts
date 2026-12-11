@@ -58,7 +58,13 @@ export function registerServerRoutes(app: FastifyInstance, { services, config }:
 
   app.patch('/api/servers/:serverId', async (request) => {
     const { serverId } = serverParams.parse(request.params);
-    return servers.update(serverId, UpdateServerSchema.parse(request.body));
+    const input = UpdateServerSchema.parse(request.body);
+    // the Java program and its options decide what runs on this machine (-XX:OnOutOfMemoryError runs any command):
+    // only the owner sets them
+    if (request.principal !== null && request.principal.role !== 'owner' && (input.javaPath !== undefined || input.extraJvmArgs !== undefined)) {
+      throw new AppError(403, 'OWNER_ONLY_SETTING', 'Only the owner of WorldFoundry can change the Java program and its options.');
+    }
+    return servers.update(serverId, input);
   });
 
   app.patch('/api/servers/:serverId/game-settings', async (request) => {

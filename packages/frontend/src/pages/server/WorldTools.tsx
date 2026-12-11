@@ -155,16 +155,17 @@ export function ReplaceDialog({ server, status, open, onClose, onDone }: { serve
   const [error, setError] = useState<unknown>(null);
   const jobId = upload.job?.status === 'staged' ? upload.job.id : null;
 
+  const resetUpload = upload.reset;
   useEffect(() => {
     if (!open) {
-      upload.reset();
+      resetUpload();
       setReview(null);
       setReviewError(null);
       setAcknowledged([]);
       setResult(null);
       setError(null);
     }
-  }, [open]);
+  }, [open, resetUpload]);
 
   useEffect(() => {
     if (jobId === null) return;

@@ -3,8 +3,14 @@ export const common = {
   close: 'Close',
   cancel: 'Cancel',
   restartOnCrash: 'Start again after a crash',
-  restartOnCrashHint: 'After 10, 30 and 60 seconds. A server that crashes three times within 30 minutes stays down. Saved at once.',
+  restartOnCrashHint: 'After 10, 30 and 60 seconds. A server that crashes three times within 30 minutes stays down.',
   saveFailed: 'Not saved',
+  runtime: {
+    title: 'Restarts and limits',
+    description: 'What happens after a crash, planned restarts, and how much memory and CPU the server may use.',
+    save: 'Save restarts and limits',
+    saved: 'Saved.',
+  },
   resourceLimits: {
     title: 'Memory and CPU limits',
     hint: 'Hard limits for this server, so one server cannot slow down the others. Empty means no limit. Changes apply at once, also while the server runs.',
@@ -13,8 +19,6 @@ export const common = {
     cpu: 'CPU limit (%)',
     cpuHint: (cores: number) => `100 % is one full CPU core; this computer has ${cores} ${cores === 1 ? 'core' : 'cores'} (up to ${cores * 100} %).`,
     none: 'No limit',
-    save: 'Save limits',
-    saved: 'The limits are saved.',
     invalid: 'Please enter whole numbers: memory from 256 MB, CPU from 10 %.',
     unavailable: {
       title: 'Limits are not available on this computer',
@@ -34,8 +38,6 @@ export const common = {
     warnNone: 'No warning',
     warnMinutes: (minutes: number) => (minutes === 1 ? '1 minute before' : `${minutes} minutes before`),
     next: (time: string) => `Next restart: ${time}`,
-    save: 'Save restart times',
-    saved: 'Saved.',
   },
   moreActions: 'More actions',
   retry: 'Try again',

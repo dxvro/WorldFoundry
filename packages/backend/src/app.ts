@@ -71,7 +71,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       done(null, undefined);
       return;
     }
-    parseJson(request, body, done);
+    void parseJson(request, body, done);
   });
   // Any other Content-Type (HTTP clients such as PowerShell's Invoke-RestMethod send a bodiless POST as
   // application/x-www-form-urlencoded) is fine as long as the body is empty; a real body of another type is a 415.

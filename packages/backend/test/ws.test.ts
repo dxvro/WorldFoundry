@@ -12,7 +12,7 @@ class Client {
   readonly socket: WebSocket;
 
   constructor(url: string, headers: Record<string, string> = {}) {
-    this.socket = new WebSocket(url, { headers } as never);
+    this.socket = new WebSocket(url, { headers });
     this.socket.onmessage = (event) => this.messages.push(JSON.parse(String(event.data)) as Json);
     this.socket.onclose = (event) => {
       this.closeCode = event.code;
