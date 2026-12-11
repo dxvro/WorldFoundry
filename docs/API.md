@@ -17,6 +17,7 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
   - [Enabling and disabling mods](#enabling-and-disabling-mods)
   - [Update backups](#update-backups)
 - [World backups](#world-backups)
+  - [Backup copies](#backup-copies)
 - [Importing and exporting worlds](#importing-and-exporting-worlds)
 - [Installation log](#installation-log)
 - [Autostart](#autostart)
@@ -142,6 +143,17 @@ The archives are stored as `.tar.gz` in `<DATA_DIR>/backups/<server ID>/`. What 
 - **Restoring:** first unpacks into a folder inside the server folder (zip-slip protection, size limit, contents must match the description), then creates a safety backup of the current state (if that fails, the restore aborts) and swaps the folders last; on an error everything is reset, the old world is preserved.
 - **Schedule and retention:** every N hours, or at set times of day (one or several, every day or every N days, in the given time zone, so 03:00 stays 03:00 across daylight saving time); also while the server is running, and a stopped server with an unchanged world is skipped. The schedule is stored in the database and survives restarts; a time missed while the application was not running is made up once after the start. After an automatic backup, only older **automatic** ones beyond `keepLast` are deleted, never hand-made and safety backups. Lowering `keepLast` deletes the extra automatic backups at once. When the disk has no room for the next automatic backup, the automatic backups that would be pruned after it anyway (all beyond `keepLast - 1`, oldest first) are deleted before it starts; with `keepLast: 1` the old backup is thus replaced instead of the new one failing.
 - A failed backup is logged, stored as a record with an error text, reported as an event and shown in the server console. Free disk space is checked before writing (a `507 DISK_FULL` message in the record). Interrupted backups are marked as failed at start, partial files are deleted.
+
+### Backup copies
+
+Owner only. Every finished backup can be copied to a second place: a folder (second disk or mounted NAS share) or an rclone remote. See [CONFIGURATION.md](CONFIGURATION.md#backup-copies-nas-or-cloud).
+- `GET /api/system/backup-target`: the target (`null` when off), `status` (`reachable`, `error`), `rclone` (version of the installed rclone or `null`), counts of copies (`copied`, `pending`, `failed`), `lastCopy` and the daily database backup (`lastAt`, `lastError`, `lastCopied`, `directory`, `files`)
+- `PUT /api/system/backup-target` with `{ kind ("directory" or "rclone"), target, keepLast (1 to 365, default 14), database (default true) }`: a folder must exist and is marked with a file `.worldfoundry-backups`; a copy is only written while that marker is there, so nothing lands below an unmounted share. Backups made before are copied afterwards.
+- `DELETE /api/system/backup-target`: no more copies; the copies already made stay
+- `POST /api/system/backup-target/sync`: copies all backups without a copy again (answer `{ queued }`)
+- `POST /api/system/database-backup`: saves the database of WorldFoundry now (also done once a day) into `<DATA_DIR>/backups/_worldfoundry`, the newest 7 stay; with `database: true` it is copied to the target as well
+
+Each backup in `GET /backups` carries `offsiteState` (`null`, `pending`, `copied`, `failed`), `offsiteError` and `offsiteAt`. In the target, only the newest `keepLast` copies per server are kept; other files there are never touched.
 
 ## Importing and exporting worlds
 

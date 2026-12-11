@@ -446,6 +446,35 @@ export interface BackupDto extends Omit<Backup, 'worlds' | 'noteRef' | 'errorRef
   errorRef: MessageRef | null;
 }
 
+// GET /api/system/backup-target: where copies of the backups go (a folder or an rclone remote) and how that goes
+export interface BackupTargetView {
+  target: { kind: 'directory' | 'rclone'; target: string; keepLast: number; database: boolean } | null;
+  // reachable: null without a target
+  status: BackupTargetStatus;
+  // finished backups by the state of their copy
+  copies: { pending: number; failed: number; copied: number };
+  // the last copy since WorldFoundry started
+  lastCopy: { at: number; error: string | null } | null;
+  // version of the rclone program, null when it is not installed
+  rclone: string | null;
+  database: DatabaseBackupInfo;
+}
+
+export interface BackupTargetStatus {
+  reachable: boolean | null;
+  error: string | null;
+}
+
+// the daily copy of the WorldFoundry database
+export interface DatabaseBackupInfo {
+  lastAt: number | null;
+  lastError: string | null;
+  // copied to the backup target too: null when there is none or it does not take database copies
+  lastCopied: boolean | null;
+  directory: string;
+  files: Array<{ name: string; sizeBytes: number }>;
+}
+
 export interface BackupSchedule {
   // off; every intervalHours hours; at `times` (HH:MM in timeZone) every day or every `everyDays` days
   mode: 'off' | 'hours' | 'times';

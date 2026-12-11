@@ -44,6 +44,11 @@ function BackupRow({ serverId, backup, locked, onRestore, onDelete, onExport }: 
             {t.backups.status[backup.status]}
           </span>
           {backup.includesConfig ? <span className="chip">{r.withConfig}</span> : null}
+          {backup.offsiteState === null || backup.offsiteState === undefined ? null : (
+            <span className={cx('chip', backup.offsiteState === 'copied' ? 'chip-ok' : backup.offsiteState === 'failed' ? 'chip-bad' : '')} title={backup.offsiteError ?? undefined}>
+              {r.offsite[backup.offsiteState]}
+            </span>
+          )}
         </p>
         <p className="num text-sm text-dim">
           {backup.status === 'ok' ? formatBytes(backup.sizeBytes) : backup.status === 'running' ? r.creating : '–'}
@@ -51,6 +56,7 @@ function BackupRow({ serverId, backup, locked, onRestore, onDelete, onExport }: 
         </p>
         {backup.error === null ? null : <p className="text-sm text-bad">{renderRef(backup.errorRef, t, backup.error)}</p>}
         {backup.note === null ? null : <p className="hint">{renderRef(backup.noteRef, t, backup.note)}</p>}
+        {backup.offsiteState === 'failed' && backup.offsiteError !== null ? <p className="text-sm text-warn">{r.offsiteFailed(backup.offsiteError)}</p> : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {backup.status === 'ok' ? (

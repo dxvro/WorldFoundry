@@ -1,5 +1,7 @@
 import type {
   AccountView,
+  BackupTargetView,
+  DatabaseBackupInfo,
   ActivityEntry,
   ActivityPage,
   AppEvent,
@@ -56,6 +58,8 @@ import type {
 
 export type {
   AccountView,
+  BackupTargetView,
+  DatabaseBackupInfo,
   ActivityEntry,
   ActivityPage,
   AppEvent,

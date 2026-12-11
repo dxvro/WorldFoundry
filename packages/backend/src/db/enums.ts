@@ -20,3 +20,7 @@ export const SELF_UPDATE_RESULTS = ['success', 'failed', 'rolled_back', 'cancell
 export const MEMBER_ROLES = ['operator', 'guest'] as const;
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 export type SelfUpdateResult = (typeof SELF_UPDATE_RESULTS)[number];
+
+// the copy of a backup on the backup target
+export const OFFSITE_STATES = ['pending', 'copied', 'failed'] as const;
+export type OffsiteState = (typeof OFFSITE_STATES)[number];

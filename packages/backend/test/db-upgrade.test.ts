@@ -120,7 +120,7 @@ describe('upgrading a database from the previous schema', () => {
     // the self-update tables of the newest migration exist and are empty
     expect(await scalar('SELECT count(*) FROM app_settings')).toBe(0);
     expect(await scalar('SELECT count(*) FROM update_history')).toBe(0);
-    expect(await scalar('SELECT count(*) FROM __drizzle_migrations')).toBe(14);
+    expect(await scalar('SELECT count(*) FROM __drizzle_migrations')).toBe(15);
   });
 
   it('keeps relationships working: foreign keys, cascades and the new table', async () => {
@@ -145,7 +145,7 @@ describe('upgrading a database from the previous schema', () => {
     await seedPreviousSchema();
     await runMigrations(handle.db);
     await runMigrations(handle.db);
-    expect(await scalar('SELECT count(*) FROM __drizzle_migrations')).toBe(14);
+    expect(await scalar('SELECT count(*) FROM __drizzle_migrations')).toBe(15);
 
     const app = buildApp({ db: handle.db, config: { ...testConfig(dir), javaAutoInstall: false }, modrinth: new FakeModrinth().api(), javaStandardRoots: [] });
     await app.ready();
@@ -169,7 +169,7 @@ describe('upgrading a database from the previous schema', () => {
 
   it('keeps the earlier migrations untouched while new ones are only added', async () => {
     const files = (await readdir(MIGRATIONS_FOLDER)).filter((name) => name.endsWith('.sql')).sort();
-    expect(files).toHaveLength(14);
+    expect(files).toHaveLength(15);
     expect(files.slice(0, 2)).toEqual(['0000_dazzling_onslaught.sql', '0001_dry_thunderbolt.sql']);
     // the line endings depend on the checkout (core.autocrlf), the content does not
     const earlier = (await readFile(path.join(MIGRATIONS_FOLDER, files[1] as string), 'utf8')).replace(/\r\n/g, '\n');

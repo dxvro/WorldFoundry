@@ -29,6 +29,7 @@ import { registerServerRoutes } from './http/routes/servers.js';
 import { registerSystemRoutes } from './http/routes/system.js';
 import { registerUpdateRoutes } from './http/routes/update.js';
 import { registerActivityRoutes } from './http/routes/activity.js';
+import { registerBackupTargetRoutes } from './http/routes/backup-target.js';
 import { registerWorldIoRoutes } from './http/routes/worldio.js';
 import { registerWebSocketRoutes } from './http/ws.js';
 import { readVersion } from './lib/version.js';
@@ -123,6 +124,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerArkModRoutes(app, services.arkMods);
   registerWorldIoRoutes(app, context);
   registerActivityRoutes(app, services.activity);
+  registerBackupTargetRoutes(app, services.offsite);
   registerOpenApiRoute(app, apiRoutes, context.version);
 
   // Boot sequence: recover whatever the last run left half done, then start the background services. The
@@ -150,6 +152,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     services.exports.start();
     services.imports.start();
     services.backupScheduler.start();
+    services.offsite.start();
     services.restartScheduler.start();
     services.modWatch.start();
     services.usage.start();
@@ -170,6 +173,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   // safety net for embedders: closing the app never leaves a server process behind
   app.addHook('onClose', async () => {
     services.backupScheduler.stop();
+    services.offsite.stop();
     services.restartScheduler.stop();
     services.modWatch.stop();
     services.usage.stop();
@@ -179,6 +183,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     await services.exports.shutdown();
     await services.imports.shutdown();
     await services.backups.shutdown();
+    await services.offsite.idle();
     services.java.shutdown();
     await services.install.shutdown();
   });

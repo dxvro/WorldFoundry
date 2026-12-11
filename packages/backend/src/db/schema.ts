@@ -1,6 +1,6 @@
 import { index, integer, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { GAME_IDS } from '../games/types.js';
-import { BACKUP_KINDS, SELF_UPDATE_RESULTS, BACKUP_STATUSES, DEPENDENCY_TYPES, INSTALL_STATES, LOADERS, MEMBER_ROLES, MOD_SOURCES, UPDATE_STATUSES } from './enums.js';
+import { BACKUP_KINDS, SELF_UPDATE_RESULTS, BACKUP_STATUSES, DEPENDENCY_TYPES, INSTALL_STATES, LOADERS, MEMBER_ROLES, OFFSITE_STATES, MOD_SOURCES, UPDATE_STATUSES } from './enums.js';
 
 export const servers = sqliteTable(
   'servers',
@@ -141,6 +141,10 @@ export const backups = sqliteTable(
     errorRef: text('error_ref'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     finishedAt: integer('finished_at', { mode: 'timestamp_ms' }),
+    // the copy on the backup target (a NAS folder or an rclone remote): null = none configured when it was made
+    offsiteState: text('offsite_state', { enum: OFFSITE_STATES }),
+    offsiteError: text('offsite_error'),
+    offsiteAt: integer('offsite_at', { mode: 'timestamp_ms' }),
   },
   (t) => [index('backups_server_created_idx').on(t.serverId, t.createdAt)],
 );

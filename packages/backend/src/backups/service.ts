@@ -92,6 +92,8 @@ export interface BackupServiceOptions {
   saveTimings?: SaveTimings;
   // the folders a backup of a server holds, per game; Minecraft when absent (tests)
   layoutOf?: (server: Server, serverDir: string) => Promise<BackupLayout>;
+  // a backup was written: copies to the backup target start from here
+  onArchived?: (row: Backup) => Promise<void>;
 }
 
 export interface RestoreResult {
@@ -368,6 +370,9 @@ export class BackupService {
       errorRef: null,
       createdAt: now,
       finishedAt: null,
+      offsiteState: null,
+      offsiteError: null,
+      offsiteAt: null,
     };
     this.archiveDir(server.id);
     await this.options.db.transaction((tx) => tx.insert(backups).values(row));
@@ -470,6 +475,7 @@ export class BackupService {
       }
       if (!saveOnConfirmed) this.logger.warn({ serverId: row.serverId }, 'save-on was not confirmed');
       manager.announce(row.serverId, msg('BACKUP_FINISHED'));
+      await this.options.onArchived?.(done).catch((error: unknown) => this.logger.warn({ err: error, serverId: row.serverId }, 'The copy of the backup could not be queued'));
       return done;
     } catch (error) {
       await rm(part, { force: true }).catch(() => undefined);

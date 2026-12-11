@@ -7,6 +7,7 @@ import { PasswordSection } from '../components/PasswordSettings';
 import { GuestSection } from '../components/GuestSettings';
 import { AccountsSection } from '../components/AccountSettings';
 import { ActivitySection } from '../components/ActivityLog';
+import { BackupTargetSection } from '../components/BackupTargetSettings';
 import { ApplyUpdate, UpdateProgress, useUpdateActions } from '../components/UpdateControls';
 import { Button, ErrorNotice, LoadingBlock, Notice, Section, Toggle } from '../components/ui';
 import { renderOptionalRef, useI18n } from '../i18n';
@@ -67,6 +68,7 @@ export function SystemPage(): ReactNode {
         <GuestSection />
         <AccountsSection />
         <ActivitySection />
+        <BackupTargetSection />
         <NotificationsSection />
         <CurseForgeSection />
         <LoadingBlock label={t.system.loadingUpdate} />
@@ -124,6 +126,8 @@ export function SystemPage(): ReactNode {
       <GuestSection />
 
       <AccountsSection />
+
+      <BackupTargetSection />
 
       <NotificationsSection />
 

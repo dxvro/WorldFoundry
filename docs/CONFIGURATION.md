@@ -31,6 +31,7 @@ Optional, through environment variables or a configuration file (template: `.env
 | `LOG_LEVEL`            | `info`                           | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`                              |
 | `MODRINTH_USER_AGENT`  | `WorldFoundry/<version>`        | User agent for Modrinth and loader requests (do not enter personal data)                  |
 | `AUTH_TOKEN`           | (empty = a password is created)  | Access token, at least 8 characters. Enables the login for the whole API. At the same time the first password of the web interface and the machine access (`Authorization: Bearer`) for scripts and the update service, see [Password](#web-interface-password) |
+| `RCLONE_PATH`          | (empty = `rclone` from `PATH`)   | The rclone program for [backup copies](#backup-copies-nas-or-cloud) to cloud storage. The remotes come from rclone's configuration of the account WorldFoundry runs under |
 | `STEAMCMD_PATH`        | (empty = download into data)     | Existing SteamCMD for Steam game servers (Project Zomboid). Without it SteamCMD is downloaded from Valve into `<DATA_DIR>/steamcmd` |
 | `ALLOWED_ORIGINS`      | (empty)                          | Comma-separated additional origins (the Vite dev proxy needs no entry)                    |
 | `TRUST_PROXY`          | (empty)                          | Comma-separated addresses of reverse proxies (IPs, CIDR ranges, or `loopback`) whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed; see [HTTPS](#https-with-a-reverse-proxy) |
@@ -74,6 +75,17 @@ sudo systemctl restart worldfoundry
 ```
 
 The free space shown on the backups page is the free space of that folder. Existing backups are not moved automatically: stop WorldFoundry, move the contents of the old folder (`<DATA_DIR>/backups`) to the new one, then start it again.
+
+### Backup copies (NAS or cloud)
+
+**System > Backup copies** copies every finished backup to a second place, so a failed disk or a stolen computer does not take the backups with it:
+
+- **A folder**: a second disk or a mounted NAS share, for example `/mnt/nas/worldfoundry` or `\\nas\worldfoundry` (mapped to a drive letter or as a UNC path) on Windows. The folder must exist. When it is set up, WorldFoundry writes a marker file (`.worldfoundry-backups`) into it and copies only while the marker is there: a share that is not mounted leaves an empty mount point, and nothing is written onto the local disk below it. On Linux allow the folder for the service like `BACKUP_DIR` above (`ReadWritePaths=`).
+- **rclone**: any storage [rclone](https://rclone.org/) knows (S3, Backblaze B2, Google Drive, SFTP, a WebDAV NAS, …). Set the remote up once with `rclone config` as the account WorldFoundry runs under (Linux service: `sudo -u worldfoundry rclone config`), then enter `remote:folder`.
+
+Copies are made one after the other in the background right after each backup; a failed copy is shown at the backup and is tried again with **Copy missing backups** or at the next start. In the target every server has a folder named after its ID, and only the newest *n* copies there are kept (files WorldFoundry did not write are never touched). Deleting a backup or a server in WorldFoundry does not delete its copies.
+
+The database of WorldFoundry itself (servers, settings, accounts, activity) is saved once a day as a consistent SQLite copy into `<BACKUP_DIR>/_worldfoundry/` (the last 7 days) and, when enabled, also to the target into `_worldfoundry/`. To go back to such a copy: stop WorldFoundry, replace `<DATA_DIR>/worldfoundry.db` with the copy (and delete `worldfoundry.db-wal` and `worldfoundry.db-shm` next to it), start it again.
 
 ### Running without the project folder
 

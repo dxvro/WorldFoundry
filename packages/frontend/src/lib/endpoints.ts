@@ -2,6 +2,8 @@ import type { GamesInfo } from '@worldfoundry/backend/contract';
 import { request } from './api';
 import type {
   AccountView,
+  BackupTargetView,
+  DatabaseBackupInfo,
   ActivityPage,
   VersionChangeMode,
   VersionChangePreview,
@@ -133,6 +135,15 @@ export const systemApi = {
   loaderVersions: async (loader: Loader, mcVersion: string, signal?: AbortSignal): Promise<LoaderVersion[]> =>
     (await request<{ versions: LoaderVersion[] }>(`/api/loaders/${enc(loader)}/versions`, { query: { mcVersion }, ...(signal === undefined ? {} : { signal }) }))
       .versions,
+};
+
+export const backupTargetApi = {
+  get: (signal?: AbortSignal): Promise<BackupTargetView> => request('/api/system/backup-target', signal === undefined ? {} : { signal }),
+  set: (input: { kind: 'directory' | 'rclone'; target: string; keepLast: number; database: boolean }): Promise<BackupTargetView> =>
+    request('/api/system/backup-target', { method: 'PUT', body: input }),
+  remove: (): Promise<BackupTargetView> => request('/api/system/backup-target', { method: 'DELETE' }),
+  sync: (): Promise<{ queued: number }> => request('/api/system/backup-target/sync', { method: 'POST' }),
+  databaseNow: (): Promise<DatabaseBackupInfo> => request('/api/system/database-backup', { method: 'POST' }),
 };
 
 export const updateApi = {

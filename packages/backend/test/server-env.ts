@@ -233,6 +233,7 @@ export class ServerEnv {
         metricsIntervalMs: 200,
         loginFailureDelayMs: 0,
         backupCheckMs: options.backupCheckMs ?? 0,
+        offsiteCheckMs: 0,
         restartCheckMs: options.restartCheckMs ?? 0,
         modUpdateCheckMs: 0,
         ...(options.installerTimeoutMs === undefined ? {} : { installerTimeoutMs: options.installerTimeoutMs }),

@@ -71,6 +71,7 @@ const envSchema = z.object({
   LOG_LEVEL: z.preprocess(nonEmpty, z.enum(LOG_LEVELS).default('info')),
   MODRINTH_USER_AGENT: z.preprocess(nonEmpty, z.string().min(3).max(200).optional()),
   STEAMCMD_PATH: z.preprocess(nonEmpty, z.string().min(1).max(1024).optional()),
+  RCLONE_PATH: z.preprocess(nonEmpty, z.string().min(1).max(1024).optional()),
   AUTH_TOKEN: z.preprocess(nonEmpty, z.string().min(8, 'at least 8 characters').max(200).optional()),
   ALLOWED_ORIGINS: z.preprocess(nonEmpty, z.string().optional()),
   ALLOWED_HOSTS: z.preprocess(nonEmpty, z.string().optional()),
@@ -108,6 +109,8 @@ export interface AppConfig {
   authToken?: string;
   // an existing steamcmd(.sh|.exe); without it WorldFoundry downloads SteamCMD into the data folder
   steamcmdPath?: string;
+  // the rclone program for copies of the backups to cloud storage; default: rclone from PATH
+  rclonePath?: string;
   allowedOrigins: string[];
   allowedHosts: string[];
   stopTimeoutMs: number;
@@ -201,6 +204,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env, options: Loa
     ...(env.MODRINTH_USER_AGENT === undefined ? {} : { modrinthUserAgent: env.MODRINTH_USER_AGENT }),
     ...(env.AUTH_TOKEN === undefined ? {} : { authToken: env.AUTH_TOKEN }),
     ...(env.STEAMCMD_PATH === undefined ? {} : { steamcmdPath: path.resolve(home, env.STEAMCMD_PATH) }),
+    ...(env.RCLONE_PATH === undefined ? {} : { rclonePath: env.RCLONE_PATH.includes('/') || env.RCLONE_PATH.includes('\\') ? path.resolve(home, env.RCLONE_PATH) : env.RCLONE_PATH }),
     allowedOrigins: parseOrigins(env.ALLOWED_ORIGINS),
     allowedHosts: parseHosts(env.ALLOWED_HOSTS),
     ...(env.TRUST_PROXY === undefined ? {} : { trustProxy: env.TRUST_PROXY.split(',').map((entry) => entry.trim()).filter((entry) => entry !== '') }),

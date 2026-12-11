@@ -12,6 +12,7 @@ import { VersionChangeSchema } from '../servers/version-change.js';
 import { GuestPasswordSchema, LoginSchema, OwnPasswordSchema, PasswordChangeSchema, PUBLIC_ROUTES, SESSION_COOKIE } from './auth.js';
 import { CreateMemberSchema, UpdateMemberSchema } from '../auth/users.js';
 import { permits, type Principal } from './permissions.js';
+import { BackupTargetSchema } from '../backups/offsite.js';
 
 // GET /api/openapi.json: an OpenAPI 3.1 description built from the routes the application really registers, so it
 // cannot fall behind them. Request bodies are described where a route checks its body with one shared schema;
@@ -41,6 +42,7 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'POST /api/auth/users': CreateMemberSchema,
   'PATCH /api/auth/users/:userId': UpdateMemberSchema,
   'POST /api/auth/me/password': OwnPasswordSchema,
+  'PUT /api/system/backup-target': BackupTargetSchema,
 };
 
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);

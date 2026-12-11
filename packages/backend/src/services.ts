@@ -68,6 +68,8 @@ import { CustomModsService } from './games/custom-mods.js';
 import { AsaAdapter } from './games/asa/adapter.js';
 import { ValheimAdapter } from './games/valheim/adapter.js';
 import { ActivityLog } from './activity/log.js';
+import { SettingsStore } from './settings/store.js';
+import { OffsiteService, type OffsiteOptions } from './backups/offsite.js';
 import { UserStore } from './auth/users.js';
 import { SevenDaysAdapter, type Telnet } from './games/sevendays/adapter.js';
 import { PalworldAdapter, type PalRest } from './games/palworld/adapter.js';
@@ -128,6 +130,8 @@ export interface ServiceOptions {
   // ends the process for a deliberate restart (absent for embedders and tests: no restart from the UI)
   restart?: { exit?: (code: number) => void; delayMs?: number };
   authOptions?: { cost?: ScryptCost; refreshMs?: number };
+  // tests: a fake backup target or rclone
+  offsite?: Pick<OffsiteOptions, 'driverFor' | 'runRclone' | 'now'>;
   totalMemoryMb?: () => number;
   timings?: {
     startWarningMs?: number;
@@ -141,6 +145,8 @@ export interface ServiceOptions {
     loginFailureDelayMs?: number;
     // 0 switches the periodic backup check off (tests call it directly)
     backupCheckMs?: number;
+    // how often the daily copy of the database is looked at; 0: never, also no copies queued at start (tests)
+    offsiteCheckMs?: number;
     // how often planned restarts are checked; 0: never (tests call tick())
     restartCheckMs?: number;
     // time between two automatic searches for mod updates; 0: never (tests call checkAll())
@@ -173,6 +179,8 @@ export interface Services {
   mods: ModService;
   modpacks: ModpackService;
   backups: BackupService;
+  // copies of the backups on a NAS folder or an rclone remote, and the daily copy of the database
+  offsite: OffsiteService;
   backupScheduler: BackupScheduler;
   restartScheduler: RestartScheduler;
   autostart: AutostartService;
@@ -363,10 +371,22 @@ export function createServices(options: ServiceOptions): Services {
     guard: manager,
     logger,
   });
+  const backupsDir = config.backupsDir ?? path.join(config.dataDir, 'backups');
+  const offsite = new OffsiteService({
+    db,
+    settings: new SettingsStore(db),
+    backupsDir,
+    bus,
+    logger,
+    ...(config.rclonePath === undefined ? {} : { rclonePath: config.rclonePath }),
+    ...(timings.offsiteCheckMs === undefined ? {} : { checkMs: timings.offsiteCheckMs }),
+    ...options.offsite,
+  });
   const backups = new BackupService({
     db,
     serversDir: config.serversDir,
-    backupsDir: config.backupsDir ?? path.join(config.dataDir, 'backups'),
+    backupsDir,
+    onArchived: (row) => offsite.archived(row),
     lock,
     bus,
     manager,
@@ -554,5 +574,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, users, activity, exports: exportsService, imports, gameWorlds, customMods };
+  return { lock, bus, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, users, activity, offsite, exports: exportsService, imports, gameWorlds, customMods };
 }
