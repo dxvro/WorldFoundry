@@ -21,6 +21,26 @@ export const update = {
   countdownLabel: 'Countdown for the players (seconds)',
   countdownHint: (max: number) => `0 stops the servers immediately. At most ${max} seconds.`,
   cancelUpdate: 'Cancel update',
+  when: 'When',
+  whenOptions: {
+    now: 'Now',
+    at: 'At a time',
+    'when-empty': 'As soon as nobody plays',
+  },
+  whenHints: {
+    now: 'Starts right away, after the countdown.',
+    at: 'Players are warned in the chat 15, 10, 5 and 2 minutes before, then the countdown runs.',
+    'when-empty': 'Waits until no player is online on any server, then updates without a countdown.',
+  },
+  atLabel: 'Date and time',
+  atInvalid: 'Pick a time in the future, at most 30 days ahead.',
+  planButton: 'Plan update',
+  planned: {
+    at: (version: string, when: string) => `The update to version ${version} is planned for ${when}.`,
+    'when-empty': (version: string) => `The update to version ${version} starts as soon as nobody plays on any server.`,
+  },
+  plannedRetry: (reason: string) => `It could not start yet and is tried again: ${reason}`,
+  cancelPlan: 'Take back',
   downloadLabel: 'Download of the update',
   phases: {
     idle: 'Ready',

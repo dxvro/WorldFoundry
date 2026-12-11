@@ -151,6 +151,8 @@ export const updateApi = {
   check: (): Promise<SystemUpdateState> => request('/api/system/update/check', { method: 'POST' }),
   apply: (countdownSeconds?: number): Promise<SystemUpdateState> =>
     request('/api/system/update/apply', { method: 'POST', body: countdownSeconds === undefined ? { confirm: true } : { confirm: true, countdownSeconds } }),
+  plan: (plan: { mode: 'at'; at: string } | { mode: 'when-empty' }): Promise<SystemUpdateState> => request('/api/system/update/plan', { method: 'PUT', body: plan }),
+  clearPlan: (): Promise<SystemUpdateState> => request('/api/system/update/plan', { method: 'DELETE' }),
   cancel: (): Promise<SystemUpdateState> => request('/api/system/update/cancel', { method: 'POST' }),
   dismiss: (): Promise<SystemUpdateState> => request('/api/system/update/dismiss', { method: 'POST' }),
   setAutoCheck: (autoCheck: boolean): Promise<SystemUpdateState> => request('/api/system/update/settings', { method: 'PATCH', body: { autoCheck } }),

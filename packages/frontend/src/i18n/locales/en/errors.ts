@@ -347,6 +347,7 @@ export const errors = {
         : `${p.reason}`,
     UPDATE_NOT_APPLIED: 'The update service reports success, but WorldFoundry is still running the old version.',
     UPDATE_NOT_CANCELABLE: 'The update can no longer be cancelled at this step.',
+    UPDATE_PLAN_TIME: 'The time of the planned update must lie in the future, at most 30 days ahead.',
     UPDATE_NOT_POSSIBLE: (p: Details) => (text(opt(p, 'reason')) === undefined ? 'The update service is not set up.' : `The update service is not set up: ${p.reason}`),
     UPDATE_NO_UPDATER: 'The update service did not accept the request. Is the service "worldfoundry-update" or "worldfoundry-updater" running?',
     UPDATE_RESPONSE_INVALID: 'GitHub sent an unexpected response.',

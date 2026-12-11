@@ -9,6 +9,10 @@ const applyBody = z.object({
   countdownSeconds: z.number().int().min(0).max(600).optional(),
 });
 const settingsBody = z.object({ autoCheck: z.boolean() });
+const planBody = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('at'), at: z.iso.datetime({ offset: true }) }),
+  z.object({ mode: z.literal('when-empty') }),
+]);
 
 // While an update stops the servers and replaces the application, requests that start, install or change servers
 // are refused. Stopping, killing and console commands stay possible.
@@ -40,6 +44,13 @@ export function registerUpdateRoutes(app: FastifyInstance, { services }: AppCont
     void reply.status(202);
     return state;
   });
+
+  app.put('/api/system/update/plan', async (request): Promise<SystemUpdateState> => {
+    const body = planBody.parse(request.body ?? {});
+    return update.setPlan(body.mode === 'at' ? { mode: 'at', at: Date.parse(body.at) } : { mode: 'when-empty' });
+  });
+
+  app.delete('/api/system/update/plan', async (): Promise<SystemUpdateState> => update.clearPlan());
 
   app.post('/api/system/update/cancel', async (): Promise<SystemUpdateState> => update.cancel());
 

@@ -18,7 +18,7 @@ import { clearRequestDir, isTerminalState, newRequest, readStatus, requestDirOf,
 import { fetchReleases, findFiles, MAX_ASSET_BYTES, pickLatest, type FilesLookup, type Release } from './releases.js';
 import { isNewerVersion } from './semver.js';
 import { isBlockingPhase, isBusy, nextPhase, PHASE_LABELS, type UpdateEvent } from './state.js';
-import type { InstallMode, LatestRelease, SystemUpdateState, UpdateHistoryEntry, UpdatePhase, UpdateProgress } from './types.js';
+import type { InstallMode, LatestRelease, SystemUpdateState, UpdateHistoryEntry, UpdatePhase, UpdatePlan, UpdateProgress } from './types.js';
 import { MAX_SIGNATURE_BYTES, MAX_SUMS_BYTES, SIGNATURE_NAME, SUMS_NAME, verifyRelease } from './verify.js';
 
 const HOUR = 3_600_000;
@@ -26,6 +26,10 @@ const COUNTDOWN_MARKS = [60, 30, 10, 5, 4, 3, 2, 1];
 const KEY_AUTO_CHECK = 'update.autoCheck';
 const KEY_JOB = 'update.job';
 const KEY_CHECK = 'update.check';
+const KEY_PLAN = 'update.plan';
+// warnings in the game before a planned update, in seconds before it starts (the countdown of the update follows)
+const PLAN_WARN_MARKS = [900, 600, 300, 120];
+const PLAN_MAX_AHEAD_MS = 30 * 24 * HOUR;
 const HISTORY_LIMIT = 20;
 
 export interface UpdateTimings {
@@ -42,6 +46,8 @@ export interface UpdateTimings {
   // how long stopping the servers may take
   stopWaitMs: number;
   tickMs: number;
+  // how often a planned update looks whether its time has come
+  planCheckMs: number;
 }
 
 export interface UpdateServiceOptions {
@@ -121,6 +127,11 @@ export class UpdateService {
   private stopped = false;
   private lastProgressEmit = 0;
   private running: Promise<void> | null = null;
+  private plan: UpdatePlan | null = null;
+  private planTimer: NodeJS.Timeout | null = null;
+  private planBusy: Promise<void> | null = null;
+  // the warning mark (seconds) last announced for the planned update
+  private planWarned: number | null = null;
 
   constructor(private readonly options: UpdateServiceOptions) {
     this.db = options.db;
@@ -157,6 +168,7 @@ export class UpdateService {
       installTimeoutMs: 30 * 60_000,
       stopWaitMs: this.config.stopTimeoutMs + 30_000,
       tickMs: 1000,
+      planCheckMs: 15_000,
       ...options.timings,
     };
     this.http = {
@@ -180,6 +192,7 @@ export class UpdateService {
     }
     void this.cleanupUpdatesDir();
     if (this.config.updateCheck) this.schedule(this.timings.bootDelayMs + Math.floor(this.random() * this.timings.bootJitterMs));
+    this.armPlan();
     this.emit();
   }
 
@@ -187,11 +200,14 @@ export class UpdateService {
     this.stopped = true;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
+    if (this.planTimer !== null) clearInterval(this.planTimer);
+    this.planTimer = null;
     this.abort?.abort();
   }
 
   // resolves when a running update or recovery has ended (tests, shutdown)
   async idle(): Promise<void> {
+    await this.planBusy;
     await this.running;
     await this.checking;
   }
@@ -225,6 +241,14 @@ export class UpdateService {
         this.check = { at: parsed.at ?? null, error: parsed.error ?? null, errorRef: parsed.errorRef ?? null, release: parsed.release ?? null };
       } catch {
         // an unreadable cache is just an empty cache
+      }
+    }
+    const plan = await this.getSetting(KEY_PLAN);
+    if (plan !== null) {
+      try {
+        this.plan = JSON.parse(plan) as UpdatePlan;
+      } catch {
+        await this.setSetting(KEY_PLAN, null);
       }
     }
     const job = await this.getSetting(KEY_JOB);
@@ -311,6 +335,7 @@ export class UpdateService {
           ? null
           : { id: this.job.id, fromVersion: this.job.fromVersion, toVersion: this.job.toVersion, startedAt: this.job.startedAt, servers: this.job.serverIds.length },
       history: this.history,
+      plan: this.plan,
     };
   }
 
@@ -444,6 +469,104 @@ export class UpdateService {
     } catch (error) {
       this.logger.warn({ err: error }, 'The result of the update check could not be saved');
     }
+  }
+
+  // ---- planned update -------------------------------------------------------------------------
+
+  // Plans the update for a time (with warnings in the game before it) or for the moment nobody plays any more.
+  async setPlan(input: { mode: 'at'; at: number } | { mode: 'when-empty' }): Promise<SystemUpdateState> {
+    const reason = this.applyBlockReason();
+    const release = this.latestRelease;
+    if (reason !== null || release === null) {
+      throw new AppError(409, 'UPDATE_NOT_POSSIBLE', reason === null ? 'No update is available.' : textOf(reason), undefined, refOf(reason) === null ? undefined : { reason: refOf(reason) as MessageRef });
+    }
+    if (input.mode === 'at') {
+      const now = this.now();
+      if (!Number.isFinite(input.at) || input.at <= now || input.at > now + PLAN_MAX_AHEAD_MS) {
+        throw new AppError(422, 'UPDATE_PLAN_TIME', 'The time of the planned update must lie in the future, at most 30 days ahead.');
+      }
+    }
+    this.plan = { mode: input.mode, at: input.mode === 'at' ? input.at : null, version: release.version, createdAt: this.now(), lastError: null, lastErrorRef: null };
+    this.planWarned = null;
+    await this.setSetting(KEY_PLAN, JSON.stringify(this.plan));
+    this.logger.info({ mode: this.plan.mode, at: this.plan.at, version: release.version }, 'Update planned');
+    this.armPlan();
+    this.emit();
+    return this.snapshot();
+  }
+
+  async clearPlan(): Promise<SystemUpdateState> {
+    await this.dropPlan();
+    this.emit();
+    return this.snapshot();
+  }
+
+  private async dropPlan(): Promise<void> {
+    this.plan = null;
+    this.planWarned = null;
+    if (this.planTimer !== null) clearInterval(this.planTimer);
+    this.planTimer = null;
+    await this.setSetting(KEY_PLAN, null);
+  }
+
+  private armPlan(): void {
+    if (this.plan === null || this.planTimer !== null || this.stopped) return;
+    this.planTimer = setInterval(() => {
+      if (this.planBusy !== null) return;
+      this.planBusy = this.checkPlan()
+        .catch((error: unknown) => this.logger.warn({ err: error }, 'The planned update could not be checked'))
+        .finally(() => {
+          this.planBusy = null;
+        });
+    }, this.timings.planCheckMs);
+    this.planTimer.unref();
+  }
+
+  // nobody is online: every running server reports no player (a server that cannot tell counts as empty)
+  private nobodyPlays(): boolean {
+    return this.options.manager.statuses().every(({ status }) => status.players.length === 0 && (status.playerCount ?? 0) === 0);
+  }
+
+  // one look at the planned update: warn, start it, or keep waiting
+  async checkPlan(): Promise<void> {
+    const plan = this.plan;
+    if (plan === null || this.stopped || isBusy(this.phase)) return;
+    if (!this.updateAvailable()) {
+      // installed in the meantime, or the release was withdrawn
+      await this.dropPlan();
+      this.emit();
+      return;
+    }
+    let countdown: number | undefined;
+    if (plan.mode === 'at') {
+      const remaining = Math.ceil(((plan.at ?? 0) - this.now()) / 1000);
+      if (remaining > 0) {
+        const mark = PLAN_WARN_MARKS.filter((entry) => remaining <= entry).at(-1) ?? null;
+        if (mark !== null && mark !== this.planWarned) {
+          this.planWarned = mark;
+          const minutes = Math.ceil(remaining / 60);
+          await this.announce(`Software update in ${minutes} minute${minutes === 1 ? '' : 's'}: the server will be stopped then and will start again automatically afterwards.`);
+        }
+        return;
+      }
+    } else {
+      if (!this.nobodyPlays()) return;
+      // nobody would see a countdown
+      countdown = 0;
+    }
+    try {
+      await this.apply({ confirm: true, ...(countdown === undefined ? {} : { countdownSeconds: countdown }) });
+      this.logger.info({ mode: plan.mode }, 'The planned update started');
+      await this.dropPlan();
+    } catch (error) {
+      const failure = errorMsg(error, msg('UPDATE_PLAN_FAILED'));
+      if (this.plan !== null && this.plan.lastError !== failure.text) {
+        this.logger.warn({ err: error }, 'The planned update could not start yet, it is tried again');
+        this.plan = { ...this.plan, lastError: failure.text, lastErrorRef: failure.ref };
+        await this.setSetting(KEY_PLAN, JSON.stringify(this.plan));
+      }
+    }
+    this.emit();
   }
 
   // ---- applying -------------------------------------------------------------------------------

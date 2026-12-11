@@ -8,7 +8,7 @@ import { GuestSection } from '../components/GuestSettings';
 import { AccountsSection } from '../components/AccountSettings';
 import { ActivitySection } from '../components/ActivityLog';
 import { BackupTargetSection } from '../components/BackupTargetSettings';
-import { ApplyUpdate, UpdateProgress, useUpdateActions } from '../components/UpdateControls';
+import { ApplyUpdate, PlannedUpdate, UpdateProgress, useUpdateActions } from '../components/UpdateControls';
 import { Button, ErrorNotice, LoadingBlock, Notice, Section, Toggle } from '../components/ui';
 import { renderOptionalRef, useI18n } from '../i18n';
 import { formatBytes, formatDateTime } from '../lib/format';
@@ -185,6 +185,7 @@ export function SystemPage(): ReactNode {
               </p>
               {update.updateAvailable ? (
                 <>
+                  <PlannedUpdate state={update} actions={actions} />
                   <div className="flex flex-wrap items-center gap-3">
                     {update.canApply ? <ApplyUpdate state={update} actions={actions} /> : null}
                     {releaseLink === null ? null : (

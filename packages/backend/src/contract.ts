@@ -27,7 +27,7 @@ import type { PropertiesPatch, TypedProperties } from './properties/typed.js';
 import type { CreateServerInput, UpdateServerInput } from './servers/schemas.js';
 import type { RestartSchedule } from './restarts/types.js';
 import type { ModpackHit, ModpackRef, ModpackSearchResponse, ModpackVersionDto } from './modpacks/types.js';
-import type { InstallMode, LatestRelease, SystemUpdateState, UpdateHistoryEntry, UpdatePhase, UpdateProgress } from './update/types.js';
+import type { InstallMode, LatestRelease, SystemUpdateState, UpdateHistoryEntry, UpdatePhase, UpdatePlan, UpdateProgress } from './update/types.js';
 
 export type { ModpackHit, ModpackRef, ModpackSearchResponse, ModpackVersionDto };
 export type {
@@ -56,7 +56,7 @@ export type {
   VersionType,
 };
 export type { ErrorParamsMap, MessageKey, MessageParams, MessageParamsMap, MessageRef } from './messages.js';
-export type { InstallMode, LatestRelease, SystemUpdateState, UpdateHistoryEntry, UpdatePhase, UpdateProgress };
+export type { InstallMode, LatestRelease, SystemUpdateState, UpdateHistoryEntry, UpdatePhase, UpdatePlan, UpdateProgress };
 export type { SelfUpdateResult } from './db/enums.js';
 export type { RestartSchedule };
 export type { ConsoleStream, ServerState } from './process/types.js';

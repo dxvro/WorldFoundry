@@ -55,6 +55,7 @@ export const messages: MessageTexts = {
   UPDATE_NO_NEWER: 'There is no newer release.',
   UPDATE_RESTART_BLOCKED: 'An update is currently running. A restart is possible afterwards.',
   UPDATE_CHECK_FAILED_GENERIC: 'The update check failed.',
+  UPDATE_PLAN_FAILED: 'The planned update could not start.',
   UPDATE_NOTE_PORTABLE:
     'This installation runs without an update service (portable ZIP or an older installation). New versions are shown but not installed automatically: please download the new package and install it as described in the README (Installation section).',
   UPDATE_NOTE_DEV: 'WorldFoundry is running from source code. Please apply updates with git pull, npm install and npm run build.',

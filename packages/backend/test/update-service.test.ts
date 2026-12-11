@@ -302,6 +302,100 @@ describe('applying an update', () => {
   });
 });
 
+describe('a planned update', () => {
+  const players = (serverId: string) => env.services.manager.status(serverId).players;
+
+  it('waits until nobody plays, then starts without a countdown', async () => {
+    await env.close();
+    await setup({ timings: { planCheckMs: 20 } });
+    release('0.2.0');
+    const serverId = await startedServer();
+    await env.services.manager.sendCommand(serverId, 'join Alex');
+    await waitFor(() => (players(serverId).includes('Alex') ? true : undefined), 3000, 'player online');
+    await env.services.update.checkNow();
+    const planned = await env.call<SystemUpdateState>('PUT', '/api/system/update/plan', { mode: 'when-empty' });
+    expect(planned.status).toBe(200);
+    expect(planned.body.plan).toMatchObject({ mode: 'when-empty', at: null, version: '0.2.0', lastError: null });
+    // survives a restart of the service: stored in the database
+    expect((await env.t.db.select().from(appSettings)).some((row) => row.key === 'update.plan')).toBe(true);
+
+    await env.services.update.checkPlan();
+    expect(state().phase).toBe('idle');
+    await env.services.manager.sendCommand(serverId, 'leave Alex');
+    await waitPhase('installing');
+    expect(state().plan).toBeNull();
+    expect(env.services.manager.history(serverId).some((line) => line.text.includes('in 0 seconds'))).toBe(false);
+  });
+
+  it('warns in the game before the time and starts then', async () => {
+    let clock = Date.now();
+    await env.close();
+    github = new FakeGithub();
+    keys = makeKeys();
+    updateDir = await scratchDir('cm-updater-');
+    await mkdir(path.join(updateDir, 'request'), { recursive: true });
+    env = await ServerEnv.create({
+      config: { updateCheck: true, updateRepo: 'owner/repo', updateDir, updateCountdownSeconds: 0 },
+      update: {
+        currentVersion: '0.1.0',
+        fetch: github.fetch,
+        keys: [{ id: 'test', publicKey: keys.publicPem }],
+        mode: { mode: 'service', note: null },
+        platform: 'linux',
+        arch: 'x64',
+        now: () => clock,
+        // checkPlan is driven by hand below
+        timings: { bootDelayMs: 3_600_000, statusPollMs: 10, pickupTimeoutMs: 600, installTimeoutMs: 5000, tickMs: 5, httpTimeoutMs: 2000, planCheckMs: 3_600_000 },
+      },
+    });
+    events = [];
+    release('0.2.0');
+    const serverId = await startedServer();
+    await env.services.update.checkNow();
+
+    expect((await env.call<ErrorBody>('PUT', '/api/system/update/plan', { mode: 'at', at: new Date(clock - 1000).toISOString() })).body.error.code).toBe('UPDATE_PLAN_TIME');
+    expect((await env.call<ErrorBody>('PUT', '/api/system/update/plan', { mode: 'at', at: 'tomorrow' })).status).toBe(400);
+    const at = clock + 20 * 60_000;
+    expect((await env.call<SystemUpdateState>('PUT', '/api/system/update/plan', { mode: 'at', at: new Date(at).toISOString() })).body.plan).toMatchObject({ mode: 'at', at });
+
+    const warnings = () => env.services.manager.history(serverId).filter((line) => line.text.includes('Software update in')).map((line) => line.text);
+    await env.services.update.checkPlan();
+    expect(warnings()).toEqual([]);
+    clock = at - 9 * 60_000;
+    await env.services.update.checkPlan();
+    await env.services.update.checkPlan();
+    await waitFor(() => (warnings().length === 1 ? true : undefined), 3000, 'first warning');
+    expect(warnings()[0]).toContain('in 9 minutes');
+    clock = at - 60_000;
+    await env.services.update.checkPlan();
+    await waitFor(() => (warnings().length === 2 ? true : undefined), 3000, 'second warning');
+    expect(state().phase).toBe('idle');
+
+    clock = at + 1000;
+    await env.services.update.checkPlan();
+    await waitPhase('installing');
+    expect(state().plan).toBeNull();
+    // no updater answers here: past its timeout the servers come back
+    clock = at + 3_600_000;
+    await waitPhase('failed');
+  });
+
+  it('can be taken back and needs a newer version', async () => {
+    release('0.2.0');
+    await env.services.update.checkNow();
+    await env.call('PUT', '/api/system/update/plan', { mode: 'when-empty' });
+    expect((await env.call<SystemUpdateState>('DELETE', '/api/system/update/plan')).body.plan).toBeNull();
+    expect((await env.t.db.select().from(appSettings)).some((row) => row.key === 'update.plan')).toBe(false);
+
+    // nothing newer: planning is refused
+    await env.close();
+    await setup();
+    release('0.1.0');
+    await env.services.update.checkNow();
+    expect((await env.call<ErrorBody>('PUT', '/api/system/update/plan', { mode: 'when-empty' })).body.error.code).toBe('UPDATE_NOT_POSSIBLE');
+  });
+});
+
 describe('after the restart', () => {
   async function seededJob(overrides: { to: string; serverIds: string[]; step?: string }): Promise<void> {
     const job = { id: 'job-12345678', fromVersion: '0.0.9', toVersion: overrides.to, startedAt: Date.now() - 1000, serverIds: overrides.serverIds, step: overrides.step ?? 'handed-over' };

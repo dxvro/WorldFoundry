@@ -5,7 +5,7 @@ import { safeHref, SafeMarkdown } from '../lib/markdown';
 import { Link, useRouter } from '../lib/router';
 import { bannerKind } from '../lib/update';
 import { useLive } from '../live/LiveProvider';
-import { ApplyUpdate, UpdateProgress, useUpdateActions } from './UpdateControls';
+import { ApplyUpdate, PlannedUpdate, UpdateProgress, useUpdateActions } from './UpdateControls';
 import { Button } from './ui';
 
 // Shown on every page while something about the update is worth knowing: a new version, a running update, its end.
@@ -65,6 +65,11 @@ export function UpdateBanner(): ReactNode {
           {t.update.details}
         </Link>
       </div>
+      {update.plan === null ? null : (
+        <div className="mt-2">
+          <PlannedUpdate state={update} actions={actions} />
+        </div>
+      )}
       {update.canApply ? null : update.canApplyReason === null ? null : <p className="hint mt-1">{renderOptionalRef(update.canApplyReasonRef, t, update.canApplyReason)}</p>}
       <details className="mt-2">
         <summary className="cursor-pointer text-sm text-dim">{t.update.releaseNotes}</summary>

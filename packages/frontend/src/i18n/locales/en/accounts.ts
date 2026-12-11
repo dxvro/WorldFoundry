@@ -124,6 +124,8 @@ export const activity = {
     'DELETE /api/system/curseforge': 'Removed the CurseForge key',
     'PUT /api/system/notifications': 'Changed the notifications',
     'POST /api/system/update/apply': 'Started an update of WorldFoundry',
+    'PUT /api/system/update/plan': 'Planned an update of WorldFoundry',
+    'DELETE /api/system/update/plan': 'Took back the planned update',
     'POST /api/system/restart': 'Restarted WorldFoundry',
     'POST /api/java/runtimes/:major/install': 'Installed Java',
     'DELETE /api/java/runtimes/:major': 'Removed Java',

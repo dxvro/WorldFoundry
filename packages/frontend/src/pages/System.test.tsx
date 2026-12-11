@@ -34,6 +34,7 @@ const updateState = (overrides: Partial<SystemUpdateState> = {}): SystemUpdateSt
   error: null,
   job: null,
   history: [],
+  plan: null,
   ...overrides,
 });
 
@@ -48,6 +49,11 @@ function setup(state: SystemUpdateState): void {
     'POST /api/system/update/check': () => ({ body: (current = { ...current, lastCheckAt: Date.now() }) }),
     'POST /api/system/update/apply': (call) => ({ status: 202, body: (current = { ...current, phase: 'downloading', progress: { messageRef: null, message: `Start ${JSON.stringify(call.body)}`, percent: 0, countdownRemaining: null } }) }),
     'PATCH /api/system/update/settings': (call) => ({ body: (current = { ...current, autoCheck: (call.body as { autoCheck: boolean }).autoCheck }) }),
+    'PUT /api/system/update/plan': (call) => {
+      const body = call.body as { mode: 'at'; at: string } | { mode: 'when-empty' };
+      return { body: (current = { ...current, plan: { mode: body.mode, at: body.mode === 'at' ? Date.parse(body.at) : null, version: '0.2.0', createdAt: Date.now(), lastError: null, lastErrorRef: null } }) };
+    },
+    'DELETE /api/system/update/plan': () => ({ body: (current = { ...current, plan: null }) }),
     'POST /api/system/update/dismiss': () => ({ body: (current = { ...current, phase: 'idle', error: null }) }),
   });
 }
@@ -126,6 +132,43 @@ describe('update banner', () => {
     await waitFor(() => expect(api.callsTo('POST /api/system/update/apply')).toHaveLength(1));
     expect(api.callsTo('POST /api/system/update/apply')[0]?.body).toEqual({ confirm: true, countdownSeconds: 45 });
     expect(await screen.findByText('Downloading the update')).toBeInTheDocument();
+  });
+
+  it('plans the update for a time or for when nobody plays, and takes it back', async () => {
+    setup(updateState());
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Update now' }));
+    let dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('radio', { name: /At a time/ }));
+    expect(within(dialog).queryByLabelText(/Countdown/)).toBeNull();
+    const at = within(dialog).getByLabelText('Date and time');
+    await user.clear(at);
+    await user.type(at, '2020-01-01T03:00');
+    expect(within(dialog).getByText(/Pick a time in the future/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Plan update' })).toBeDisabled();
+    const next = new Date(Date.now() + 24 * 3_600_000);
+    const pad = (value: number) => String(value).padStart(2, '0');
+    const local = `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}T04:00`;
+    await user.clear(at);
+    await user.type(at, local);
+    await user.click(within(dialog).getByRole('button', { name: 'Plan update' }));
+    await waitFor(() => expect(api.callsTo('PUT /api/system/update/plan')).toHaveLength(1));
+    expect(api.callsTo('PUT /api/system/update/plan')[0]?.body).toEqual({ mode: 'at', at: new Date(local).toISOString() });
+    expect(await screen.findByText(/is planned for/)).toBeInTheDocument();
+    expect(api.callsTo('POST /api/system/update/apply')).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Take back' }));
+    await waitFor(() => expect(screen.queryByText(/is planned for/)).toBeNull());
+    expect(api.callsTo('DELETE /api/system/update/plan')).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Update now' }));
+    dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('radio', { name: /As soon as nobody plays/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Plan update' }));
+    await waitFor(() => expect(api.callsTo('PUT /api/system/update/plan')).toHaveLength(2));
+    expect(api.callsTo('PUT /api/system/update/plan')[1]?.body).toEqual({ mode: 'when-empty' });
+    expect(await screen.findByText(/starts as soon as nobody plays/)).toBeInTheDocument();
   });
 
   it('does not accept an invalid countdown', async () => {

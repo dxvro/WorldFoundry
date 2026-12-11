@@ -35,6 +35,19 @@ export interface UpdateProgress {
   countdownRemaining: number | null;
 }
 
+// An update the owner planned: at a time, or as soon as no player is online on any server
+export interface UpdatePlan {
+  mode: 'at' | 'when-empty';
+  // epoch ms for mode `at`, otherwise null
+  at: number | null;
+  // the version that was available when the update was planned (a newer one found until then is installed instead)
+  version: string;
+  createdAt: number;
+  // why the last attempt to start it did not work (a backup was running, ...); it is tried again
+  lastError: string | null;
+  lastErrorRef: MessageRef | null;
+}
+
 export interface UpdateHistoryEntry {
   id: number;
   fromVersion: string;
@@ -76,4 +89,6 @@ export interface SystemUpdateState {
   errorRef: MessageRef | null;
   job: { id: string; fromVersion: string; toVersion: string; startedAt: number; servers: number } | null;
   history: UpdateHistoryEntry[];
+  // the planned update, null when none is planned
+  plan: UpdatePlan | null;
 }
