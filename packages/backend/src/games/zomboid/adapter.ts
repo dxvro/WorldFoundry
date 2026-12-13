@@ -12,6 +12,7 @@ import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { portsOf, takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
+import { parseGameSettings } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, StartPlan } from '../types.js';
 import { readIniValues, setIniValues } from './ini.js';
 import { steamProgressMessage } from '../../steam/steamcmd.js';
@@ -50,13 +51,7 @@ export const CreateZomboidSchema = z
   })
   .strict();
 
-export function parseZomboidSettings(server: Pick<Server, 'gameSettings'>): ZomboidSettings {
-  try {
-    return ZomboidSettingsSchema.parse(JSON.parse(server.gameSettings));
-  } catch {
-    throw new AppError(500, 'GAME_SETTINGS_INVALID', 'The stored settings of this server are damaged.');
-  }
-}
+export const parseZomboidSettings = (server: Pick<Server, 'gameSettings'>): ZomboidSettings => parseGameSettings(ZomboidSettingsSchema, server);
 
 const exists = (file: string): Promise<boolean> =>
   access(file).then(

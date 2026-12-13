@@ -1,7 +1,13 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createClient } from '@libsql/client';
+import { eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/libsql';
 import type { Db } from '../db/client.js';
+import * as schema from '../db/schema.js';
+import { silentLogger, type Logger } from '../lib/logger.js';
 import { SettingsStore } from './store.js';
 
 const PREFIX = 'enc:v1:';
@@ -21,9 +27,10 @@ export class SecretUnreadableError extends Error {
 
 export const isSealed = (stored: string): boolean => stored.startsWith(PREFIX);
 
-// Encrypts secrets (API keys, webhook addresses, the key of two-step login) before they go into the database, with
-// AES-256-GCM and a key file next to it (<DATA_DIR>/secret.key, created on first use, readable only by the service).
-// A copy of the database alone, such as the daily one on a NAS or in the cloud, then holds no usable secret.
+// Encrypts secrets (API keys, webhook addresses, the key of two-step login, and game passwords in database copies)
+// before they go into the database or a backup copy, with AES-256-GCM and a key file next to it (<DATA_DIR>/secret.key,
+// created on first use, readable only by the service). A copy of the database alone, such as the daily one on a NAS or
+// in the cloud, then holds no usable secret.
 export class SecretBox {
   private key: Promise<Buffer> | null = null;
 
@@ -127,4 +134,157 @@ export class SecretSettings {
       return null;
     }
   }
+}
+
+const isPasswordKey = (key: string): boolean => key.toLowerCase().endsWith('password');
+
+const FALLBACK_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+const FALLBACK_LENGTH = 16;
+
+// Deterministic 16-character alphanumeric stand-in derived from an unreadable sealed password.
+function sealedPasswordFallback(sealed: string): string {
+  const digest = createHash('sha256').update(sealed).digest();
+  let out = '';
+  for (let index = 0; index < FALLBACK_LENGTH; index++) {
+    out += FALLBACK_CHARS.charAt((digest[index] ?? 0) % FALLBACK_CHARS.length);
+  }
+  return out;
+}
+
+// Replaces sealed strings under password keys with a stable stand-in while parsing game settings,
+// so servers restored with another or missing key file still validate, start and accept new settings.
+export function replaceSealedPasswords(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((entry) => replaceSealedPasswords(entry));
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (isPasswordKey(key) && typeof entry === 'string' && isSealed(entry)) {
+        out[key] = sealedPasswordFallback(entry);
+      } else {
+        out[key] = replaceSealedPasswords(entry);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+async function transformPasswordFields(
+  value: unknown,
+  visit: (key: string, current: string) => Promise<string>,
+): Promise<{ value: unknown; changed: boolean }> {
+  if (Array.isArray(value)) {
+    let changed = false;
+    const out: unknown[] = [];
+    for (const entry of value) {
+      const next = await transformPasswordFields(entry, visit);
+      if (next.changed) changed = true;
+      out.push(next.value);
+    }
+    return changed ? { value: out, changed: true } : { value, changed: false };
+  }
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    let changed = false;
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(record)) {
+      if (isPasswordKey(key) && typeof entry === 'string') {
+        const next = await visit(key, entry);
+        if (next !== entry) changed = true;
+        out[key] = next;
+      } else {
+        const next = await transformPasswordFields(entry, visit);
+        if (next.changed) changed = true;
+        out[key] = next.value;
+      }
+    }
+    return changed ? { value: out, changed: true } : { value, changed: false };
+  }
+  return { value, changed: false };
+}
+
+// Seals every non-empty game password inside a standalone database copy without touching the live database.
+// Uses DELETE journal mode, secure_delete and VACUUM so no plaintext bytes survive in overwritten, free or WAL pages.
+export async function sealDatabaseCopy(file: string, box: SecretBox): Promise<void> {
+  const client = createClient({ url: pathToFileURL(file).href });
+  try {
+    const copyDb = drizzle(client, { schema });
+    const rows = await copyDb.select({ id: schema.servers.id, gameSettings: schema.servers.gameSettings }).from(schema.servers);
+    const updates: Array<{ id: string; gameSettings: string }> = [];
+    for (const row of rows) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(row.gameSettings);
+      } catch {
+        throw new Error('The stored game settings could not be read as JSON.');
+      }
+      const next = await transformPasswordFields(parsed, async (_key, current) => {
+        if (current === '' || isSealed(current)) return current;
+        return box.seal(current);
+      });
+      if (next.changed) {
+        updates.push({ id: row.id, gameSettings: JSON.stringify(next.value) });
+      }
+    }
+    if (updates.length === 0) return;
+    await client.execute('PRAGMA journal_mode=DELETE');
+    await client.execute('PRAGMA secure_delete=ON');
+    await copyDb.transaction(async (tx) => {
+      await tx.run(sql`PRAGMA secure_delete=ON`);
+      for (const update of updates) {
+        await tx.update(schema.servers).set({ gameSettings: update.gameSettings }).where(eq(schema.servers.id, update.id));
+      }
+    });
+    // rebuild every page from the live sealed rows so overwritten cells and free pages hold no plaintext
+    await client.execute('VACUUM');
+  } finally {
+    client.close();
+  }
+}
+
+// Restores sealed game passwords in servers.game_settings to plain text at start-up, in one transaction.
+// Values that cannot be decrypted with the current key file stay as they are and produce one warning per server.
+export async function unsealGameSettings(db: Db, box: SecretBox, logger: Logger = silentLogger): Promise<number> {
+  const rows = await db.select({ id: schema.servers.id, name: schema.servers.name, gameSettings: schema.servers.gameSettings }).from(schema.servers);
+  const updates: Array<{ id: string; gameSettings: string }> = [];
+  for (const row of rows) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.gameSettings);
+    } catch {
+      continue;
+    }
+    let unreadable = false;
+    const next = await transformPasswordFields(parsed, async (_key, current) => {
+      if (!isSealed(current)) return current;
+      try {
+        return await box.open(current);
+      } catch (error) {
+        if (error instanceof SecretUnreadableError) {
+          unreadable = true;
+          return current;
+        }
+        throw error;
+      }
+    });
+    if (unreadable) {
+      logger.warn(
+        { serverId: row.id, serverName: row.name },
+        `Game passwords of server "${row.name}" could not be decrypted with the key file and must be set again.`,
+      );
+    }
+    if (next.changed) {
+      updates.push({ id: row.id, gameSettings: JSON.stringify(next.value) });
+    }
+  }
+  if (updates.length > 0) {
+    await db.transaction(async (tx) => {
+      for (const update of updates) {
+        await tx.update(schema.servers).set({ gameSettings: update.gameSettings }).where(eq(schema.servers.id, update.id));
+      }
+    });
+  }
+  return updates.length;
 }

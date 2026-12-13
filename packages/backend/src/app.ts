@@ -35,6 +35,7 @@ import { registerWebSocketRoutes } from './http/ws.js';
 import { serializeError } from './lib/logger.js';
 import { readVersion } from './lib/version.js';
 import { createServices, type ServiceOptions, type Services } from './services.js';
+import { unsealGameSettings } from './settings/secrets.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -147,6 +148,8 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
         app.log.error({ err: error }, `${label} (check failed)`);
       }
     };
+    // a restored database copy holds sealed game passwords; open them before any adapter or autostart reads them
+    await recover('Game passwords from a restored database copy were decrypted', () => unsealGameSettings(db, services.secrets, app.log));
     await recover('Interrupted installations were marked as failed', () => services.install.recoverInterrupted());
     await recover('Incomplete Java runtimes were removed', () => services.java.cleanup());
     await recover('Interrupted backups were marked as failed', () => services.backups.recoverInterrupted());

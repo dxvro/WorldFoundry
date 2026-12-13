@@ -1,8 +1,14 @@
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DATABASE_FOLDER, RcloneTarget, TARGET_MARKER, type RcloneRunner } from '../src/backups/offsite.js';
+import { DATABASE_FOLDER, OffsiteService, RcloneTarget, TARGET_MARKER, type RcloneRunner } from '../src/backups/offsite.js';
 import type { BackupDto, BackupListResponse, BackupTargetView, DatabaseBackupInfo } from '../src/contract.js';
+import { openDb } from '../src/db/client.js';
+import { servers } from '../src/db/schema.js';
+import { isSealed, SECRET_KEY_FILE } from '../src/settings/secrets.js';
+import { SettingsStore } from '../src/settings/store.js';
+import { createTestDb, serverRow } from './helpers.js';
 import { ServerEnv, scratchDir } from './server-env.js';
 
 let env: ServerEnv | null = null;
@@ -120,6 +126,153 @@ describe('copies of the backups in a folder', () => {
     // within a day the hourly check makes no second copy
     await env.services.offsite.tick();
     expect((await env.call<BackupTargetView>('GET', '/api/system/backup-target')).body.database.files).toHaveLength(1);
+  });
+
+  it('seals game passwords in the database copy without touching the live database or leaving plaintext bytes', async () => {
+    env = await ServerEnv.create();
+    const valheimSettings = { world: 'Midgard', password: 'valheim-secret-pw-9911', public: false, crossplay: true, queryPort: 2457 };
+    const palworldSettings = { maxPlayers: 16, password: '', adminPassword: 'palworld-admin-pw-7722', public: false, queryPort: 27015, restPort: 8212 };
+    const sevenDaysSettings = {
+      world: 'Navezgane',
+      gameName: 'MyGame',
+      seed: 'WorldFoundry',
+      worldSize: 6144,
+      maxPlayers: 8,
+      password: 'sevendays-join-pw-3344',
+      telnetPort: 8081,
+      telnetPassword: 'sevendays-telnet-pw-5566',
+      extraPorts: [26901, 26902],
+    };
+    const vRisingSettings = {
+      saveName: 'world1',
+      maxPlayers: 40,
+      password: 'vrising-join-pw-1122',
+      mode: 'StandardPvP',
+      difficulty: 'Difficulty_Normal',
+      public: false,
+      queryPort: 9877,
+      rconPort: 9900,
+      rconPassword: 'vrising-rcon-pw-8899',
+    };
+    await env.addServer({ id: 'srv-valheim', game: 'valheim', gameSettings: JSON.stringify(valheimSettings) });
+    await env.addServer({ id: 'srv-palworld', game: 'palworld', gameSettings: JSON.stringify(palworldSettings) });
+    await env.addServer({ id: 'srv-sevendays', game: 'sevendays', gameSettings: JSON.stringify(sevenDaysSettings) });
+    await env.addServer({ id: 'srv-vrising', game: 'vrising', gameSettings: JSON.stringify(vRisingSettings) });
+    await env.addServer({ id: 'srv-mc', game: 'minecraft', gameSettings: '{}' });
+
+    const nas = await scratchDir('nas-');
+    await env.call('PUT', '/api/system/backup-target', { kind: 'directory', target: nas });
+    const info = await env.call<DatabaseBackupInfo>('POST', '/api/system/database-backup');
+    expect(info.status).toBe(200);
+    expect(info.body.lastError).toBeNull();
+    expect(info.body.lastCopied).toBe(true);
+    expect(info.body.files).toHaveLength(1);
+
+    const copyName = info.body.files[0]?.name ?? '';
+    expect(copyName).not.toBe('');
+    // no -wal, -shm, -journal or temporary files left behind
+    expect(await readdir(info.body.directory)).toEqual([copyName]);
+    expect(await readdir(path.join(nas, DATABASE_FOLDER))).toEqual([copyName]);
+
+    const localBytes = await readFile(path.join(info.body.directory, copyName));
+    const nasBytes = await readFile(path.join(nas, DATABASE_FOLDER, copyName));
+    expect(localBytes.subarray(0, 15).toString()).toBe('SQLite format 3');
+    expect(nasBytes.equals(localBytes)).toBe(true);
+    for (const secret of [
+      valheimSettings.password,
+      palworldSettings.adminPassword,
+      sevenDaysSettings.password,
+      sevenDaysSettings.telnetPassword,
+      vRisingSettings.password,
+      vRisingSettings.rconPassword,
+    ]) {
+      expect(localBytes.includes(Buffer.from(secret, 'utf8')), secret).toBe(false);
+      expect(nasBytes.includes(Buffer.from(secret, 'utf8')), secret).toBe(false);
+    }
+
+    // open a separate copy to inspect rows without altering the backup file
+    const inspectPath = path.join(await scratchDir('inspect-'), 'copy.db');
+    await copyFile(path.join(nas, DATABASE_FOLDER, copyName), inspectPath);
+    const handle = await openDb(inspectPath);
+    try {
+      const readSettings = async (id: string): Promise<Record<string, unknown>> => {
+        const row = (await handle.db.select().from(servers).where(eq(servers.id, id)))[0];
+        return JSON.parse(row?.gameSettings ?? '{}') as Record<string, unknown>;
+      };
+      const valheimCopy = await readSettings('srv-valheim');
+      expect(valheimCopy['world']).toBe('Midgard');
+      expect(valheimCopy['crossplay']).toBe(true);
+      expect(valheimCopy['queryPort']).toBe(2457);
+      expect(typeof valheimCopy['password'] === 'string' && isSealed(valheimCopy['password'])).toBe(true);
+
+      const palworldCopy = await readSettings('srv-palworld');
+      expect(palworldCopy['maxPlayers']).toBe(16);
+      // empty password stays empty
+      expect(palworldCopy['password']).toBe('');
+      expect(typeof palworldCopy['adminPassword'] === 'string' && isSealed(palworldCopy['adminPassword'])).toBe(true);
+
+      const sevenDaysCopy = await readSettings('srv-sevendays');
+      expect(sevenDaysCopy['world']).toBe('Navezgane');
+      expect(sevenDaysCopy['extraPorts']).toEqual([26901, 26902]);
+      expect(typeof sevenDaysCopy['password'] === 'string' && isSealed(sevenDaysCopy['password'])).toBe(true);
+      expect(typeof sevenDaysCopy['telnetPassword'] === 'string' && isSealed(sevenDaysCopy['telnetPassword'])).toBe(true);
+
+      const vRisingCopy = await readSettings('srv-vrising');
+      expect(vRisingCopy['saveName']).toBe('world1');
+      expect(typeof vRisingCopy['password'] === 'string' && isSealed(vRisingCopy['password'])).toBe(true);
+      expect(typeof vRisingCopy['rconPassword'] === 'string' && isSealed(vRisingCopy['rconPassword'])).toBe(true);
+
+      expect((await handle.db.select().from(servers).where(eq(servers.id, 'srv-mc')))[0]?.gameSettings).toBe('{}');
+    } finally {
+      handle.close();
+    }
+
+    // the live database still holds the passwords in plain text
+    expect(JSON.parse((await env.row('srv-valheim'))?.gameSettings ?? '{}')).toEqual(valheimSettings);
+    expect(JSON.parse((await env.row('srv-palworld'))?.gameSettings ?? '{}')).toEqual(palworldSettings);
+  });
+
+  it('deletes the database copy and does not upload it when sealing fails', async () => {
+    env = await ServerEnv.create();
+    await env.addServer({
+      id: 'srv-fail',
+      game: 'valheim',
+      gameSettings: JSON.stringify({ world: 'Midgard', password: 'must-never-upload-plain', public: false, crossplay: false, queryPort: 2457 }),
+    });
+    const nas = await scratchDir('nas-');
+    await env.call('PUT', '/api/system/backup-target', { kind: 'directory', target: nas });
+    // damage the key file so sealing throws
+    await mkdir(env.config.dataDir, { recursive: true });
+    await writeFile(path.join(env.config.dataDir, SECRET_KEY_FILE), 'not-a-valid-key');
+
+    const info = await env.call<DatabaseBackupInfo>('POST', '/api/system/database-backup');
+    expect(info.status).toBe(200);
+    expect(info.body.lastError).toMatch(/damaged/);
+    expect(info.body.lastCopied).toBeNull();
+    expect(info.body.files).toEqual([]);
+    expect(await readdir(info.body.directory)).toEqual([]);
+    expect(await readdir(path.join(nas, DATABASE_FOLDER)).catch(() => [] as string[])).toEqual([]);
+  });
+
+  it('leaves the database copy unsealed when no SecretBox is configured', async () => {
+    const t = await createTestDb();
+    try {
+      await t.db.insert(servers).values(
+        serverRow('s-plain', {
+          game: 'valheim',
+          gameSettings: JSON.stringify({ world: 'Midgard', password: 'plain-embedder-pw-42', public: false, crossplay: false, queryPort: 2457 }),
+        }),
+      );
+      const backupsDir = await scratchDir('backups-');
+      const offsite = new OffsiteService({ db: t.db, settings: new SettingsStore(t.db), backupsDir });
+      const info = await offsite.backupDatabase();
+      expect(info.lastError).toBeNull();
+      expect(info.files).toHaveLength(1);
+      const bytes = await readFile(path.join(info.directory, info.files[0]?.name ?? ''));
+      expect(bytes.includes(Buffer.from('plain-embedder-pw-42', 'utf8'))).toBe(true);
+    } finally {
+      await t.cleanup();
+    }
   });
 
   it('is for the owner only', async () => {

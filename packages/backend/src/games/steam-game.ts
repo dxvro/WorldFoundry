@@ -5,6 +5,7 @@ import { AppError } from '../http/errors.js';
 import type { SteamCmd } from '../steam/steamcmd.js';
 import { steamProgressMessage } from '../steam/steamcmd.js';
 import { msg } from '../messages.js';
+import { replaceSealedPasswords } from '../settings/secrets.js';
 import type { InstallContext } from './types.js';
 
 // Shared pieces of the games that run a dedicated server installed by SteamCMD or downloaded from the publisher.
@@ -17,7 +18,7 @@ export const exists = (file: string): Promise<boolean> =>
 
 export function parseGameSettings<T>(schema: ZodType<T>, server: Pick<Server, 'gameSettings'>): T {
   try {
-    return schema.parse(JSON.parse(server.gameSettings));
+    return schema.parse(replaceSealedPasswords(JSON.parse(server.gameSettings)));
   } catch {
     throw new AppError(500, 'GAME_SETTINGS_INVALID', 'The stored settings of this server are damaged.');
   }

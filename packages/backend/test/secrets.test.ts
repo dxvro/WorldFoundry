@@ -1,14 +1,24 @@
-import { readFile, stat } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildApp } from '../src/app.js';
 import { matchTotp, stepAt, totpCode, TotpStore } from '../src/auth/totp.js';
-import { appSettings } from '../src/db/schema.js';
+import type { DatabaseBackupInfo } from '../src/contract.js';
+import { openDb } from '../src/db/client.js';
+import { appSettings, servers } from '../src/db/schema.js';
+import { parseArkSettings } from '../src/games/ark/adapter.js';
+import { parsePalworldSettings } from '../src/games/palworld/adapter.js';
+import { parseValheimSettings } from '../src/games/valheim/adapter.js';
+import { parseVRisingSettings, VRisingAdapter } from '../src/games/vrising/adapter.js';
+import { parseZomboidSettings } from '../src/games/zomboid/adapter.js';
+import type { Logger } from '../src/lib/logger.js';
 import { NotifyService } from '../src/notify/service.js';
-import { SecretBox, SecretSettings, SecretUnreadableError, SECRET_KEY_FILE } from '../src/settings/secrets.js';
+import { isSealed, SecretBox, SecretSettings, SecretUnreadableError, SECRET_KEY_FILE, unsealGameSettings } from '../src/settings/secrets.js';
 import { SettingsStore } from '../src/settings/store.js';
-import { createTestDb, type TestDb } from './helpers.js';
-import { scratchDir, ServerEnv } from './server-env.js';
+import { FakeModrinth } from './fake-modrinth.js';
+import { createTestDb, testConfig, type TestDb } from './helpers.js';
+import { DEFAULT_JAVA, fakeJava, FakeSpawner, scratchDir, ServerEnv, waitFor } from './server-env.js';
 
 describe('the secret box', () => {
   it('creates its key file once, readable only by the owner, and opens what it sealed', async () => {
@@ -84,5 +94,350 @@ describe('a lost key file', () => {
     expect(matchTotp(record?.secret ?? '', totpCode(secret, stepAt(Date.now())), Date.now(), null)).toBeNull();
     const notify = new NotifyService({ db: env.t.db, bus: env.services.bus, secrets: elsewhere });
     expect((await notify.get()).url).toBeNull();
+  });
+});
+
+describe('restoring game passwords from a database copy', () => {
+  let env: ServerEnv | null = null;
+  afterEach(async () => {
+    await env?.close();
+    env = null;
+  });
+
+  it('restores sealed game passwords at start-up before autostart and adapters read them', async () => {
+    env = await ServerEnv.create();
+    const valheimSettings = { world: 'Midgard', password: 'valheim-restore-pw-123', public: false, crossplay: false, queryPort: 2457 };
+    const palworldSettings = { maxPlayers: 16, password: '', adminPassword: 'palworld-restore-admin-456', public: false, queryPort: 27015, restPort: 8212 };
+    const customSettings = { ServerPASSWORD: 'mixed-case-restore-789', label: 'keep-me' };
+    await env.addServer({ id: 'valheim-1', name: 'Viking Realm', game: 'valheim', autoStart: true, gameSettings: JSON.stringify(valheimSettings) });
+    await env.addServer({ id: 'palworld-1', name: 'Pal Island', game: 'palworld', autoStart: false, gameSettings: JSON.stringify(palworldSettings) });
+    await env.addServer({ id: 'custom-1', name: 'Case Check', game: 'minecraft', autoStart: false, gameSettings: JSON.stringify(customSettings) });
+
+    const backup = await env.call<DatabaseBackupInfo>('POST', '/api/system/database-backup');
+    expect(backup.status).toBe(200);
+    expect(backup.body.lastError).toBeNull();
+    const copyName = backup.body.files[0]?.name ?? '';
+    expect(copyName).not.toBe('');
+
+    const restoredDir = await scratchDir('restore-');
+    const restoredConfig = { ...testConfig(restoredDir), stopTimeoutMs: 2000 };
+    await mkdir(restoredConfig.dataDir, { recursive: true });
+    await mkdir(path.join(restoredConfig.serversDir, 'valheim-1', 'server'), { recursive: true });
+    const binaryName = process.platform === 'win32' ? 'valheim_server.exe' : 'valheim_server.x86_64';
+    await writeFile(path.join(restoredConfig.serversDir, 'valheim-1', 'server', binaryName), 'fake-binary');
+    const restoredDbFile = path.join(restoredConfig.dataDir, 'worldfoundry.db');
+    await copyFile(path.join(backup.body.directory, copyName), restoredDbFile);
+    await copyFile(path.join(env.config.dataDir, SECRET_KEY_FILE), path.join(restoredConfig.dataDir, SECRET_KEY_FILE));
+
+    await env.close();
+    env = null;
+
+    const handle = await openDb(restoredDbFile);
+    const spawner = new FakeSpawner();
+    const app = buildApp({
+      db: handle.db,
+      config: restoredConfig,
+      modrinth: new FakeModrinth().api(),
+      spawner,
+      java: fakeJava(DEFAULT_JAVA),
+      portProbe: async () => 'free',
+      timings: {
+        closeGraceMs: 300,
+        loginFailureDelayMs: 0,
+        backupCheckMs: 0,
+        offsiteCheckMs: 0,
+        restartCheckMs: 0,
+        modUpdateCheckMs: 0,
+      },
+    });
+    try {
+      await app.ready();
+      // autostart runs only after unsealing, so Valheim starts with its decrypted password
+      await waitFor(() => spawner.calls.length === 1, 8000, 'valheim autostart');
+      const spawnArgs = spawner.calls[0]?.args ?? [];
+      const passwordIndex = spawnArgs.indexOf('-password');
+      expect(passwordIndex).toBeGreaterThanOrEqual(0);
+      expect(spawnArgs[passwordIndex + 1]).toBe(valheimSettings.password);
+
+      const valheimRow = (await handle.db.select().from(servers).where(eq(servers.id, 'valheim-1')))[0];
+      const palworldRow = (await handle.db.select().from(servers).where(eq(servers.id, 'palworld-1')))[0];
+      const customRow = (await handle.db.select().from(servers).where(eq(servers.id, 'custom-1')))[0];
+      expect(parseValheimSettings(valheimRow!)).toEqual(valheimSettings);
+      expect(parsePalworldSettings(palworldRow!)).toEqual(palworldSettings);
+      expect(JSON.parse(customRow?.gameSettings ?? '{}')).toEqual(customSettings);
+    } finally {
+      await app.services.manager.shutdown(3000).catch(() => undefined);
+      await spawner.killAll();
+      await app.close();
+      handle.close();
+    }
+  });
+
+  it('warns once per server without logging values and still starts when the key file is wrong or missing', async () => {
+    env = await ServerEnv.create();
+    const vRisingSettings = {
+      saveName: 'world1',
+      maxPlayers: 40,
+      password: 'vrising-join-secret-777',
+      mode: 'StandardPvP',
+      difficulty: 'Difficulty_Normal',
+      public: false,
+      queryPort: 9877,
+      rconPort: 9900,
+      rconPassword: 'vrising-rcon-secret-888',
+    };
+    await env.addServer({ id: 'vrising-1', name: 'Dracula Keep', game: 'vrising', autoStart: false, gameSettings: JSON.stringify(vRisingSettings) });
+
+    const backup = await env.call<DatabaseBackupInfo>('POST', '/api/system/database-backup');
+    expect(backup.status).toBe(200);
+    const copyName = backup.body.files[0]?.name ?? '';
+    expect(copyName).not.toBe('');
+
+    const wrongKeyDir = await scratchDir('wrong-key-');
+    const wrongConfig = { ...testConfig(wrongKeyDir), stopTimeoutMs: 2000 };
+    await mkdir(wrongConfig.dataDir, { recursive: true });
+    await mkdir(wrongConfig.serversDir, { recursive: true });
+    // generate a different key file in the target dataDir
+    await SecretBox.inDataDir(wrongConfig.dataDir).seal('other-installation');
+    const wrongDbFile = path.join(wrongConfig.dataDir, 'worldfoundry.db');
+    await copyFile(path.join(backup.body.directory, copyName), wrongDbFile);
+
+    await env.close();
+    env = null;
+
+    const handle = await openDb(wrongDbFile);
+    const app = buildApp({
+      db: handle.db,
+      config: wrongConfig,
+      modrinth: new FakeModrinth().api(),
+      spawner: new FakeSpawner(),
+      java: fakeJava(DEFAULT_JAVA),
+      timings: {
+        closeGraceMs: 300,
+        loginFailureDelayMs: 0,
+        backupCheckMs: 0,
+        offsiteCheckMs: 0,
+        restartCheckMs: 0,
+        modUpdateCheckMs: 0,
+      },
+    });
+    const warnSpy = vi.spyOn(app.log, 'warn');
+    try {
+      await app.ready();
+
+      const row = (await handle.db.select().from(servers).where(eq(servers.id, 'vrising-1')))[0];
+      const stored = JSON.parse(row?.gameSettings ?? '{}') as Record<string, unknown>;
+      expect(typeof stored['password'] === 'string' && isSealed(stored['password'])).toBe(true);
+      expect(typeof stored['rconPassword'] === 'string' && isSealed(stored['rconPassword'])).toBe(true);
+
+      // one warning for the server even though two password fields failed to decrypt
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const logged = JSON.stringify(warnSpy.mock.calls[0]);
+      expect(logged).toContain('Dracula Keep');
+      expect(logged).toContain('vrising-1');
+      expect(logged).not.toContain('vrising-join-secret-777');
+      expect(logged).not.toContain('vrising-rcon-secret-888');
+      expect(logged).not.toContain('enc:v1:');
+
+      // a missing key file behaves the same way: warns once, leaves sealed values intact, does not throw
+      const missingWarnings: Array<{ meta: Record<string, unknown>; message: string }> = [];
+      const logger: Logger = {
+        info: () => undefined,
+        warn: (meta, message) => {
+          missingWarnings.push({ meta, message });
+        },
+        error: () => undefined,
+      };
+      const unsealed = await unsealGameSettings(handle.db, SecretBox.inDataDir(await scratchDir('missing-key-')), logger);
+      expect(unsealed).toBe(0);
+      expect(missingWarnings).toHaveLength(1);
+      const missingLogged = JSON.stringify(missingWarnings[0]);
+      expect(missingLogged).toContain('Dracula Keep');
+      expect(missingLogged).toContain('vrising-1');
+      expect(missingLogged).not.toContain('vrising-join-secret-777');
+      expect(missingLogged).not.toContain('vrising-rcon-secret-888');
+      expect(missingLogged).not.toContain('enc:v1:');
+    } finally {
+      await app.close();
+      handle.close();
+    }
+  });
+
+  it('uses a stable stand-in when parsing sealed passwords after a wrong-key restore and allows PATCH with a new password', async () => {
+    env = await ServerEnv.create();
+    const valheimSettings = { world: 'Midgard', password: 'valheim-long-password-1234', public: false, crossplay: false, queryPort: 2457 };
+    const vRisingSettings = {
+      saveName: 'world1',
+      maxPlayers: 40,
+      password: 'vrising-join-secret-1234',
+      mode: 'StandardPvP',
+      difficulty: 'Difficulty_Normal',
+      public: false,
+      queryPort: 9877,
+      rconPort: 9900,
+      rconPassword: 'vrising-rcon-secret-5678',
+    };
+    const arkSettings = { map: 'TheIsland', maxPlayers: 70, peerPort: 7778, queryPort: 27015, rconPort: 27020, adminPassword: 'ark-admin-secret-1234' };
+    const zomboidSettings = { profile: 'servertest', branch: 'public', udpPort: 16262, adminPassword: 'zomboid-admin-secret-1234' };
+    await env.addServer({ id: 'valheim-wrong', name: 'Viking Realm', game: 'valheim', autoStart: false, gameSettings: JSON.stringify(valheimSettings) });
+    await env.addServer({ id: 'vrising-wrong', name: 'Dracula Keep', game: 'vrising', autoStart: false, gameSettings: JSON.stringify(vRisingSettings) });
+    await env.addServer({ id: 'ark-wrong', name: 'Dino Island', game: 'ark', autoStart: false, gameSettings: JSON.stringify(arkSettings) });
+    await env.addServer({ id: 'zomboid-wrong', name: 'Knox County', game: 'zomboid', autoStart: false, gameSettings: JSON.stringify(zomboidSettings) });
+
+    const backup = await env.call<DatabaseBackupInfo>('POST', '/api/system/database-backup');
+    expect(backup.status).toBe(200);
+    const copyName = backup.body.files[0]?.name ?? '';
+    expect(copyName).not.toBe('');
+
+    const originalKeyDir = await scratchDir('orig-key-');
+    await copyFile(path.join(env.config.dataDir, SECRET_KEY_FILE), path.join(originalKeyDir, SECRET_KEY_FILE));
+
+    const wrongKeyDir = await scratchDir('wrong-key-parse-');
+    const wrongConfig = { ...testConfig(wrongKeyDir), stopTimeoutMs: 2000 };
+    await mkdir(wrongConfig.dataDir, { recursive: true });
+    await mkdir(wrongConfig.serversDir, { recursive: true });
+    await SecretBox.inDataDir(wrongConfig.dataDir).seal('other-installation');
+    const wrongDbFile = path.join(wrongConfig.dataDir, 'worldfoundry.db');
+    await copyFile(path.join(backup.body.directory, copyName), wrongDbFile);
+
+    // seed fake executables so planStart builds the launch plans without installing
+    const valheimDir = path.join(wrongConfig.serversDir, 'valheim-wrong');
+    await mkdir(path.join(valheimDir, 'server'), { recursive: true });
+    await writeFile(path.join(valheimDir, 'server', process.platform === 'win32' ? 'valheim_server.exe' : 'valheim_server.x86_64'), 'fake');
+
+    const arkDir = path.join(wrongConfig.serversDir, 'ark-wrong');
+    const arkBinDir = path.join(arkDir, 'server', 'ShooterGame', 'Binaries', process.platform === 'win32' ? 'Win64' : 'Linux');
+    await mkdir(arkBinDir, { recursive: true });
+    await writeFile(path.join(arkBinDir, process.platform === 'win32' ? 'ShooterGameServer.exe' : 'ShooterGameServer'), 'fake');
+
+    const zomboidDir = path.join(wrongConfig.serversDir, 'zomboid-wrong');
+    if (process.platform === 'win32') {
+      await mkdir(path.join(zomboidDir, 'server', 'jre64', 'bin'), { recursive: true });
+      await writeFile(path.join(zomboidDir, 'server', 'jre64', 'bin', 'java.exe'), 'fake');
+    } else {
+      await mkdir(path.join(zomboidDir, 'server'), { recursive: true });
+      await writeFile(path.join(zomboidDir, 'server', 'start-server.sh'), '#!/bin/sh\n');
+      await writeFile(path.join(zomboidDir, 'server', 'ProjectZomboid64.json'), JSON.stringify({ vmArgs: [] }));
+    }
+
+    await env.close();
+    env = null;
+
+    const handle = await openDb(wrongDbFile);
+    const app = buildApp({
+      db: handle.db,
+      config: wrongConfig,
+      modrinth: new FakeModrinth().api(),
+      spawner: new FakeSpawner(),
+      java: fakeJava(DEFAULT_JAVA),
+      timings: {
+        closeGraceMs: 300,
+        loginFailureDelayMs: 0,
+        backupCheckMs: 0,
+        offsiteCheckMs: 0,
+        restartCheckMs: 0,
+        modUpdateCheckMs: 0,
+      },
+    });
+    try {
+      await app.ready();
+
+      const rowOf = async (id: string) => {
+        const row = (await handle.db.select().from(servers).where(eq(servers.id, id)))[0];
+        expect(row).toBeDefined();
+        return row!;
+      };
+
+      const valheimRow = await rowOf('valheim-wrong');
+      const vRisingRow = await rowOf('vrising-wrong');
+      const arkRow = await rowOf('ark-wrong');
+      const zomboidRow = await rowOf('zomboid-wrong');
+
+      // sealed passwords of 16+ characters exceed 64 chars, yet every game parses them with a stable 16-char alphanumeric stand-in
+      const valheimParsed = parseValheimSettings(valheimRow);
+      expect(valheimParsed.password).toMatch(/^[A-Za-z0-9]{16}$/);
+      expect(parseValheimSettings(valheimRow).password).toBe(valheimParsed.password);
+
+      const vRisingParsed = parseVRisingSettings(vRisingRow);
+      expect(vRisingParsed.password).toMatch(/^[A-Za-z0-9]{16}$/);
+      expect(vRisingParsed.rconPassword).toMatch(/^[A-Za-z0-9]{16}$/);
+      expect(vRisingParsed.password).not.toBe(vRisingParsed.rconPassword);
+      expect(parseVRisingSettings(vRisingRow)).toEqual(vRisingParsed);
+
+      const arkParsed = parseArkSettings(arkRow);
+      expect(arkParsed.adminPassword).toMatch(/^[A-Za-z0-9]{16}$/);
+      expect(parseArkSettings(arkRow).adminPassword).toBe(arkParsed.adminPassword);
+
+      const zomboidParsed = parseZomboidSettings(zomboidRow);
+      expect(zomboidParsed.adminPassword).toMatch(/^[A-Za-z0-9]{16}$/);
+      expect(parseZomboidSettings(zomboidRow).adminPassword).toBe(zomboidParsed.adminPassword);
+
+      // start plans and launch arguments use the stand-in and never contain "enc:v1:"
+      const valheimPlan = await app.services.games.get('valheim').planStart(valheimRow, valheimDir, { resumed: false });
+      expect(valheimPlan.kind).toBe('launch');
+      if (valheimPlan.kind === 'launch') {
+        expect(valheimPlan.plan.args[valheimPlan.plan.args.indexOf('-password') + 1]).toBe(valheimParsed.password);
+        expect(valheimPlan.plan.args.join(' ')).not.toContain('enc:v1:');
+      }
+
+      const vRisingAdapter = app.services.games.get('vrising');
+      expect(vRisingAdapter).toBeInstanceOf(VRisingAdapter);
+      if (vRisingAdapter instanceof VRisingAdapter) {
+        const vRisingArgs = vRisingAdapter.startArgs(vRisingRow, path.join(wrongConfig.serversDir, 'vrising-wrong'));
+        expect(vRisingArgs[vRisingArgs.indexOf('-password') + 1]).toBe(vRisingParsed.password);
+        expect(vRisingArgs[vRisingArgs.indexOf('-rconPassword') + 1]).toBe(vRisingParsed.rconPassword);
+        expect(vRisingArgs.join(' ')).not.toContain('enc:v1:');
+      }
+
+      const arkPlan = await app.services.games.get('ark').planStart(arkRow, arkDir, { resumed: false });
+      expect(arkPlan.kind).toBe('launch');
+      if (arkPlan.kind === 'launch') {
+        expect(arkPlan.plan.args.join(' ')).toContain(`ServerAdminPassword=${arkParsed.adminPassword}`);
+        expect(arkPlan.plan.args.join(' ')).not.toContain('enc:v1:');
+      }
+
+      const zomboidPlan = await app.services.games.get('zomboid').planStart(zomboidRow, zomboidDir, { resumed: false });
+      expect(zomboidPlan.kind).toBe('launch');
+      if (zomboidPlan.kind === 'launch') {
+        expect(zomboidPlan.plan.args[zomboidPlan.plan.args.indexOf('-adminpassword') + 1]).toBe(zomboidParsed.adminPassword);
+        expect(zomboidPlan.plan.args.join(' ')).not.toContain('enc:v1:');
+      }
+
+      // the stored values stayed untouched in the database so far
+      expect(isSealed((JSON.parse((await rowOf('valheim-wrong')).gameSettings) as Record<string, string>)['password'] ?? '')).toBe(true);
+      expect(isSealed((JSON.parse((await rowOf('ark-wrong')).gameSettings) as Record<string, string>)['adminPassword'] ?? '')).toBe(true);
+      expect(isSealed((JSON.parse((await rowOf('zomboid-wrong')).gameSettings) as Record<string, string>)['adminPassword'] ?? '')).toBe(true);
+
+      // PATCH of the game settings with a new password works and stores it in plain text
+      const patchValheim = await app.inject({
+        method: 'PATCH',
+        url: '/api/servers/valheim-wrong/game-settings',
+        payload: { password: 'new-valheim-password-2026' },
+      });
+      expect(patchValheim.statusCode).toBe(200);
+      const savedValheim = JSON.parse((await rowOf('valheim-wrong')).gameSettings) as Record<string, unknown>;
+      expect(savedValheim['password']).toBe('new-valheim-password-2026');
+      expect(JSON.stringify(savedValheim)).not.toContain('enc:v1:');
+
+      const patchVRising = await app.inject({
+        method: 'PATCH',
+        url: '/api/servers/vrising-wrong/game-settings',
+        payload: { password: 'new-vrising-password-2026' },
+      });
+      expect(patchVRising.statusCode).toBe(200);
+      const savedVRising = JSON.parse((await rowOf('vrising-wrong')).gameSettings) as Record<string, unknown>;
+      expect(savedVRising['password']).toBe('new-vrising-password-2026');
+      expect(savedVRising['rconPassword']).toBe(vRisingParsed.rconPassword);
+      expect(JSON.stringify(savedVRising)).not.toContain('enc:v1:');
+
+      // servers whose settings were not saved still open when the original key file is put back
+      const restoredCount = await unsealGameSettings(handle.db, SecretBox.inDataDir(originalKeyDir));
+      expect(restoredCount).toBe(2);
+      expect(parseArkSettings(await rowOf('ark-wrong')).adminPassword).toBe(arkSettings.adminPassword);
+      expect(parseZomboidSettings(await rowOf('zomboid-wrong')).adminPassword).toBe(zomboidSettings.adminPassword);
+    } finally {
+      await app.close();
+      handle.close();
+    }
   });
 });

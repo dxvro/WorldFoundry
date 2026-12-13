@@ -12,6 +12,7 @@ import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
+import { parseGameSettings } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, StartPlan } from '../types.js';
 import { steamProgressMessage } from '../../steam/steamcmd.js';
 import { satisfactoryWorldImport } from './world-import.js';
@@ -43,13 +44,7 @@ export const CreateSatisfactorySchema = z
   })
   .strict();
 
-export function parseSatisfactorySettings(server: Pick<Server, 'gameSettings'>): SatisfactorySettings {
-  try {
-    return SatisfactorySettingsSchema.parse(JSON.parse(server.gameSettings));
-  } catch {
-    throw new AppError(500, 'GAME_SETTINGS_INVALID', 'The stored settings of this server are damaged.');
-  }
-}
+export const parseSatisfactorySettings = (server: Pick<Server, 'gameSettings'>): SatisfactorySettings => parseGameSettings(SatisfactorySettingsSchema, server);
 
 const exists = (file: string): Promise<boolean> =>
   access(file).then(

@@ -10,6 +10,7 @@ import type { EventBus } from '../events/bus.js';
 import { AppError } from '../http/errors.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import { childEnv } from '../process/child-env.js';
+import { sealDatabaseCopy, type SecretBox } from '../settings/secrets.js';
 import type { SettingsStore } from '../settings/store.js';
 import { toBackupDto } from './service.js';
 
@@ -177,6 +178,8 @@ export interface OffsiteOptions {
   backupsDir: string;
   bus?: EventBus;
   logger?: Logger;
+  // seals game passwords inside the database copy; without one the copy stays as it is
+  secrets?: SecretBox | null;
   // rclone program; RCLONE_PATH or "rclone" from PATH
   rclonePath?: string;
   // for tests: replaces the target behind the settings
@@ -196,6 +199,12 @@ interface DatabaseRecord {
 
 const stampOf = (date: Date): string => date.toISOString().replace(/\.\d{3}Z$/, 'Z').replaceAll(':', '-');
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, 500);
+
+async function removeDatabaseFiles(file: string): Promise<void> {
+  for (const candidate of [file, `${file}-journal`, `${file}-wal`, `${file}-shm`]) {
+    await rm(candidate, { force: true }).catch(() => undefined);
+  }
+}
 
 export class OffsiteService {
   private readonly queue: string[] = [];
@@ -355,8 +364,15 @@ export class OffsiteService {
     const record: DatabaseRecord = { at: at.getTime(), file: name, error: null, copied: null };
     try {
       await mkdir(this.databaseDir, { recursive: true });
-      await rm(file, { force: true });
-      await this.options.db.run(sql`VACUUM INTO ${file}`);
+      await removeDatabaseFiles(file);
+      try {
+        await this.options.db.run(sql`VACUUM INTO ${file}`);
+        const secrets = this.options.secrets ?? null;
+        if (secrets !== null) await sealDatabaseCopy(file, secrets);
+      } catch (error) {
+        await removeDatabaseFiles(file);
+        throw error;
+      }
       const local = (await readdir(this.databaseDir)).filter((entry) => DATABASE_NAME.test(entry)).sort();
       for (const old of local.slice(0, Math.max(0, local.length - DATABASE_KEEP_LOCAL))) await rm(path.join(this.databaseDir, old), { force: true });
       const target = await this.target();

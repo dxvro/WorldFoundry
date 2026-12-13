@@ -133,8 +133,8 @@ export interface ServiceOptions {
   // ends the process for a deliberate restart (absent for embedders and tests: no restart from the UI)
   restart?: { exit?: (code: number) => void; delayMs?: number };
   authOptions?: { cost?: ScryptCost; refreshMs?: number; now?: () => number; limiter?: LoginLimiter };
-  // tests: a fake backup target or rclone
-  offsite?: Pick<OffsiteOptions, 'driverFor' | 'runRclone' | 'now'>;
+  // tests: a fake backup target, rclone or secret box
+  offsite?: Pick<OffsiteOptions, 'driverFor' | 'runRclone' | 'now' | 'secrets'>;
   totalMemoryMb?: () => number;
   timings?: {
     startWarningMs?: number;
@@ -162,6 +162,7 @@ export interface ServiceOptions {
 export interface Services {
   lock: KeyedLock;
   bus: EventBus;
+  secrets: SecretBox;
   catalog: LoaderCatalog;
   games: GameAdapters;
   curseforge: CurseForgeService;
@@ -366,7 +367,7 @@ export function createServices(options: ServiceOptions): Services {
     logger,
     intervalMs: timings.modUpdateCheckMs ?? config.modUpdateCheckHours * 60 * 60 * 1000,
   });
-  // secrets in the database (CurseForge key, webhook address, key of two-step login) are encrypted with a key file
+  // secrets in the database (CurseForge key, webhook address, key of two-step login, game passwords in database copies) are encrypted with a key file
   const secrets = SecretBox.inDataDir(config.dataDir);
   const curseforge = new CurseForgeService(db, options.curseforgeApi ?? new CurseForgeClient({ userAgent, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) }), secrets);
 
@@ -386,6 +387,7 @@ export function createServices(options: ServiceOptions): Services {
     backupsDir,
     bus,
     logger,
+    secrets,
     ...(config.rclonePath === undefined ? {} : { rclonePath: config.rclonePath }),
     ...(timings.offsiteCheckMs === undefined ? {} : { checkMs: timings.offsiteCheckMs }),
     ...options.offsite,
@@ -592,5 +594,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, users, activity, offsite, exports: exportsService, imports, gameWorlds, customMods };
+  return { lock, bus, secrets, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, users, activity, offsite, exports: exportsService, imports, gameWorlds, customMods };
 }
