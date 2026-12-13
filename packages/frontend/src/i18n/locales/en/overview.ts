@@ -50,6 +50,20 @@ export const overview = {
   sort: { label: 'Sort by', game: 'Game', name: 'Name', status: 'Status', players: 'Players' },
   shown: (count: number, total: number) => `Showing ${count} of ${total} servers`,
   noMatch: 'No server matches this filter.',
+  showAll: 'Show all servers',
+  gameFilter: 'Filter by game',
+  allGames: 'All games',
+  stopAll: {
+    button: 'Stop all running',
+    title: (count: number) => (count === 1 ? 'Stop 1 running server?' : `Stop ${count} running servers?`),
+    text: 'Every server saves its world and then stops. Players are disconnected.',
+    filtered: 'This also stops running servers that the current filter hides.',
+    list: 'Servers that will be stopped',
+    nobody: 'no players known',
+    confirm: 'Stop all',
+    progress: (done: number, total: number) => `Stopped ${done} of ${total}`,
+    failed: 'Some servers could not be stopped',
+  },
   install: {
     phases: {
       resolve: 'Determining the version',

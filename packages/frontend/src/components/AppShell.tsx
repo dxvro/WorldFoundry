@@ -13,6 +13,7 @@ import { useTheme } from '../lib/theme';
 import type { DiskInfo } from '../lib/types';
 import { bannerKind } from '../lib/update';
 import { useVisibleInterval } from '../lib/useVisibleInterval';
+import type { ServerView } from '../lib/types';
 import { useLive } from '../live/LiveProvider';
 import { preloadOnHover, preloadServer } from '../pages/preload';
 import { BrandMark } from './Brand';
@@ -81,6 +82,8 @@ interface Attention {
   key: string;
   text: string;
   to: string;
+  // the server it is about, to fetch its page early
+  server?: ServerView;
   tone: 'bad' | 'accent';
 }
 
@@ -92,15 +95,15 @@ function useAttention(): { items: Attention[]; servers: number } {
   return useMemo(() => {
     const items: Attention[] = [];
     for (const server of state.servers ?? []) {
-      if (server.installState === 'failed') items.push({ key: `install-${server.id}`, text: t.shell.noticeInstallFailed(server.name), to: serverPath(server.id), tone: 'bad' });
-      else if (statusFor(server).state === 'crashed') items.push({ key: `crash-${server.id}`, text: t.shell.noticeCrashed(server.name), to: serverPath(server.id), tone: 'bad' });
+      if (server.installState === 'failed') items.push({ key: `install-${server.id}`, text: t.shell.noticeInstallFailed(server.name), to: serverPath(server.id), server, tone: 'bad' });
+      else if (statusFor(server).state === 'crashed') items.push({ key: `crash-${server.id}`, text: t.shell.noticeCrashed(server.name), to: serverPath(server.id), server, tone: 'bad' });
     }
     const servers = items.length;
     // mod updates are news, not trouble: they do not count towards the servers that need attention
     for (const server of state.servers ?? []) {
       const live = state.modUpdates[server.id];
       const count = live?.ok === true ? live.count : (server.modUpdates?.count ?? 0);
-      if (count > 0) items.push({ key: `mods-${server.id}`, text: t.shell.noticeModUpdates(server.name, count), to: serverPath(server.id, 'mods'), tone: 'accent' });
+      if (count > 0) items.push({ key: `mods-${server.id}`, text: t.shell.noticeModUpdates(server.name, count), to: serverPath(server.id, 'mods'), server, tone: 'accent' });
     }
     const latest = state.update?.latest;
     if (isOwner && bannerKind(state.update) === 'available' && latest !== null && latest !== undefined) {
@@ -305,7 +308,7 @@ function NotificationBell({ items }: { items: Attention[] }): ReactNode {
                     onClick={() => setOpen(false)}
                     {...preloadOnHover(() => {
                       const target = parseRoute(item.to);
-                      if (target.name === 'server') preloadServer(target.tab);
+                      if (target.name === 'server' && item.server !== undefined) preloadServer(target.tab, item.server.game);
                     })}
                     className="flex items-start gap-2 rounded-lg p-2 text-sm font-medium text-dim no-underline hover:bg-hover hover:text-ink"
                   >

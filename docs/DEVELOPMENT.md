@@ -12,6 +12,7 @@ This page is for running WorldFoundry from source, developing it and building th
 - [Development](#development)
 - [Build and start](#build-and-start)
 - [Tests](#tests)
+- [Adding a game (frontend)](#adding-a-game-frontend)
 - [Building the packages yourself](#building-the-packages-yourself)
 
 ## Prerequisites
@@ -66,6 +67,16 @@ BIG_ARCHIVE_TESTS=1 npm test -w @worldfoundry/backend -- big-archives
 ```
 
 (In PowerShell: `$env:BIG_ARCHIVE_TESTS='1'` first.)
+
+## Adding a game (frontend)
+
+The interface reads the facts of a game (name, disclaimer, ports, mod sources) from the backend. What it needs on top is in typed tables with one entry per game; the compiler reports every table in which a new `GameId` is missing:
+
+- `packages/frontend/src/games/ui.tsx`, `GAME_UI`: the parts of the server page in their order, the wizard behind `/new/<game>`, the facts and ports under the server name, and the files the world import takes. The table is in the start bundle, so it only holds functions that import a bundle; never import a tab or wizard directly there.
+- `packages/frontend/src/games/look.ts`, `GAME_LOOK`: icon, short name and colour. The order of the entries is the order in all lists.
+- Games that use the shared wizard and settings page also have their fields in `packages/frontend/src/games/hosted.ts` (`HOSTED_FIELDS`) and the labels in `i18n/locales/en/hosted.ts`.
+
+The tests in `src/games/ui.test.ts` load every part of every game.
 
 ## Building the packages yourself
 

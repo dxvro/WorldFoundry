@@ -11,22 +11,17 @@ import { Login } from './pages/Login';
 import { Overview } from './pages/Overview';
 import { loadServerPage } from './pages/preload';
 import { SearchX } from 'lucide-react';
-import { isHosted } from './games/hosted';
+import { GAME_UI } from './games/ui';
 
 // Only Overview and Login stay in the main bundle; every other page loads on first use.
 const ServerPage = lazy(() => loadServerPage().then((module) => ({ default: module.ServerPage })));
 const NewServer = lazy(() => import('./pages/NewServer').then((module) => ({ default: module.NewServer })));
 const GuestHome = lazy(() => import('./pages/GuestHome').then((module) => ({ default: module.GuestHome })));
 const AccountPage = lazy(() => import('./pages/Account').then((module) => ({ default: module.AccountPage })));
-const CreateWizard = lazy(() => import('./pages/CreateWizard').then((module) => ({ default: module.CreateWizard })));
 const GamesPage = lazy(() => import('./pages/Games').then((module) => ({ default: module.GamesPage })));
-const ZomboidWizard = lazy(() => import('./pages/ZomboidWizard').then((module) => ({ default: module.ZomboidWizard })));
-const SatisfactoryWizard = lazy(() => import('./pages/SatisfactoryWizard').then((module) => ({ default: module.SatisfactoryWizard })));
-const ArkWizard = lazy(() => import('./pages/ArkWizard').then((module) => ({ default: module.ArkWizard })));
 const ImportWizard = lazy(() => import('./pages/ImportWizard').then((module) => ({ default: module.ImportWizard })));
 const SystemPage = lazy(() => import('./pages/System').then((module) => ({ default: module.SystemPage })));
 const UsagePage = lazy(() => import('./pages/Usage').then((module) => ({ default: module.UsagePage })));
-const HostedWizard = lazy(() => import('./pages/HostedWizard').then((module) => ({ default: module.HostedWizard })));
 
 function Routes(): ReactNode {
   const { visit } = useRouter();
@@ -71,13 +66,10 @@ function Route(): ReactNode {
       return <Overview />;
     case 'new':
       return <NewServer />;
-    case 'new-game':
-      if (route.game === 'minecraft') return <CreateWizard key={visit} />;
-      if (route.game === 'zomboid') return <ZomboidWizard key={visit} />;
-      if (route.game === 'satisfactory') return <SatisfactoryWizard key={visit} />;
-      if (route.game === 'ark') return <ArkWizard key={visit} />;
-      if (isHosted(route.game)) return <HostedWizard key={`${route.game}-${visit}`} game={route.game} />;
-      return <NewServer />;
+    case 'new-game': {
+      const { Wizard } = GAME_UI[route.game];
+      return <Wizard key={`${route.game}-${visit}`} />;
+    }
     case 'games':
       return <GamesPage />;
     case 'system':

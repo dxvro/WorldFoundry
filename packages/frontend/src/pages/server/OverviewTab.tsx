@@ -2,6 +2,7 @@ import { ArrowRight } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Notice } from '../../components/ui';
 import { useGames } from '../../games/GamesProvider';
+import { GAME_UI, preloadServerTab } from '../../games/ui';
 import { renderOptionalRef, useI18n } from '../../i18n';
 import { backupsApi, consoleApi, systemApi } from '../../lib/endpoints';
 import { formatBytes, formatDateTime, formatDuration, formatMb } from '../../lib/format';
@@ -12,7 +13,6 @@ import { useQuery } from '../../lib/useQuery';
 import { useLive } from '../../live/LiveProvider';
 import { preloadOnHover } from '../preload';
 import { CrashPanel } from './CrashPanel';
-import { preloadServerTab } from './tabLoaders';
 
 const RECENT_LINES = 8;
 
@@ -139,7 +139,10 @@ export function OverviewTab({ server, status, modsTab }: { server: ServerView; s
               [s.quickImport, 'backups'],
               [s.quickSettings, 'config'],
             ] as const
-          ).map(([label, tab]) => (
+          )
+            // not every game has mods
+            .filter(([, tab]) => GAME_UI[server.game].tabs[tab] !== undefined)
+            .map(([label, tab]) => (
             <Link key={label} to={serverPath(server.id, tab)} {...preloadOnHover(() => preloadServerTab(tab, server.game))} className="btn no-underline">
               {label}
               <ArrowRight aria-hidden className="size-4" />

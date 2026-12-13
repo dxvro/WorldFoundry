@@ -4,6 +4,11 @@ const password = { label: 'Server password', hint: 'Players need it to join. Lea
 const maxPlayers = { label: 'Player limit', hint: '' };
 
 export const hosted = {
+  header: {
+    world: (name: string) => `World ${name}`,
+    portsQuery: (game: number, query: number) => `Port ${game} (UDP), query ${query}`,
+    portRange: (first: number, last: number) => `Ports ${first} to ${last}`,
+  },
   create: 'Create server',
   creating: 'Creating …',
   save: 'Save settings',

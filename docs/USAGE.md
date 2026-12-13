@@ -20,7 +20,7 @@ This page describes the web interface and how servers are created, installed and
 
 The interface is a dark operations dashboard for phone, tablet and desktop. It offers:
 
-- **Overview** with status, CPU, memory, players, join address with one-click copy (using the configured public address when set, else LAN or browser host), and start/stop/restart/force-stop per server, live through `/api/events`. Global search opens with `Ctrl+K` / `Cmd+K`.
+- **Overview** with status, CPU, memory, players, join address with one-click copy (using the configured public address when set, else LAN or browser host), and start/stop/restart/force-stop per server, live through `/api/events`. The status filter, the game filter and the sort order are remembered in the browser, and **Stop all** stops every running server after a question. Global search opens with `Ctrl+K` / `Cmd+K`.
 - **Wizard** for new servers: loader, version with a snapshot switch, loader version, port, a memory slider up to the real maximum of the computer, a Java warning and an EULA checkbox that is empty by default. A live installation log and a retry option for failures follow.
 - **Mods:** a switch per entry (switched-off entries are dimmed, filter All/Active/Disabled and a search box over name and file name), dialogs for "disable anyway" and a message listing the dependencies that were enabled along with a mod, "Disabled" with "Enable" in the store, and the view "Update backups" with "Clean up".
 - **Backups:** a separate area per server with list, create (with an optional note), editing notes, download, restore with confirmation, delete and schedule; when a server with backups is deleted, you choose whether to delete or keep them.

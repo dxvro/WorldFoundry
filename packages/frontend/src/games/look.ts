@@ -17,6 +17,7 @@ export const GAME_LOOK: Record<GameId, { icon: LucideIcon; shortName: string; hu
   vrising: { icon: Castle, shortName: 'V Rising', hue: 5 },
 };
 
-export const GAME_ORDER: readonly GameId[] = ['minecraft', 'zomboid', 'satisfactory', 'ark', 'asa', 'valheim', 'sevendays', 'palworld', 'terraria', 'vrising'];
+// the order of the table above is the order in lists
+export const GAME_ORDER = Object.keys(GAME_LOOK) as readonly GameId[];
 
 export const isGameId = (value: string): value is GameId => (GAME_ORDER as readonly string[]).includes(value);

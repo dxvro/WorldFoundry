@@ -1,16 +1,20 @@
+import type { GameId } from '@worldfoundry/backend/contract';
 import { Plus, RefreshCw, Server, Upload } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { CopyButton } from '../components/CopyButton';
 import { ActionBar, ActionFeedback, useServerActions } from '../components/ServerActions';
-import { LOADER_LABEL, StatusChip } from '../components/status';
+import { StatusChip } from '../components/status';
+import { StopAll } from '../components/StopAll';
 import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice, cx } from '../components/ui';
 import { useGames } from '../games/GamesProvider';
 import { GameTile } from '../games/GameTile';
 import { GAME_ORDER } from '../games/look';
+import { GAME_UI } from '../games/ui';
 import { renderOptionalRef, renderRef, useI18n } from '../i18n';
 import { formatDuration, formatInt } from '../lib/format';
 import { formatJoinAddress, useLanHost } from '../lib/lan';
+import { readChoices, writeChoices } from '../lib/storage';
 import { Link, serverPath, useRouter } from '../lib/router';
 import type { RuntimeStatus, ServerState, ServerView } from '../lib/types';
 import { useLive } from '../live/LiveProvider';
@@ -38,6 +42,15 @@ type Filter = 'all' | 'running' | 'stopped';
 type SortKey = 'game' | 'name' | 'status' | 'players';
 const FILTERS: readonly Filter[] = ['all', 'running', 'stopped'];
 const SORT_KEYS: readonly SortKey[] = ['game', 'name', 'status', 'players'];
+
+type GameFilter = 'all' | GameId;
+interface Choices extends Record<string, string> {
+  filter: Filter;
+  sort: SortKey;
+  game: GameFilter;
+}
+const KEY_CHOICES = 'worldfoundry.overview';
+const DEFAULT_CHOICES: Choices = { filter: 'all', sort: 'game', game: 'all' };
 
 // running servers first, then the ones on their way, then the stopped ones
 const STATE_RANK: Record<ServerState, number> = { online: 0, starting: 1, preparing: 2, stopping: 3, crashed: 4, offline: 5 };
@@ -107,7 +120,7 @@ function ServerCard({ server, status, install, crash, host, delay }: RowProps & 
   const address = host === null ? null : formatJoinAddress(host, port);
   const players = playerCount(status);
   const online = status.state === 'online';
-  const subtitle = server.game === 'minecraft' ? `${LOADER_LABEL[server.loader]} · ${t.overview.minecraftVersion(server.mcVersion)}` : nameOf(server.game);
+  const subtitle = GAME_UI[server.game].cardTitle?.(server, t) ?? nameOf(server.game);
   return (
     <li data-testid="server-card" className={cx('panel server-card flex min-w-0 flex-col gap-4 p-5', online && 'server-card-online')} style={{ animationDelay: `${delay}ms` }}>
       <div className="flex items-start gap-3">
@@ -155,6 +168,7 @@ export function Overview(): ReactNode {
   const { state, statusFor, listError, refresh } = useLive();
   const { navigate } = useRouter();
   const { isOwner } = useAuth();
+  const { nameOf } = useGames();
   const host = useLanHost();
   const servers = state.servers;
 
@@ -162,12 +176,21 @@ export function Overview(): ReactNode {
     document.title = t.overview.documentTitle;
   }, [t]);
 
-  const [filter, setFilter] = useState<Filter>('all');
-  const [sort, setSort] = useState<SortKey>('game');
+  const [choices, setChoices] = useState(() => readChoices<Choices>(KEY_CHOICES, { filter: FILTERS, sort: SORT_KEYS, game: ['all', ...GAME_ORDER] }, DEFAULT_CHOICES));
+  const choose = (change: Partial<Choices>): void => {
+    const next = { ...choices, ...change } as Choices;
+    setChoices(next);
+    writeChoices(KEY_CHOICES, next);
+  };
+  const { filter, sort } = choices;
+  const games = GAME_ORDER.filter((game) => servers?.some((server) => server.game === game) === true);
+  // the last server of the chosen game may be gone by now
+  const game: GameFilter = games.length > 1 && games.some((entry) => entry === choices.game) ? choices.game : 'all';
 
   // one list, ordered like the games page and then by name; the tile in each row tells the games apart
   const byGame = (a: ServerView, b: ServerView): number => GAME_ORDER.indexOf(a.game) - GAME_ORDER.indexOf(b.game) || a.name.localeCompare(b.name);
-  const shown = (servers ?? [])
+  const ofGame = (servers ?? []).filter((server) => game === 'all' || server.game === game);
+  const shown = ofGame
     .filter((server) => filter === 'all' || isUp(statusFor(server).state) === (filter === 'running'))
     .sort((a, b) => {
       if (sort === 'name') return a.name.localeCompare(b.name) || byGame(a, b);
@@ -177,8 +200,8 @@ export function Overview(): ReactNode {
     });
   const statuses = (servers ?? []).map((server) => statusFor(server));
   const running = statuses.filter((status) => status.state === 'online' || status.state === 'starting').length;
-  const up = statuses.filter((status) => isUp(status.state)).length;
-  const counts: Record<Filter, number> = { all: statuses.length, running: up, stopped: statuses.length - up };
+  const up = ofGame.filter((server) => isUp(statusFor(server).state)).length;
+  const counts: Record<Filter, number> = { all: ofGame.length, running: up, stopped: ofGame.length - up };
   const players = statuses.reduce((sum, status) => sum + playerCount(status), 0);
 
   return (
@@ -215,7 +238,7 @@ export function Overview(): ReactNode {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <div role="group" aria-label={t.overview.filters.label} className="tabs">
               {FILTERS.map((key) => (
-                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className="tab">
+                <button key={key} type="button" aria-pressed={filter === key} onClick={() => choose({ filter: key })} className="tab">
                   {t.overview.filters[key]}
                   <span className="tab-count num">{counts[key]}</span>
                 </button>
@@ -223,7 +246,7 @@ export function Overview(): ReactNode {
             </div>
             <label className="flex items-center gap-2 text-sm text-dim">
               {t.overview.sort.label}
-              <select className="input w-auto rounded-full py-0" value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
+              <select className="input w-auto rounded-full py-0" value={sort} onChange={(event) => choose({ sort: event.target.value as SortKey })}>
                 {SORT_KEYS.map((key) => (
                   <option key={key} value={key}>
                     {t.overview.sort[key]}
@@ -232,6 +255,7 @@ export function Overview(): ReactNode {
               </select>
             </label>
             <div className="ml-auto flex flex-wrap gap-2">
+              <StopAll servers={servers} filtered={filter !== 'all' || game !== 'all'} />
               <Button icon={RefreshCw} className="bg-transparent" onClick={() => void refresh()}>
                 {t.overview.refresh}
               </Button>
@@ -248,8 +272,24 @@ export function Overview(): ReactNode {
             </div>
           </div>
 
+          {games.length < 2 ? null : (
+            <div role="group" aria-label={t.overview.gameFilter} className="tabs tabs-soft flex-wrap">
+              {(['all', ...games] as const).map((key) => (
+                <button key={key} type="button" aria-pressed={game === key} onClick={() => choose({ game: key })} className="tab">
+                  {key === 'all' ? t.overview.allGames : nameOf(key)}
+                  <span className="tab-count num">{key === 'all' ? servers.length : servers.filter((server) => server.game === key).length}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {shown.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-line-strong p-8 text-center text-dim">{t.overview.noMatch}</p>
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-line-strong p-8 text-center text-dim">
+              <p>{t.overview.noMatch}</p>
+              <Button size="sm" onClick={() => choose({ filter: 'all', game: 'all' })}>
+                {t.overview.showAll}
+              </Button>
+            </div>
           ) : (
             <ul aria-label={t.overview.serversLabel} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4 p-0">
               {shown.map((server, index) => (

@@ -2,6 +2,7 @@ import { FileDown, Upload } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { Button, ErrorNotice, Notice, Section, Spinner } from '../../components/ui';
+import { GAME_UI } from '../../games/ui';
 import { renderOptionalRef, useI18n } from '../../i18n';
 import { isAbort } from '../../lib/api';
 import type { BackupView, RuntimeStatus, ServerView } from '../../lib/types';
@@ -9,7 +10,6 @@ import { uploadGameWorld, type GameImportView } from '../../lib/world';
 import { ExportDialog } from './WorldTools';
 
 const runningStates: ReadonlySet<string> = new Set(['preparing', 'starting', 'online', 'stopping']);
-const ACCEPT: Record<string, string> = { satisfactory: '.sav,.zip,.tar.gz,.tgz', terraria: '.wld,.zip,.tar.gz,.tgz' };
 
 // Export and import of the world for Project Zomboid, Satisfactory and ARK. The import becomes a backup of the server
 // and is restored like one, so the world before it is kept as a safety backup.
@@ -86,7 +86,7 @@ export function GameWorldTools({ server, status, exportBackup, onCloseBackupExpo
         type="file"
         className="sr-only"
         aria-label={g.import}
-        accept={ACCEPT[server.game] ?? '.zip,.tar.gz,.tgz'}
+        accept={GAME_UI[server.game].worldFiles ?? '.zip,.tar.gz,.tgz'}
         onChange={(event) => {
           const picked = event.target.files?.[0] ?? null;
           setResult(null);

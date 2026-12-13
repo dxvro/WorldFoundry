@@ -1,0 +1,107 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../App';
+import type { RuntimeStatus, ServerView } from '../lib/types';
+import { FakeSocket } from '../test/fakes';
+import { baseRoutes, mockApi, serverFixture, type MockApi } from '../test/mockApi';
+
+const base = serverFixture() as unknown as ServerView;
+const status = (change: Partial<RuntimeStatus>): RuntimeStatus => ({ ...base.status, ...change });
+const servers = [
+  serverFixture({ id: 'a', name: 'Alpha', status: status({ state: 'online', players: ['Ann', 'Bob'] }) }),
+  serverFixture({ id: 'b', name: 'Beta', game: 'valheim', gameSettings: '{}', status: status({ state: 'online', playerCount: 0 }) }),
+  serverFixture({ id: 'c', name: 'Gamma', game: 'valheim', gameSettings: '{}' }),
+];
+const KEY = 'worldfoundry.overview';
+
+function setup(list = servers): MockApi {
+  return mockApi({ ...baseRoutes(list[0] ?? serverFixture()), 'GET /api/servers': () => ({ body: { servers: list } }) });
+}
+const names = (): string[] => screen.queryAllByTestId('server-card').map((card) => /Alpha|Beta|Gamma/.exec(card.textContent)?.[0] ?? '');
+
+beforeEach(() => {
+  FakeSocket.reset();
+  vi.stubGlobal('WebSocket', FakeSocket);
+  window.localStorage.clear();
+  window.history.replaceState(null, '', '/');
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('filters of the overview', () => {
+  it('filters by game and remembers the choices', async () => {
+    setup();
+    const user = userEvent.setup();
+    const first = render(<App />);
+    const games = within(await screen.findByRole('group', { name: 'Filter by game' }));
+    expect(games.getAllByRole('button').map((button) => button.textContent)).toEqual(['All games3', expect.stringMatching(/^Minecraft.*1$/), expect.stringMatching(/^Valheim.*2$/)]);
+    await user.click(games.getByRole('button', { name: /^Valheim/ }));
+    await user.click(screen.getByRole('button', { name: /^Running/ }));
+    await user.selectOptions(screen.getByLabelText('Sort by'), 'name');
+    expect(names()).toEqual(['Beta']);
+    first.unmount();
+
+    render(<App />);
+    await waitFor(() => expect(names()).toEqual(['Beta']));
+    expect(screen.getByLabelText('Sort by')).toHaveValue('name');
+  });
+
+  it('ignores a stored game without servers and damaged values', async () => {
+    window.localStorage.setItem(KEY, JSON.stringify({ game: 'ark', sort: 'nonsense' }));
+    setup();
+    render(<App />);
+    await waitFor(() => expect(names()).toHaveLength(3));
+    expect(screen.getByLabelText('Sort by')).toHaveValue('game');
+  });
+
+  it('offers to show everything again when nothing matches', async () => {
+    window.localStorage.setItem(KEY, JSON.stringify({ game: 'minecraft', filter: 'stopped' }));
+    setup();
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByText('No server matches this filter.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show all servers' }));
+    expect(names()).toHaveLength(3);
+  });
+});
+
+describe('stopping all servers', () => {
+  it('lists the running servers with their players, also the hidden ones, and stops exactly those', async () => {
+    window.localStorage.setItem(KEY, JSON.stringify({ game: 'valheim' }));
+    const api = setup();
+    api.set('POST /api/servers/a/stop', () => ({ body: { status: status({ state: 'offline' }) } }));
+    api.set('POST /api/servers/b/stop', () => ({ body: { status: status({ state: 'offline' }) } }));
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Stop all running' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Stop 2 running servers?' }));
+    expect(dialog.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Alpha2 players online', 'Betano players known']);
+    expect(dialog.getByText(/filter hides/)).toBeInTheDocument();
+    expect(api.calls.some((call) => call.method === 'POST')).toBe(false);
+    await user.click(dialog.getByRole('button', { name: 'Stop all' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.calls.filter((call) => call.url.endsWith('/stop')).map((call) => call.url)).toEqual(['/api/servers/a/stop', '/api/servers/b/stop']);
+  });
+
+  it('names the servers that could not be stopped and forgives those that stopped meanwhile', async () => {
+    const api = setup();
+    api.set('POST /api/servers/a/stop', () => ({ status: 409, body: { error: { code: 'SERVER_NOT_RUNNING', message: 'The server is not running.' } } }));
+    api.set('POST /api/servers/b/stop', () => ({ status: 500, body: { error: { code: 'SOMETHING', message: 'Broken pipe' } } }));
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Stop all running' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Stop all' }));
+    const failures = (await screen.findByText('Some servers could not be stopped')).parentElement as HTMLElement;
+    expect(failures).toHaveTextContent('Beta: Broken pipe');
+    expect(failures).not.toHaveTextContent('Alpha');
+  });
+
+  it('is not offered when nothing runs', async () => {
+    setup([servers[2] as ReturnType<typeof serverFixture>]);
+    render(<App />);
+    await waitFor(() => expect(names()).toEqual(['Gamma']));
+    expect(screen.queryByRole('button', { name: 'Stop all running' })).toBeNull();
+    // one game: nothing to choose from
+    expect(screen.queryByRole('group', { name: 'Filter by game' })).toBeNull();
+  });
+});

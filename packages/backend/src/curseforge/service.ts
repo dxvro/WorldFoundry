@@ -15,7 +15,7 @@ export const KEY_SETTING = 'curseforge.apiKey';
 const PAGE_SIZE = 20;
 
 const notConfigured = (): AppError =>
-  new AppError(409, 'CURSEFORGE_NOT_CONFIGURED', 'No CurseForge API key is set. Please enter your own key under System > CurseForge.');
+  new AppError(409, 'CURSEFORGE_NOT_CONFIGURED', 'No CurseForge API key is set. Please enter your own key under System > Integrations.');
 
 // The user's own CurseForge API key. It is kept encrypted in the database of this computer and never sent anywhere but
 // to CurseForge.

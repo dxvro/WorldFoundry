@@ -102,7 +102,7 @@ export class CurseForgeClient implements CurseForgeApi {
       throw new AppError(502, 'UPSTREAM_UNREACHABLE', 'CurseForge cannot be reached. Please check the internet connection.', undefined, { host: HOST });
     }
     if (response.status === 401 || response.status === 403) {
-      throw new AppError(422, 'CURSEFORGE_KEY_INVALID', 'CurseForge refused the API key. Please check it under System > CurseForge.');
+      throw new AppError(422, 'CURSEFORGE_KEY_INVALID', 'CurseForge refused the API key. Please check it under System > Integrations.');
     }
     if (response.status === 404) throw new AppError(404, 'CURSEFORGE_NOT_FOUND', 'The project or file was not found on CurseForge.');
     if (response.status === 429) throw new AppError(503, 'CURSEFORGE_RATE_LIMITED', 'CurseForge is limiting requests at the moment. Please try again later.');

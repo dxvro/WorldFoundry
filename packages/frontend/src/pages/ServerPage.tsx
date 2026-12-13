@@ -1,58 +1,24 @@
 import { useGames } from '../games/GamesProvider';
 import { GameDisclaimer } from '../games/GameDisclaimer';
 import { ArrowLeft, RotateCcw, ServerOff, Users } from 'lucide-react';
-import { lazy, useEffect, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { CopyButton } from '../components/CopyButton';
 import { LazyBoundary } from '../components/ErrorBoundary';
 import { InstallPanel } from '../components/InstallPanel';
 import { JavaProgress } from '../components/JavaProgress';
 import { ActionBar, ActionFeedback, useServerActions } from '../components/ServerActions';
-import { LOADER_LABEL, StatusChip } from '../components/status';
+import { StatusChip } from '../components/status';
 import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice } from '../components/ui';
 import { renderOptionalRef, useI18n } from '../i18n';
 import { preparingMajor } from '../lib/java';
 import { Link, serverPath, useRouter, type ServerTab } from '../lib/router';
 import { useLive } from '../live/LiveProvider';
-import { ARK_MAPS, arkSettings } from '../games/ark';
-import { satisfactorySettings } from '../games/satisfactory';
-import { zomboidSettings } from '../games/zomboid';
-import { isHosted } from '../games/hosted';
+import { GAME_UI, preloadServerTab, tabsOf } from '../games/ui';
 import { GameTile } from '../games/GameTile';
 import { formatJoinAddress, useLanHost } from '../lib/lan';
 import { preloadOnHover } from './preload';
 import { contentNames } from './server/contentNames';
-import {
-  loadBackupsTabs,
-  loadGameModsTabs,
-  loadGameSettingsTabs,
-  loadMinecraftModsTabs,
-  loadMinecraftSettingsTabs,
-  loadOverviewTabs,
-  loadPlayersTabs,
-  preloadServerTab,
-} from './server/tabLoaders';
 
-// Tabs load on demand in a few grouped bundles so the server shell opens quickly without dozens of tiny requests.
-const OverviewTab = lazy(() => loadOverviewTabs().then((module) => ({ default: module.OverviewTab })));
-const ConsoleTab = lazy(() => loadOverviewTabs().then((module) => ({ default: module.ConsoleTab })));
-const PlayersTab = lazy(() => loadPlayersTabs().then((module) => ({ default: module.PlayersTab })));
-const GamePlayersTab = lazy(() => loadPlayersTabs().then((module) => ({ default: module.GamePlayersTab })));
-const ModsTab = lazy(() => loadMinecraftModsTabs().then((module) => ({ default: module.ModsTab })));
-const StoreTab = lazy(() => loadMinecraftModsTabs().then((module) => ({ default: module.StoreTab })));
-const WorkshopTab = lazy(() => loadGameModsTabs().then((module) => ({ default: module.WorkshopTab })));
-const FicsitTab = lazy(() => loadGameModsTabs().then((module) => ({ default: module.FicsitTab })));
-const ThunderstoreTab = lazy(() => loadGameModsTabs().then((module) => ({ default: module.ThunderstoreTab })));
-const ArkModsTab = lazy(() => loadGameModsTabs().then((module) => ({ default: module.ArkModsTab })));
-const AsaModsTab = lazy(() => loadGameModsTabs().then((module) => ({ default: module.AsaModsTab })));
-const CustomModsSection = lazy(() => loadGameModsTabs().then((module) => ({ default: module.CustomModsSection })));
-const BackupsTab = lazy(() => loadBackupsTabs().then((module) => ({ default: module.BackupsTab })));
-const ConfigTab = lazy(() => loadMinecraftSettingsTabs().then((module) => ({ default: module.ConfigTab })));
-const WorldTab = lazy(() => loadMinecraftSettingsTabs().then((module) => ({ default: module.WorldTab })));
-const ZomboidSettingsTab = lazy(() => loadGameSettingsTabs().then((module) => ({ default: module.ZomboidSettingsTab })));
-const ArkSettingsTab = lazy(() => loadGameSettingsTabs().then((module) => ({ default: module.ArkSettingsTab })));
-const SatisfactorySettingsTab = lazy(() => loadGameSettingsTabs().then((module) => ({ default: module.SatisfactorySettingsTab })));
-const HostedSettingsTab = lazy(() => loadGameSettingsTabs().then((module) => ({ default: module.HostedSettingsTab })));
-const FilesTab = lazy(() => loadGameSettingsTabs().then((module) => ({ default: module.FilesTab })));
 
 type Group = 'overview' | 'console' | 'players' | 'mods' | 'backups' | 'settings';
 const GROUPS: readonly Group[] = ['overview', 'console', 'players', 'mods', 'backups', 'settings'];
@@ -108,21 +74,9 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
   const names = contentNames(server);
   const restartNeeded = state.restartNeeded[server.id] === true && (status.state === 'starting' || status.state === 'online');
   const installed = server.installState === 'installed';
-  const minecraft = server.game === 'minecraft';
   // Six areas; an area that holds several parts gets a second row of links. The parts keep their own addresses.
-  const PARTS: Record<string, readonly ServerTab[]> = {
-    minecraft: ['overview', 'console', 'players', 'mods', 'store', 'backups', 'config', 'world'],
-    zomboid: ['overview', 'console', 'players', 'workshop', 'backups', 'config', 'files'],
-    satisfactory: ['overview', 'console', 'players', 'ficsit', 'backups', 'config', 'files'],
-    ark: ['overview', 'console', 'players', 'workshop', 'backups', 'config', 'files'],
-    asa: ['overview', 'console', 'players', 'workshop', 'backups', 'config', 'files'],
-    valheim: ['overview', 'console', 'players', 'thunderstore', 'backups', 'config', 'files'],
-    sevendays: ['overview', 'console', 'players', 'workshop', 'backups', 'config', 'files'],
-    palworld: ['overview', 'console', 'players', 'workshop', 'backups', 'config', 'files'],
-    terraria: ['overview', 'console', 'players', 'backups', 'config', 'files'],
-    vrising: ['overview', 'console', 'players', 'backups', 'config', 'files'],
-  };
-  const parts = PARTS[server.game] ?? PARTS.zomboid ?? [];
+  const ui = GAME_UI[server.game];
+  const parts = tabsOf(server.game);
   const groupOf = (part: ServerTab): Group => GROUP_OF[part];
   const partLabel: Record<ServerTab, string> = {
     overview: t.server.tabs.overview,
@@ -143,18 +97,14 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
   );
   const activeGroup = groupOf(tab);
   const subParts = parts.filter((part) => groupOf(part) === activeGroup);
+  const Tab = ui.tabs[tab]?.Component;
   const modsTab = parts.find((part) => groupOf(part) === 'mods') ?? 'mods';
-  const ark = arkSettings(server);
-  const satisfactory = satisfactorySettings(server);
-  const zomboid = zomboidSettings(server);
-  const ports = zomboid !== null ? t.zomboid.header.ports(server.port, zomboid.udpPort) : satisfactory !== null ? t.satisfactory.header.ports(server.port, satisfactory.reliablePort) : ark !== null ? t.ark.header.ports(server.port, ark.queryPort) : t.server.header.port(server.port);
+  const ports = ui.ports(server, t);
   const joinAddress = host === null ? null : formatJoinAddress(host, status.port ?? server.port);
   // one line under the name: the game, the one setting that tells servers of a game apart, where to join, who plays
   const facts: ReactNode[] = [
-    minecraft ? `${LOADER_LABEL[server.loader]}${server.loaderVersion === null ? '' : ` ${server.loaderVersion}`} · ${t.server.header.minecraft(server.mcVersion)}` : nameOf(server.game),
-    ...(zomboid === null ? [] : [t.zomboid.header.branch(zomboid.branch)]),
-    ...(satisfactory === null ? [] : [t.satisfactory.header.branch(satisfactory.branch)]),
-    ...(ark === null ? [] : [t.ark.header.map(ARK_MAPS[ark.map] ?? ark.map)]),
+    ...(ui.ownTitle === true ? [] : [nameOf(server.game)]),
+    ...ui.facts(server, t),
     <span className="inline-flex items-center gap-1 text-ink">
       <span className="select-all" title={ports}>
         {joinAddress === null ? ports : t.server.join(joinAddress)}
@@ -264,32 +214,7 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
 
       <div role="region" aria-label={partLabel[tab]}>
         <LazyBoundary resetKey={`${server.id}:${tab}`}>
-          {tab === 'overview' ? <OverviewTab key={server.id} server={server} status={status} modsTab={modsTab} /> : null}
-          {tab === 'console' ? <ConsoleTab key={server.id} server={server} status={status} /> : null}
-          {tab !== 'config' ? null : minecraft ? (
-            <ConfigTab key={server.id} server={server} status={status} />
-          ) : server.game === 'satisfactory' ? (
-            <SatisfactorySettingsTab key={server.id} server={server} status={status} />
-          ) : server.game === 'ark' ? (
-            <ArkSettingsTab key={server.id} server={server} status={status} />
-          ) : isHosted(server.game) ? (
-            <HostedSettingsTab key={server.id} server={server} status={status} game={server.game} />
-          ) : (
-            <ZomboidSettingsTab key={server.id} server={server} status={status} />
-          )}
-          {!minecraft ? null : tab === 'world' ? <WorldTab key={server.id} server={server} status={status} /> : null}
-          {tab === 'players' && !minecraft ? <GamePlayersTab key={server.id} server={server} status={status} /> : null}
-          {!minecraft ? null : tab === 'players' ? <PlayersTab key={server.id} server={server} status={status} /> : null}
-          {!minecraft ? null : tab === 'mods' ? <ModsTab key={server.id} server={server} status={status} /> : null}
-          {!minecraft ? null : tab === 'store' ? <StoreTab key={server.id} server={server} status={status} /> : null}
-          {tab === 'files' && !minecraft ? <FilesTab key={server.id} server={server} status={status} /> : null}
-          {tab === 'ficsit' && server.game === 'satisfactory' ? <FicsitTab key={server.id} server={server} status={status} /> : null}
-          {tab === 'thunderstore' && server.game === 'valheim' ? <ThunderstoreTab key={server.id} server={server} status={status} /> : null}
-          {tab === 'workshop' && server.game === 'ark' ? <ArkModsTab key={server.id} server={server} status={status} /> : null}
-          {tab === 'workshop' && server.game === 'zomboid' ? <WorkshopTab key={server.id} server={server} status={status} /> : null}
-          {tab === 'workshop' && server.game === 'asa' ? <AsaModsTab key={server.id} server={server} status={status} /> : null}
-          {tab === 'workshop' && (server.game === 'sevendays' || server.game === 'palworld') ? <CustomModsSection key={server.id} server={server} status={status} /> : null}
-          {tab === 'backups' ? <BackupsTab key={server.id} server={server} status={status} /> : null}
+          {Tab === undefined ? null : <Tab key={server.id} server={server} status={status} modsTab={modsTab} />}
         </LazyBoundary>
       </div>
       <GameDisclaimer game={server.game} />
