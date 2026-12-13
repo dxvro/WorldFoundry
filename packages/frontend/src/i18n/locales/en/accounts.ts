@@ -100,6 +100,8 @@ export const activity = {
     'POST /api/servers/:serverId/kill': 'Killed the server process',
     'POST /api/servers/:serverId/install': 'Installed the server',
     'POST /api/servers/:serverId/command': 'Console command',
+    'POST /api/system/backup-target/copies/fetch': 'Brought a backup back from the backup target',
+    'POST /api/system/backup-target/copies/database': 'Brought a database copy back from the backup target',
     'POST /api/servers/:serverId/update': 'Updated the server program',
     'POST /api/servers/:serverId/version': 'Changed the game version',
     'POST /api/servers/:serverId/backups': 'Made a backup',

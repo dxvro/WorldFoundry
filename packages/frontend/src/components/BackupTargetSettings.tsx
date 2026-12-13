@@ -1,10 +1,11 @@
-import { Database, HardDrive, RefreshCw } from 'lucide-react';
+import { Database, FolderSearch, HardDrive, RefreshCw } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { backupTargetApi } from '../lib/endpoints';
 import { formatBytes, formatDateTime } from '../lib/format';
 import type { BackupTargetView } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
+import { RemoteCopiesDialog } from './RemoteCopiesDialog';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section, Toggle } from './ui';
 
 type Kind = 'directory' | 'rclone';
@@ -22,6 +23,8 @@ export function BackupTargetSection(): ReactNode {
   const [busy, setBusy] = useState<'save' | 'remove' | 'sync' | 'database' | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState<string | null>(null);
+
+  const [browsing, setBrowsing] = useState(false);
 
   const stored = view?.target ?? null;
   const storedKey = JSON.stringify(stored);
@@ -117,6 +120,9 @@ export function BackupTargetSection(): ReactNode {
                 >
                   {b.syncNow}
                 </Button>
+                <Button icon={FolderSearch} onClick={() => setBrowsing(true)}>
+                  {t.backups.copies.browse}
+                </Button>
                 <Button
                   variant="danger"
                   title={b.removeHint}
@@ -167,6 +173,7 @@ export function BackupTargetSection(): ReactNode {
           </Button>
         </div>
       </div>
+      <RemoteCopiesDialog open={browsing} onClose={() => setBrowsing(false)} />
     </Section>
   );
 }

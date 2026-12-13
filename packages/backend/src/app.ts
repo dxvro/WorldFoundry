@@ -138,7 +138,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerArkModRoutes(app, services.arkMods);
   registerWorldIoRoutes(app, context);
   registerActivityRoutes(app, services.activity);
-  registerBackupTargetRoutes(app, services.offsite);
+  registerBackupTargetRoutes(app, services.offsite, services.remoteCopies);
   registerOpenApiRoute(app, apiRoutes, context.version);
 
   // Boot sequence: recover whatever the last run left half done, then start the background services. The
@@ -201,6 +201,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     await services.manager.shutdown(config.stopTimeoutMs + 15_000);
     await services.exports.shutdown();
     await services.imports.shutdown();
+    await services.remoteCopies.shutdown();
     await services.backups.shutdown();
     await services.offsite.idle();
     services.java.shutdown();

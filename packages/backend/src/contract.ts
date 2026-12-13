@@ -545,6 +545,59 @@ export interface BackupTargetStatus {
 }
 
 // the daily copy of the WorldFoundry database
+// one archive on the backup target
+export interface RemoteArchive {
+  name: string;
+  createdAt: string;
+  // from the file name; null for a kind this version does not know
+  kind: BackupKind | null;
+  sizeBytes: number;
+  // the backup is also here, with its file
+  local: boolean;
+}
+
+export interface RemoteServerCopies {
+  // the folder on the target: the id of the server
+  id: string;
+  // null when nobody remembers the server
+  name: string | null;
+  game: string | null;
+  // whether the server still exists here
+  exists: boolean;
+  archives: RemoteArchive[];
+}
+
+export interface RemoteDatabaseCopy {
+  name: string;
+  createdAt: string;
+  sizeBytes: number;
+  // where it lies locally; null when it only is on the target
+  localFile: string | null;
+}
+
+export interface RemoteCopies {
+  servers: RemoteServerCopies[];
+  databases: RemoteDatabaseCopy[];
+}
+
+// Bringing one file back from the target. `serverId` is the server that gets it; null for a copy of the database.
+export interface RemoteFetchJob {
+  id: string;
+  serverId: string | null;
+  folder: string;
+  name: string;
+  status: 'running' | 'done' | 'failed';
+  phase: 'download' | 'check';
+  sizeBytes: number;
+  // only known while a folder target is read
+  doneBytes: number | null;
+  backupId: string | null;
+  // a copy of the database: where it was put
+  localFile: string | null;
+  error: string | null;
+  errorRef: MessageRef | null;
+}
+
 export interface DatabaseBackupInfo {
   lastAt: number | null;
   lastError: string | null;

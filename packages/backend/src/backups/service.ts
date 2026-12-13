@@ -4,7 +4,7 @@ import { constants as fsConstants, createReadStream } from 'node:fs';
 import { copyFile, lstat, mkdir, readFile, readdir, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { extractTarGz, writeTarGz, type TarSource } from '../archive/tar.js';
+import { extractTarGz, inspectTarGz, writeTarGz, type TarSource } from '../archive/tar.js';
 import type { BackupDto, BackupListResponse, BackupSchedule, BackupWhileRunning } from '../contract.js';
 import { errorMsg } from '../http/errors.js';
 import { joinMsgs, msg, parseRef, refOf, serializeRef, textOf, type MessageRef, type Msg, type Text } from '../messages.js';
@@ -77,12 +77,18 @@ const ManifestSchema = z.object({
   levelName: z.string().min(1),
   worlds: z.array(z.string().min(1)).max(10),
   configItems: z.array(z.string().min(1)).max(100),
+  // the game the backup belongs to; missing in backups made before 0.8
+  game: z.string().max(40).optional(),
 });
 type Manifest = z.infer<typeof ManifestSchema>;
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,100}$/;
 const SAFE_ARCHIVE = /^[A-Za-z0-9._-]{1,200}\.tar\.gz$/;
 const MIB = 1024 * 1024;
+const MAX_MANIFEST_BYTES = MIB;
+const MAX_ENTRIES = 5_000_000;
+// a backup from the target has no known unpacked size; the restore checks the free space against the measured one
+const MAX_FETCHED_BYTES = 4 * 1024 ** 4;
 // the copy of a running world that is compressed after save-on; removed after the backup and at the next start
 const STAGE_PREFIX = '.backup-stage-';
 const COMPRESSION_ESTIMATE = WORLD_COMPRESSION_ESTIMATE;
@@ -135,6 +141,26 @@ export interface RestoreResult {
 }
 
 export type BackupDisposal = 'delete' | 'keep';
+
+// What a backup says it contains, checked against what it really contains and what this server may take
+function checkManifest(raw: Buffer | null, entries: readonly string[], layout: BackupLayout): Manifest {
+  let manifest: Manifest;
+  try {
+    manifest = ManifestSchema.parse(JSON.parse(raw?.toString('utf8') ?? ''));
+  } catch {
+    throw new AppError(422, 'BACKUP_INVALID', 'The backup does not contain a valid description (worldfoundry-backup.json) and cannot be restored.');
+  }
+  const level = layout.validateLevel(manifest.levelName);
+  const allowedWorlds = new Set(layout.worlds(level));
+  const allowedConfig = new Set([...layout.configFiles, ...layout.configDirs]);
+  const declared = new Set([...manifest.worlds, ...manifest.configItems]);
+  const valid =
+    manifest.worlds.every((name) => allowedWorlds.has(name)) &&
+    manifest.configItems.every((name) => allowedConfig.has(name)) &&
+    entries.every((name) => declared.has(name));
+  if (!valid) throw new AppError(422, 'BACKUP_INVALID', 'The backup contains unexpected files and is not restored for security reasons.');
+  return manifest;
+}
 
 const notFound = (): AppError => new AppError(404, 'BACKUP_NOT_FOUND', 'The backup was not found.');
 const serverNotFound = (): AppError => new AppError(404, 'SERVER_NOT_FOUND', 'The server was not found.');
@@ -577,6 +603,7 @@ export class BackupService {
       createdAt: row.createdAt.toISOString(),
       kind: row.kind,
       serverId: row.serverId,
+      game: (await this.serverRow(row.serverId)).game,
     };
     const sources: TarSource[] = [
       { kind: 'bytes', name: MANIFEST_NAME, data: Buffer.from(JSON.stringify(manifest, null, 2)), mtimeMs: row.createdAt.getTime(), mode: 0o644 },
@@ -899,8 +926,13 @@ export class BackupService {
     }
     for (const name of dirs) {
       const dir = path.join(this.options.backupsDir, name);
+      // working folders of the backup target
+      if (name.startsWith('.index-')) {
+        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        continue;
+      }
       for (const file of await readdir(dir).catch(() => [])) {
-        if (file.endsWith('.part')) await rm(path.join(dir, file), { force: true }).catch(() => undefined);
+        if (file.endsWith('.part') || /\.part\..*partial$/.test(file)) await rm(path.join(dir, file), { force: true }).catch(() => undefined);
       }
     }
     for (const server of await this.options.db.select({ id: servers.id }).from(servers)) {
@@ -957,7 +989,7 @@ export class BackupService {
       try {
         await assertFreeSpace(this.freeSpace, serverDir, row.rawBytes + 64 * MIB, 'restore');
         // rawBytes counts file bytes only; backups with many long or non-ASCII paths can exceed the 1 MiB headroom in PAX headers
-        await extractTarGz(archive, staging, { maxBytes: row.rawBytes + MIB, maxEntries: 5_000_000, countMetadata: false, checkpoint: this.checkpoint(serverId, false) });
+        await extractTarGz(archive, staging, { maxBytes: row.rawBytes + MIB, maxEntries: MAX_ENTRIES, countMetadata: false, checkpoint: this.checkpoint(serverId, false) });
         const manifest = await this.readManifest(staging, layout);
 
         // the safety copy of what is about to be replaced; a failure here stops the restore
@@ -1002,23 +1034,63 @@ export class BackupService {
   }
 
   private async readManifest(staging: string, layout: BackupLayout): Promise<Manifest> {
-    let manifest: Manifest;
-    try {
-      manifest = ManifestSchema.parse(JSON.parse(await readFile(path.join(staging, MANIFEST_NAME), 'utf8')));
-    } catch {
-      throw new AppError(422, 'BACKUP_INVALID', 'The backup does not contain a valid description (worldfoundry-backup.json) and cannot be restored.');
-    }
-    const level = layout.validateLevel(manifest.levelName);
-    const allowedWorlds = new Set(layout.worlds(level));
-    const allowedConfig = new Set([...layout.configFiles, ...layout.configDirs]);
     const entries = (await readdir(staging)).filter((name) => name !== MANIFEST_NAME);
-    const declared = new Set([...manifest.worlds, ...manifest.configItems]);
-    const valid =
-      manifest.worlds.every((name) => allowedWorlds.has(name)) &&
-      manifest.configItems.every((name) => allowedConfig.has(name)) &&
-      entries.every((name) => declared.has(name));
-    if (!valid) throw new AppError(422, 'BACKUP_INVALID', 'The backup contains unexpected files and is not restored for security reasons.');
-    return manifest;
+    return checkManifest(await readFile(path.join(staging, MANIFEST_NAME)).catch(() => null), entries, layout);
+  }
+
+  // ---- backups brought back from the backup target (backups/copies.ts) --------------------------------------------------
+
+  // the finished backup of a server with this file name, and whether its archive is still there
+  async findArchive(serverId: string, fileName: string): Promise<{ row: Backup; present: boolean } | null> {
+    const row = (await this.options.db.select().from(backups).where(and(eq(backups.serverId, serverId), eq(backups.fileName, fileName))))[0];
+    if (row === undefined) return null;
+    const info = await lstat(await this.archiveFile(row)).catch(() => null);
+    return { row, present: row.status === 'running' || info?.isFile() === true };
+  }
+
+  // Takes over a downloaded archive (`part`, in the backup folder of the server) as a backup of this server, after the
+  // same checks a restore makes. A row whose file was lost gets its file back; otherwise a manual backup is added: the
+  // schedule only ever deletes automatic ones, so an old copy is not removed again with the next backup.
+  async adoptArchive(serverId: string, part: string, source: { fileName: string; createdAt: Date; note: Msg }, checkpoint: () => void): Promise<BackupDto> {
+    const server = await this.serverRow(serverId);
+    const layout = await this.layoutOf(server);
+    const summary = await inspectTarGz(part, { file: MANIFEST_NAME, maxFileBytes: MAX_MANIFEST_BYTES, maxBytes: MAX_FETCHED_BYTES, maxEntries: MAX_ENTRIES, checkpoint });
+    const manifest = checkManifest(summary.file, summary.topLevel.filter((name) => name !== MANIFEST_NAME), layout);
+    if (manifest.game !== undefined && manifest.game !== server.game) {
+      throw new AppError(422, 'BACKUP_OTHER_GAME', 'This backup belongs to a server of another game.');
+    }
+    const sizeBytes = (await stat(part)).size;
+    return this.options.lock.run(serverId, async () => {
+      checkpoint();
+      await this.serverRow(serverId);
+      const found = await this.findArchive(serverId, source.fileName);
+      if (found?.present === true) throw new AppError(409, 'BACKUP_COPY_PRESENT', 'This backup is already here.');
+      const content = { status: 'ok' as const, sizeBytes, rawBytes: summary.bytes, includesConfig: manifest.configItems.length > 0, levelName: manifest.levelName, worlds: JSON.stringify(manifest.worlds), error: null, errorRef: null };
+      const offsite = { offsiteState: 'copied' as const, offsiteError: null, offsiteAt: new Date() };
+      const final = await this.archiveFile({ serverId, fileName: source.fileName });
+      await renameWithRetry(part, final);
+      if (found !== null) return toBackupDto(await this.settleRow(found.row, { ...content, ...offsite }));
+      const row: Backup = {
+        id: randomUUID(),
+        serverId,
+        kind: 'manual',
+        fileName: source.fileName,
+        note: source.note.text,
+        noteRef: serializeRef(source.note.ref),
+        createdAt: source.createdAt,
+        finishedAt: new Date(),
+        ...content,
+        ...offsite,
+      };
+      try {
+        await this.options.db.transaction((tx) => tx.insert(backups).values(row));
+      } catch (error) {
+        await rm(final, { force: true }).catch(() => undefined);
+        throw error;
+      }
+      this.options.bus.emit({ type: 'backup.changed', serverId, backupId: row.id, kind: row.kind, status: row.status, error: null, errorRef: null });
+      return toBackupDto(row);
+    });
   }
 
   // Moves what exists aside, moves the restored data in, and puts everything back if any step fails

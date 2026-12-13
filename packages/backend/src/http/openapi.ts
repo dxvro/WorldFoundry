@@ -13,6 +13,7 @@ import { ModpackUpdateSchema } from '../modpacks/update.js';
 import { GuestPasswordSchema, LoginSchema, OwnPasswordSchema, TotpDisableSchema, TotpEnableSchema, TotpSetupSchema, PasswordChangeSchema, PUBLIC_ROUTES, SESSION_COOKIE } from './auth.js';
 import { CreateMemberSchema, UpdateMemberSchema } from '../auth/users.js';
 import { permits, type Principal } from './permissions.js';
+import { FetchCopySchema, FetchDatabaseSchema } from '../backups/copies.js';
 import { BackupTargetSchema } from '../backups/offsite.js';
 
 // GET /api/openapi.json: an OpenAPI 3.1 description built from the routes the application really registers, so it
@@ -53,6 +54,8 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'POST /api/auth/totp/enable': TotpEnableSchema,
   'POST /api/auth/totp/disable': TotpDisableSchema,
   'PUT /api/system/backup-target': BackupTargetSchema,
+  'POST /api/system/backup-target/copies/fetch': FetchCopySchema,
+  'POST /api/system/backup-target/copies/database': FetchDatabaseSchema,
 };
 
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);

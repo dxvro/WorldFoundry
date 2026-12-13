@@ -1,6 +1,7 @@
-import { Archive, Download, FileDown, HardDrive, History, Pencil, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
+import { Archive, Download, FileDown, FolderSearch, HardDrive, History, Pencil, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../../components/Dialog';
+import { RemoteCopiesDialog } from '../../components/RemoteCopiesDialog';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section, Spinner, Toggle, cx } from '../../components/ui';
 import { renderOptionalRef, renderRef, useI18n } from '../../i18n';
 import { getCurrentDictionary } from '../../i18n/current';
@@ -8,6 +9,7 @@ import { backupsApi } from '../../lib/endpoints';
 import { formatBytes, formatDateTime, plural } from '../../lib/format';
 import type { BackupKind, BackupSchedule, BackupStatus, BackupView, RestoreView, RuntimeStatus, ServerView } from '../../lib/types';
 import { useQuery } from '../../lib/useQuery';
+import { useAuth } from '../../auth/AuthProvider';
 import { useLive } from '../../live/LiveProvider';
 import { GameWorldTools } from './GameWorldTools';
 import { WorldTools } from './WorldTools';
@@ -399,6 +401,8 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
   const online = status.state === 'online';
   const busyServer = status.state === 'preparing' || status.state === 'starting' || status.state === 'stopping';
   const [confirmRestart, setConfirmRestart] = useState(false);
+  const { isOwner } = useAuth();
+  const [browsing, setBrowsing] = useState(false);
 
   const create = async (restart = false): Promise<void> => {
     setCreating(true);
@@ -532,7 +536,13 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
             )}
           </p>
         )}
+        {isOwner ? (
+          <Button size="sm" className="mt-3" icon={FolderSearch} onClick={() => setBrowsing(true)}>
+            {t.backups.copies.open}
+          </Button>
+        ) : null}
       </Section>
+      {isOwner ? <RemoteCopiesDialog open={browsing} onClose={() => setBrowsing(false)} server={server} onFetched={reloadIfOffline} /> : null}
 
       {restored === null ? null : (
         <Notice

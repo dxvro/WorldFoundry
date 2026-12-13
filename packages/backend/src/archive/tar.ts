@@ -310,54 +310,126 @@ export async function writeExtractedFile(guard: ExtractionGuard, target: string,
   if ((guard.options.platform ?? process.platform) !== 'win32') await chmod(target, mode === 0 ? 0o644 : (mode & 0o777) | 0o600);
 }
 
-export async function extractTarGz(archive: string, root: string, options: ExtractOptions): Promise<ExtractReport> {
-  const guard = new ExtractionGuard(root, options);
-  const platform = options.platform ?? process.platform;
-  await mkdir(root, { recursive: true });
+interface TarHeader {
+  type: string;
+  name: string;
+  linkname: string;
+  size: number;
+  mode: number;
+}
+
+// The next entry with its PAX and GNU long names applied; null at the end of the archive. `meta` hears about the size of
+// every metadata block, so the caller can limit them.
+async function nextHeader(reader: ByteReader, meta: { announced: (bytes: number) => void; read: (bytes: number) => void }): Promise<TarHeader | null> {
+  let pax: Record<string, string> = {};
+  let longName: string | null = null;
+  let longLink: string | null = null;
+  for (;;) {
+    const block = await reader.read(BLOCK);
+    if (block === null || block.every((byte) => byte === 0)) return null;
+    if (!checksumOk(block)) throw corrupt();
+    const type = String.fromCharCode(block[156] ?? 0x30);
+    let size = readOctal(block, 124, 12);
+
+    if (type === 'x' || type === 'g' || type === 'L' || type === 'K') {
+      if (!Number.isSafeInteger(size) || size < 0 || size > MAX_META_BYTES) throw corrupt();
+      meta.announced(size);
+      const data = size === 0 ? Buffer.alloc(0) : await reader.read(size);
+      if (data === null) throw corrupt();
+      await reader.skip((BLOCK - (size % BLOCK)) % BLOCK);
+      meta.read(size);
+      if (type === 'x') pax = { ...pax, ...parsePax(data) };
+      else if (type === 'L') longName = readString(data, 0, data.length);
+      else if (type === 'K') longLink = readString(data, 0, data.length);
+      continue;
+    }
+
+    const prefix = readString(block, 345, 155);
+    const baseName = readString(block, 0, 100);
+    const name = pax['path'] ?? longName ?? (prefix === '' ? baseName : `${prefix}/${baseName}`);
+    const linkname = pax['linkpath'] ?? longLink ?? readString(block, 157, 100);
+    if (pax['size'] !== undefined) {
+      if (!/^\d+$/.test(pax['size'])) throw corrupt();
+      size = Number(pax['size']);
+    }
+    if (!Number.isSafeInteger(size) || size < 0) throw corrupt();
+    return { type, name, linkname, size, mode: readOctal(block, 100, 8) };
+  }
+}
+
+const gunzipped = (archive: string): { reader: ByteReader; close: () => void } => {
   const source = createReadStream(archive, { highWaterMark: READ_BUFFER });
   const gunzip = createGunzip({ chunkSize: ZLIB_CHUNK });
   source.on('error', (error) => gunzip.destroy(error));
   source.pipe(gunzip);
-  const reader = new ByteReader(gunzip[Symbol.asyncIterator]());
+  return {
+    reader: new ByteReader(gunzip[Symbol.asyncIterator]()),
+    close: () => {
+      source.destroy();
+      gunzip.destroy();
+    },
+  };
+};
+
+export interface TarSummary {
+  // the bytes of all files, unpacked
+  bytes: number;
+  // the first segment of every path
+  topLevel: string[];
+  // the content of the file asked for
+  file: Buffer | null;
+}
+
+// Reads a whole .tar.gz without writing anything: checks that it is complete and holds only plain files and folders
+// with paths extractTarGz accepts, adds up the sizes and returns one small file of it.
+export async function inspectTarGz(archive: string, options: ExtractLimits & { file: string; maxFileBytes: number; checkpoint?: () => void }): Promise<TarSummary> {
+  const guard = new ExtractionGuard(path.dirname(archive), { ...options, countMetadata: false });
+  const { reader, close } = gunzipped(archive);
+  const topLevel = new Set<string>();
+  let file: Buffer | null = null;
+  try {
+    for (;;) {
+      const header = await nextHeader(reader, { announced: (size) => guard.countOverhead(size), read: (size) => guard.metaWritten(size) });
+      if (header === null) break;
+      const { type, name, size } = header;
+      const folder = type === '5';
+      if (folder && isRootEntry(name)) continue;
+      if (!folder && type !== '0' && type !== '\0' && type !== '7') throw unsafeEntry(name, 'only files and folders are allowed');
+      if (folder && size !== 0) throw corrupt();
+      guard.count(size);
+      const { segments } = guard.resolve(name);
+      topLevel.add(segments[0] ?? '');
+      if (!folder && segments.join('/') === options.file) {
+        if (size > options.maxFileBytes) throw corrupt();
+        file = size === 0 ? Buffer.alloc(0) : await reader.read(size);
+        if (file === null) throw corrupt();
+      } else {
+        await reader.copy(size, async () => options.checkpoint?.());
+      }
+      guard.written(size);
+      await reader.skip((BLOCK - (size % BLOCK)) % BLOCK);
+    }
+  } catch (error) {
+    if (typeof (error as NodeJS.ErrnoException).code === 'string' && (error as NodeJS.ErrnoException).code?.startsWith('Z_') === true) throw corrupt();
+    throw error;
+  } finally {
+    close();
+  }
+  return { bytes: guard.bytes, topLevel: [...topLevel], file };
+}
+
+export async function extractTarGz(archive: string, root: string, options: ExtractOptions): Promise<ExtractReport> {
+  const guard = new ExtractionGuard(root, options);
+  const platform = options.platform ?? process.platform;
+  await mkdir(root, { recursive: true });
+  const { reader, close } = gunzipped(archive);
   const hardlinkSources = new Map<string, string>();
-  let pax: Record<string, string> = {};
-  let longName: string | null = null;
-  let longLink: string | null = null;
 
   try {
     for (;;) {
-      const block = await reader.read(BLOCK);
-      if (block === null || block.every((byte) => byte === 0)) break;
-      if (!checksumOk(block)) throw corrupt();
-      const type = String.fromCharCode(block[156] ?? 0x30);
-      let size = readOctal(block, 124, 12);
-
-      if (type === 'x' || type === 'g' || type === 'L' || type === 'K') {
-        if (!Number.isSafeInteger(size) || size < 0 || size > MAX_META_BYTES) throw corrupt();
-        guard.countOverhead(size);
-        const data = size === 0 ? Buffer.alloc(0) : await reader.read(size);
-        if (data === null) throw corrupt();
-        await reader.skip((BLOCK - (size % BLOCK)) % BLOCK);
-        guard.metaWritten(size);
-        if (type === 'x') pax = { ...pax, ...parsePax(data) };
-        else if (type === 'L') longName = readString(data, 0, data.length);
-        else if (type === 'K') longLink = readString(data, 0, data.length);
-        continue;
-      }
-
-      const prefix = readString(block, 345, 155);
-      const baseName = readString(block, 0, 100);
-      const name = pax['path'] ?? longName ?? (prefix === '' ? baseName : `${prefix}/${baseName}`);
-      const linkname = pax['linkpath'] ?? longLink ?? readString(block, 157, 100);
-      if (pax['size'] !== undefined) {
-        if (!/^\d+$/.test(pax['size'])) throw corrupt();
-        size = Number(pax['size']);
-      }
-      pax = {};
-      longName = null;
-      longLink = null;
-      if (!Number.isSafeInteger(size) || size < 0) throw corrupt();
-      const mode = readOctal(block, 100, 8);
+      const header = await nextHeader(reader, { announced: (size) => guard.countOverhead(size), read: (size) => guard.metaWritten(size) });
+      if (header === null) break;
+      const { type, name, linkname, size, mode } = header;
       const padding = (BLOCK - (size % BLOCK)) % BLOCK;
 
       if (type === '5' && isRootEntry(name)) {
@@ -401,8 +473,7 @@ export async function extractTarGz(archive: string, root: string, options: Extra
       }
     }
   } catch (error) {
-    source.destroy();
-    gunzip.destroy();
+    close();
     if (error instanceof AppError) throw error;
     if ((error as NodeJS.ErrnoException).code === 'ENOSPC') {
       throw new AppError(507, 'DISK_FULL', 'There is not enough free disk space.');
@@ -410,7 +481,6 @@ export async function extractTarGz(archive: string, root: string, options: Extra
     if (typeof (error as NodeJS.ErrnoException).code === 'string' && (error as NodeJS.ErrnoException).code?.startsWith('Z_') === true) throw corrupt();
     throw error;
   }
-  source.destroy();
-  gunzip.destroy();
+  close();
   return { entries: guard.entries, bytes: guard.bytes };
 }

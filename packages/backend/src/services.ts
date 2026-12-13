@@ -75,6 +75,7 @@ import { AsaAdapter } from './games/asa/adapter.js';
 import { ValheimAdapter } from './games/valheim/adapter.js';
 import { ActivityLog } from './activity/log.js';
 import { SettingsStore } from './settings/store.js';
+import { RemoteCopiesService } from './backups/copies.js';
 import { OffsiteService, type OffsiteOptions } from './backups/offsite.js';
 import { UserStore } from './auth/users.js';
 import { SevenDaysAdapter, type Telnet } from './games/sevendays/adapter.js';
@@ -199,6 +200,7 @@ export interface Services {
   backups: BackupService;
   // copies of the backups on a NAS folder or an rclone remote, and the daily copy of the database
   offsite: OffsiteService;
+  remoteCopies: RemoteCopiesService;
   backupScheduler: BackupScheduler;
   restartScheduler: RestartScheduler;
   idleStop: IdleStopService;
@@ -419,6 +421,7 @@ export function createServices(options: ServiceOptions): Services {
     ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
     ...(options.saveTimings === undefined ? {} : { saveTimings: options.saveTimings }),
   });
+  const remoteCopies = new RemoteCopiesService({ db, offsite, backups, backupsDir, logger, ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }) });
   const backupScheduler = new BackupScheduler(backups, timings.backupCheckMs, logger);
   const restartScheduler = new RestartScheduler({ db, manager, games, logger, ...(timings.restartCheckMs === undefined ? {} : { checkMs: timings.restartCheckMs }) });
   const autostart = new AutostartService({ db, manager, logger });
@@ -639,5 +642,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, restart, auth, users, activity, offsite, exports: exportsService, imports, gameWorlds, customMods };
+  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, restart, auth, users, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, customMods };
 }

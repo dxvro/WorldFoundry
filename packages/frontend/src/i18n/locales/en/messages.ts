@@ -213,6 +213,8 @@ export const messages: MessageTexts = {
   BACKUP_NOTE_BEFORE_RESTORE: (p) => `Created automatically before restoring ${p.fileName}.`,
   BACKUP_NOTE_BEFORE_IMPORT: 'Created automatically before the world was replaced by an import.',
   BACKUP_NOTE_BEFORE_VERSION: (p) => `Created automatically before the change from Minecraft ${p.from} to ${p.to}.`,
+  BACKUP_NOTE_FETCHED: 'Brought back from the backup target.',
+  BACKUP_NOTE_FETCHED_FROM: (p) => `Brought back from the backup target; made on the server ${p.server}.`,
   BACKUP_NOTE_BEFORE_UPDATE: 'Created automatically before the server program was updated.',
   BACKUP_NOTE_BEFORE_MODPACK: (p) => `Created automatically before updating modpack ${p.name} from ${p.from} to ${p.to}.`,
   GAME_IMPORT_NOTE: (p) => `Imported from ${p.fileName}.`,

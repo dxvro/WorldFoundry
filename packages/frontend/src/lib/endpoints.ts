@@ -9,6 +9,8 @@ import type {
   DatabaseBackupInfo,
   ActivityPage,
   ProgramUpdateInfo,
+  RemoteCopies,
+  RemoteFetchJob,
   VersionChangeMode,
   VersionChangePreview,
   VersionJob,
@@ -183,6 +185,12 @@ export const backupTargetApi = {
     request('/api/system/backup-target', { method: 'PUT', body: input }),
   remove: (): Promise<BackupTargetView> => request('/api/system/backup-target', { method: 'DELETE' }),
   sync: (): Promise<{ queued: number }> => request('/api/system/backup-target/sync', { method: 'POST' }),
+  copies: (serverId: string | undefined, signal?: AbortSignal): Promise<RemoteCopies> =>
+    request('/api/system/backup-target/copies', { ...(serverId === undefined ? {} : { query: { serverId } }), ...(signal === undefined ? {} : { signal }) }),
+  fetchJobs: async (): Promise<RemoteFetchJob[]> => (await request<{ jobs: RemoteFetchJob[] }>('/api/system/backup-target/copies/jobs')).jobs,
+  fetchCopy: async (serverId: string, name: string, targetServerId?: string): Promise<RemoteFetchJob> =>
+    (await request<{ job: RemoteFetchJob }>('/api/system/backup-target/copies/fetch', { method: 'POST', body: { serverId, name, ...(targetServerId === undefined ? {} : { targetServerId }) } })).job,
+  fetchDatabase: async (name: string): Promise<RemoteFetchJob> => (await request<{ job: RemoteFetchJob }>('/api/system/backup-target/copies/database', { method: 'POST', body: { name } })).job,
   databaseNow: (): Promise<DatabaseBackupInfo> => request('/api/system/database-backup', { method: 'POST' }),
 };
 

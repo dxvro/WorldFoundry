@@ -1,11 +1,13 @@
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { constants as fsConstants, createWriteStream } from 'node:fs';
+import { copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BackupTargetStatus, BackupTargetView, DatabaseBackupInfo } from '../contract.js';
 import type { Db } from '../db/client.js';
-import { backups, type Backup } from '../db/schema.js';
+import { backups, servers, type Backup } from '../db/schema.js';
 import type { EventBus } from '../events/bus.js';
 import { AppError } from '../http/errors.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
@@ -25,13 +27,19 @@ const DATABASE_KEY = 'backups.database';
 export const TARGET_MARKER = '.worldfoundry-backups';
 // the folder of the database copies, next to the server folders (server ids never start with an underscore)
 export const DATABASE_FOLDER = '_worldfoundry';
+// names and games of the servers whose copies are in the target, so they can be told apart after a server was deleted
+// or WorldFoundry was installed anew
+export const SERVER_INDEX = '.worldfoundry-servers.json';
+const MAX_INDEX_BYTES = 1024 * 1024;
+const ServerIndexSchema = z.record(z.string().max(100), z.object({ name: z.string().max(200), game: z.string().max(40) }));
+export type ServerIndex = z.infer<typeof ServerIndexSchema>;
 const DATABASE_KEEP_LOCAL = 7;
 const DAY_MS = 24 * 3600 * 1000;
 const CHECK_MS = 3600 * 1000;
 // only files WorldFoundry wrote are ever deleted from the target
-const ARCHIVE_NAME = /^\d{4}-\d{2}-\d{2}T[\d-]+Z-[a-z]+-[0-9a-f]{8}\.tar\.gz$/;
-const DATABASE_NAME = /^worldfoundry-\d{4}-\d{2}-\d{2}T[\d-]+Z\.db$/;
-const SAFE_FOLDER = /^[A-Za-z0-9_-]{1,64}$/;
+export const ARCHIVE_NAME = /^\d{4}-\d{2}-\d{2}T[\d-]+Z-[a-z]+-[0-9a-f]{8}\.tar\.gz$/;
+export const DATABASE_NAME = /^worldfoundry-\d{4}-\d{2}-\d{2}T[\d-]+Z\.db$/;
+export const SAFE_FOLDER = /^[A-Za-z0-9_-]{1,64}$/;
 // an rclone remote "name:" with an optional path; never a flag, never more than one line
 const RCLONE_REMOTE = /^[A-Za-z0-9_][A-Za-z0-9_. -]{0,63}:[^\r\n\0]*$/;
 
@@ -46,6 +54,12 @@ export const BackupTargetSchema = z
 export type BackupTargetInput = z.input<typeof BackupTargetSchema>;
 export type BackupTarget = z.output<typeof BackupTargetSchema>;
 
+export interface TargetFile {
+  folder: string;
+  name: string;
+  sizeBytes: number;
+}
+
 // what a target can do; the directory and rclone variants below, a fake one in tests
 export interface TargetDriver {
   // the target is set up (marker present) and reachable
@@ -54,10 +68,16 @@ export interface TargetDriver {
   prepare(): Promise<void>;
   put(localFile: string, folder: string, name: string): Promise<void>;
   list(folder: string): Promise<string[]>;
+  // the regular files in one folder, or in all folders directly below the target
+  files(folder?: string): Promise<TargetFile[]>;
+  // writes a file of the target to `localFile`, which must not exist; BACKUP_COPY_MISSING when the target has no such file
+  get(folder: string, name: string, localFile: string, signal?: AbortSignal): Promise<void>;
   remove(folder: string, name: string): Promise<void>;
 }
 
 const targetError = (code: string, message: string, params?: Record<string, string>): AppError => new AppError(409, code, message, undefined, params);
+
+const copyMissing = (name: string): AppError => new AppError(404, 'BACKUP_COPY_MISSING', `The backup target has no file "${name}" any more.`, undefined, { name });
 
 export class DirectoryTarget implements TargetDriver {
   constructor(private readonly root: string) {
@@ -100,6 +120,38 @@ export class DirectoryTarget implements TargetDriver {
     return (await readdir(path.join(this.root, folder)).catch(() => [] as string[])).filter((name) => !name.endsWith('.part'));
   }
 
+  async files(folder?: string): Promise<TargetFile[]> {
+    const folders = folder === undefined ? (await readdir(this.root, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name) : [folder];
+    const files: TargetFile[] = [];
+    for (const dir of folders) {
+      const entries = await readdir(path.join(this.root, dir), { withFileTypes: true }).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        throw error;
+      });
+      for (const entry of entries) {
+        // no links: only what WorldFoundry itself put there
+        if (!entry.isFile()) continue;
+        const info = await lstat(path.join(this.root, dir, entry.name)).catch(() => null);
+        if (info?.isFile() === true) files.push({ folder: dir, name: entry.name, sizeBytes: info.size });
+      }
+    }
+    return files;
+  }
+
+  async get(folder: string, name: string, localFile: string, signal?: AbortSignal): Promise<void> {
+    // O_NOFOLLOW does not exist on Windows
+    const handle = await open(path.join(this.root, folder, name), fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0)).catch((error: unknown) => {
+      if (['ENOENT', 'ELOOP', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) throw copyMissing(name);
+      throw error;
+    });
+    try {
+      if (!(await handle.stat()).isFile()) throw copyMissing(name);
+      await pipeline(handle.createReadStream({ autoClose: false }), createWriteStream(localFile, { flags: 'wx', mode: 0o600 }), { signal: signal ?? new AbortController().signal });
+    } finally {
+      await handle.close();
+    }
+  }
+
   async remove(folder: string, name: string): Promise<void> {
     await rm(path.join(this.root, folder, name), { force: true });
   }
@@ -109,12 +161,12 @@ const RCLONE_COPY_TIMEOUT_MS = 6 * 3600 * 1000;
 const RCLONE_CHECK_TIMEOUT_MS = 15_000;
 const RCLONE_VERSION_CACHE_MS = 5 * 60_000;
 
-export type RcloneRunner = (args: string[], options?: { timeoutMs?: number }) => Promise<string>;
+export type RcloneRunner = (args: string[], options?: { timeoutMs?: number; signal?: AbortSignal }) => Promise<string>;
 
 export function realRclone(binary: string): RcloneRunner {
   return (args, options) =>
     new Promise((resolve, reject) => {
-      execFile(binary, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: options?.timeoutMs ?? RCLONE_COPY_TIMEOUT_MS, env: childEnv() }, (error, stdout, stderr) => {
+      execFile(binary, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: options?.timeoutMs ?? RCLONE_COPY_TIMEOUT_MS, env: childEnv(), ...(options?.signal === undefined ? {} : { signal: options.signal }) }, (error, stdout, stderr) => {
         if (error === null) {
           resolve(stdout);
           return;
@@ -130,6 +182,10 @@ export function realRclone(binary: string): RcloneRunner {
     });
 }
 
+const RCLONE_LIST_TIMEOUT_MS = 2 * 60_000;
+const RcloneListSchema = z.array(z.object({ Path: z.string(), Size: z.number() }));
+const rcloneNotFound = (error: unknown): boolean => error instanceof AppError && error.code === 'RCLONE_FAILED' && /not found|doesn't exist|directory not found/i.test(error.message);
+
 export class RcloneTarget implements TargetDriver {
   constructor(
     private readonly remote: string,
@@ -142,7 +198,7 @@ export class RcloneTarget implements TargetDriver {
 
   private at(...parts: string[]): string {
     const base = this.remote.endsWith(':') || this.remote.endsWith('/') ? this.remote : `${this.remote}/`;
-    return `${base}${parts.join('/')}`;
+    return `${base}${parts.filter((part) => part !== '').join('/')}`;
   }
 
   async prepare(): Promise<void> {
@@ -166,7 +222,33 @@ export class RcloneTarget implements TargetDriver {
       return (await this.run(['lsf', '--files-only', this.at(folder)])).split(/\r?\n/).filter((line) => line !== '');
     } catch (error) {
       // a folder that does not exist yet holds nothing
-      if (error instanceof AppError && error.code === 'RCLONE_FAILED' && /not found|doesn't exist|directory not found/i.test(error.message)) return [];
+      if (rcloneNotFound(error)) return [];
+      throw error;
+    }
+  }
+
+  async files(folder?: string): Promise<TargetFile[]> {
+    let listing: string;
+    try {
+      listing = await this.run(['lsjson', '--files-only', '--no-modtime', '--no-mimetype', ...(folder === undefined ? ['--recursive', '--max-depth', '2'] : []), folder === undefined ? this.remote : this.at(folder)], { timeoutMs: RCLONE_LIST_TIMEOUT_MS });
+    } catch (error) {
+      if (rcloneNotFound(error)) return [];
+      throw error;
+    }
+    const parsed = RcloneListSchema.safeParse(JSON.parse(listing.trim() === '' ? '[]' : listing));
+    if (!parsed.success) throw new AppError(502, 'RCLONE_FAILED', 'rclone failed: the file list could not be read', undefined, { detail: 'the file list could not be read' });
+    return parsed.data.flatMap((entry) => {
+      const parts = folder === undefined ? entry.Path.split('/') : [folder, entry.Path];
+      const [dir, name] = parts;
+      return parts.length === 2 && dir !== undefined && name !== undefined ? [{ folder: dir, name, sizeBytes: Math.max(0, entry.Size) }] : [];
+    });
+  }
+
+  async get(folder: string, name: string, localFile: string, signal?: AbortSignal): Promise<void> {
+    try {
+      await this.run(['copyto', this.at(folder, name), localFile], signal === undefined ? {} : { signal });
+    } catch (error) {
+      if (rcloneNotFound(error)) throw copyMissing(name);
       throw error;
     }
   }
@@ -219,6 +301,8 @@ export class OffsiteService {
   private lastCopy: { at: number; error: string | null } | null = null;
   private databaseRunning: Promise<DatabaseBackupInfo> | null = null;
   private rcloneVersionCache: { value: string; at: number } | null = null;
+  // what the index in the target is known to hold, per target
+  private knownIndex: { target: string; servers: ServerIndex } | null = null;
   private rcloneVersionPending: Promise<string | null> | null = null;
 
   constructor(private readonly options: OffsiteOptions) {
@@ -239,6 +323,67 @@ export class OffsiteService {
     const stored = await this.options.settings.getJson<unknown>(SETTING_KEY);
     const parsed = BackupTargetSchema.safeParse(stored);
     return parsed.success ? parsed.data : null;
+  }
+
+  // The target for reading the copies back; throws when none is set up or it is not reachable
+  async open(): Promise<TargetDriver> {
+    const target = await this.target();
+    if (target === null) throw new AppError(409, 'BACKUP_TARGET_NONE', 'No backup target is set up.');
+    const driver = this.driver(target);
+    await driver.check();
+    return driver;
+  }
+
+  async serverIndex(driver: TargetDriver): Promise<ServerIndex> {
+    await mkdir(this.options.backupsDir, { recursive: true });
+    const dir = await mkdtemp(path.join(this.options.backupsDir, '.index-'));
+    try {
+      const file = path.join(dir, SERVER_INDEX);
+      try {
+        await driver.get('', SERVER_INDEX, file);
+      } catch (error) {
+        if (error instanceof AppError && error.code === 'BACKUP_COPY_MISSING') return {};
+        throw error;
+      }
+      if ((await stat(file)).size > MAX_INDEX_BYTES) return {};
+      let content: unknown;
+      try {
+        content = JSON.parse(await readFile(file, 'utf8'));
+      } catch {
+        return {};
+      }
+      const parsed = ServerIndexSchema.safeParse(content);
+      return parsed.success ? parsed.data : {};
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  // Notes the name and game of a server in the target; only a convenience, so a failure does not fail the copy
+  private async rememberServer(target: BackupTarget, driver: TargetDriver, serverId: string): Promise<void> {
+    const server = (await this.options.db.select({ name: servers.name, game: servers.game }).from(servers).where(eq(servers.id, serverId)))[0];
+    if (server === undefined) return;
+    const same = (index: ServerIndex | undefined): boolean => index?.[serverId]?.name === server.name && index[serverId]?.game === server.game;
+    const key = `${target.kind}:${target.target}`;
+    if (this.knownIndex?.target === key && same(this.knownIndex.servers)) return;
+    try {
+      // what another installation wrote there stays
+      const index = await this.serverIndex(driver);
+      if (!same(index)) {
+        index[serverId] = { name: server.name, game: server.game };
+        const dir = await mkdtemp(path.join(this.options.backupsDir, '.index-'));
+        try {
+          const file = path.join(dir, SERVER_INDEX);
+          await writeFile(file, JSON.stringify(index, null, 2));
+          await driver.put(file, '', SERVER_INDEX);
+        } finally {
+          await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        }
+      }
+      this.knownIndex = { target: key, servers: index };
+    } catch (error) {
+      this.logger.warn({ err: error, serverId }, 'The server names could not be written to the backup target');
+    }
   }
 
   // Sets up the target (the marker shows it is the right place) and copies every backup that has no copy yet
@@ -311,6 +456,7 @@ export class OffsiteService {
       const driver = this.driver(target);
       await driver.check();
       await driver.put(path.join(this.options.backupsDir, row.serverId, row.fileName), row.serverId, row.fileName);
+      await this.rememberServer(target, driver, row.serverId);
       await this.prune(driver, row.serverId, ARCHIVE_NAME, target.keepLast, await this.createdTimes(row.serverId));
       await this.settle(row, { offsiteState: 'copied', offsiteError: null, offsiteAt: new Date(this.now()) });
       this.lastCopy = { at: this.now(), error: null };
