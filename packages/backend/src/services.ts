@@ -11,7 +11,7 @@ import { GuestPasswordStore, PasswordStore, SessionStore } from './auth/store.js
 import { TotpStore } from './auth/totp.js';
 import { SecretBox } from './settings/secrets.js';
 import { EventBus } from './events/bus.js';
-import { Auth } from './http/auth.js';
+import { Auth, type LoginLimiter } from './http/auth.js';
 import type { ScryptCost } from './auth/password.js';
 import { LoaderCatalog } from './installer/catalog.js';
 import { VersionChangeService } from './servers/version-change.js';
@@ -132,7 +132,7 @@ export interface ServiceOptions {
   network?: { defaults?: NetworkDefaults; interfaces?: () => Interfaces; hostname?: () => string };
   // ends the process for a deliberate restart (absent for embedders and tests: no restart from the UI)
   restart?: { exit?: (code: number) => void; delayMs?: number };
-  authOptions?: { cost?: ScryptCost; refreshMs?: number };
+  authOptions?: { cost?: ScryptCost; refreshMs?: number; now?: () => number; limiter?: LoginLimiter };
   // tests: a fake backup target or rclone
   offsite?: Pick<OffsiteOptions, 'driverFor' | 'runRclone' | 'now'>;
   totalMemoryMb?: () => number;
@@ -154,6 +154,8 @@ export interface ServiceOptions {
     restartCheckMs?: number;
     // time between two automatic searches for mod updates; 0: never (tests call checkAll())
     modUpdateCheckMs?: number;
+    // WebSocket heartbeat interval (tests use a shorter interval to check session expiry)
+    wsHeartbeatMs?: number;
   };
 }
 

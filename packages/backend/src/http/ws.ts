@@ -1,4 +1,4 @@
-import { actorOf } from './auth.js';
+import { actorOf, type AuthMethod } from './auth.js';
 import { seesServer, type Principal } from './permissions.js';
 import websocket, { type WebSocket } from '@fastify/websocket';
 import type { FastifyInstance } from 'fastify';
@@ -44,33 +44,100 @@ const errorMessage = (code: string, message: string, id?: string): Extract<Conso
   ...(id === undefined ? {} : { id }),
 });
 
-function keepAlive(socket: WebSocket): () => void {
+function keepAlive(socket: WebSocket, intervalMs: number, checkLive?: () => Promise<boolean>): () => void {
   let alive = true;
+  let stopped = false;
   socket.on('pong', () => {
     alive = true;
   });
   const timer = setInterval(() => {
-    try {
-      if (!alive) {
-        socket.terminate();
-        return;
+    void (async () => {
+      try {
+        if (checkLive !== undefined && !(await checkLive())) {
+          if (!stopped && socket.readyState === WS_OPEN) socket.close(4401, 'Session invalid');
+          clearInterval(timer);
+          return;
+        }
+        if (stopped) return;
+        if (!alive) {
+          socket.terminate();
+          return;
+        }
+        alive = false;
+        socket.ping();
+      } catch {
+        clearInterval(timer);
       }
-      alive = false;
-      socket.ping();
-    } catch {
-      clearInterval(timer);
-    }
-  }, HEARTBEAT_MS);
+    })();
+  }, intervalMs);
   timer.unref();
-  return () => clearInterval(timer);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
 }
 
 const sendConsole = (socket: SendTarget, message: ConsoleServerMessage): boolean => safeSend(socket, message);
 const sendEvent = (socket: SendTarget, message: EventsServerMessage): boolean => safeSend(socket, message);
 
-export function registerWebSocketRoutes(app: FastifyInstance, { services }: AppContext): void {
-  const { manager, bus, servers } = services;
+export interface WebSocketRegistry {
+  closeSession(sessionId: string): void;
+  closeAll(): void;
+}
+
+export function registerWebSocketRoutes(app: FastifyInstance, { services }: AppContext, heartbeatMs = HEARTBEAT_MS): WebSocketRegistry {
+  const { manager, bus, servers, auth } = services;
   void app.register(websocket, { options: { maxPayload: MAX_MESSAGE_BYTES } });
+
+  // every open socket (closed on credential changes) and session sockets grouped by session id (closed on single-session logout)
+  const openSockets = new Set<WebSocket>();
+  const sessionSockets = new Map<string, Set<WebSocket>>();
+  const closeInvalid = (socket: WebSocket): void => {
+    try {
+      if (socket.readyState === WS_OPEN) socket.close(4401, 'Session invalid');
+    } catch {
+      // already closing or closed
+    }
+  };
+  const trackSocket = (socket: WebSocket, sessionId: string | null): (() => void) => {
+    openSockets.add(socket);
+    let group: Set<WebSocket> | undefined;
+    if (sessionId !== null) {
+      group = sessionSockets.get(sessionId);
+      if (group === undefined) {
+        group = new Set();
+        sessionSockets.set(sessionId, group);
+      }
+      group.add(socket);
+    }
+    return () => {
+      openSockets.delete(socket);
+      if (group !== undefined) {
+        group.delete(socket);
+        if (group.size === 0 && sessionId !== null) sessionSockets.delete(sessionId);
+      }
+    };
+  };
+  const closeSession = (sessionId: string): void => {
+    const group = sessionSockets.get(sessionId);
+    if (group === undefined) return;
+    for (const socket of [...group]) closeInvalid(socket);
+  };
+  const closeAll = (): void => {
+    for (const socket of [...openSockets]) closeInvalid(socket);
+  };
+  const isSocketLiveSync = (authMethod: AuthMethod | null, sessionId: string | null): boolean => {
+    if (authMethod === 'bearer') return true;
+    if (authMethod === 'session') return sessionId !== null && auth.isSessionLive(sessionId);
+    return !auth.enabled;
+  };
+  // checks liveness without extending session expiry; non-bearer sockets without a session fail once a login is in place
+  const isSocketLive = async (authMethod: AuthMethod | null, sessionId: string | null): Promise<boolean> => {
+    if (!isSocketLiveSync(authMethod, sessionId)) return false;
+    if (authMethod === 'bearer') return true;
+    await auth.refreshIfStale();
+    return isSocketLiveSync(authMethod, sessionId);
+  };
 
   void app.register(async (scope) => {
     scope.get(
@@ -85,9 +152,15 @@ export function registerWebSocketRoutes(app: FastifyInstance, { services }: AppC
         },
       },
       (socket, request) => {
+        const { sessionId, authMethod } = request;
+        if (!isSocketLiveSync(authMethod, sessionId)) {
+          closeInvalid(socket);
+          return;
+        }
         const { serverId } = serverParams.parse(request.params);
         const { history } = consoleQuery.parse(request.query);
-        const stopBeat = keepAlive(socket);
+        const untrack = trackSocket(socket, sessionId);
+        const stopBeat = keepAlive(socket, heartbeatMs, authMethod === 'bearer' ? undefined : () => isSocketLive(authMethod, sessionId));
         // status and history go out in the same tick the listener is added, so no line can slip between them
         sendConsole(socket, { type: 'status', status: manager.status(serverId) });
         sendConsole(socket, { type: 'history', lines: manager.history(serverId, history) });
@@ -99,13 +172,14 @@ export function registerWebSocketRoutes(app: FastifyInstance, { services }: AppC
         const cleanup = (): void => {
           if (cleaned) return;
           cleaned = true;
+          untrack();
           unsubscribe();
           stopBeat();
         };
         socket.on('close', cleanup);
         socket.on('error', cleanup);
         socket.on('message', (data, isBinary) => {
-          handleMessage(socket, serverId, data, isBinary, request.principal).catch((error: unknown) => {
+          handleMessage(socket, serverId, data, isBinary, request.principal, authMethod, sessionId).catch((error: unknown) => {
             app.log.error({ err: error, serverId }, 'WebSocket message could not be processed');
           });
         });
@@ -113,7 +187,13 @@ export function registerWebSocketRoutes(app: FastifyInstance, { services }: AppC
     );
 
     scope.get('/api/events', { websocket: true }, (socket, request) => {
-      const stopBeat = keepAlive(socket);
+      const { sessionId, authMethod } = request;
+      if (!isSocketLiveSync(authMethod, sessionId)) {
+        closeInvalid(socket);
+        return;
+      }
+      const untrack = trackSocket(socket, sessionId);
+      const stopBeat = keepAlive(socket, heartbeatMs, authMethod === 'bearer' ? undefined : () => isSocketLive(authMethod, sessionId));
       // an account limited to some servers hears only of those
       const principal = request.principal;
       const visible = (serverId: string): boolean => principal === null || seesServer(principal, serverId);
@@ -128,15 +208,25 @@ export function registerWebSocketRoutes(app: FastifyInstance, { services }: AppC
       const cleanup = (): void => {
         if (cleaned) return;
         cleaned = true;
+        untrack();
         unsubscribe();
         stopBeat();
       };
       socket.on('close', cleanup);
       socket.on('error', cleanup);
       socket.on('message', (data, isBinary) => {
-        const parsed = parseMessage(data, isBinary);
-        if (parsed.type === 'ping') sendEvent(socket, { type: 'pong' });
-        else if (parsed.type === 'invalid') sendEvent(socket, errorMessage('INVALID_MESSAGE', parsed.message));
+        void (async () => {
+          if (!(await isSocketLive(authMethod, sessionId))) {
+            closeInvalid(socket);
+            return;
+          }
+          if (socket.readyState !== WS_OPEN) return;
+          const parsed = parseMessage(data, isBinary);
+          if (parsed.type === 'ping') sendEvent(socket, { type: 'pong' });
+          else if (parsed.type === 'invalid') sendEvent(socket, errorMessage('INVALID_MESSAGE', parsed.message));
+        })().catch((error: unknown) => {
+          app.log.error({ err: error }, 'WebSocket message could not be processed');
+        });
       });
     });
   });
@@ -155,7 +245,20 @@ export function registerWebSocketRoutes(app: FastifyInstance, { services }: AppC
     return parsed.success ? parsed.data : { type: 'invalid', message: 'Unknown or incomplete message.' };
   }
 
-  async function handleMessage(socket: WebSocket, serverId: string, data: unknown, isBinary: boolean, principal: Principal | null): Promise<void> {
+  async function handleMessage(
+    socket: WebSocket,
+    serverId: string,
+    data: unknown,
+    isBinary: boolean,
+    principal: Principal | null,
+    authMethod: AuthMethod | null,
+    sessionId: string | null,
+  ): Promise<void> {
+    if (!(await isSocketLive(authMethod, sessionId))) {
+      closeInvalid(socket);
+      return;
+    }
+    if (socket.readyState !== WS_OPEN) return;
     const parsed = parseMessage(data, isBinary);
     if (parsed.type === 'invalid') {
       sendConsole(socket, errorMessage('INVALID_MESSAGE', parsed.message));
@@ -172,4 +275,6 @@ export function registerWebSocketRoutes(app: FastifyInstance, { services }: AppC
       }
     }
   }
+
+  return { closeSession, closeAll };
 }

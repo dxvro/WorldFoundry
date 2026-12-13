@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { stepAt, totpCode } from '../src/auth/totp.js';
 import { ConfigError, loadConfig } from '../src/config/env.js';
+import type { ActivityPage } from '../src/contract.js';
 import { servers } from '../src/db/schema.js';
-import { Auth, LoginLimiter, parseCookies } from '../src/http/auth.js';
+import { Auth, limiterKey, LoginLimiter, parseCookies } from '../src/http/auth.js';
 import { isOriginAllowed } from '../src/http/origin.js';
-import { ServerEnv } from './server-env.js';
+import { ServerEnv, waitFor } from './server-env.js';
 
 interface ErrorBody {
   error: { code: string; message: string; details?: Record<string, unknown> };
@@ -244,5 +246,354 @@ describe('auth primitives', () => {
     expect(parseCookies('a=1; b=2;c=%20x; bad; =x; q="v w"')).toEqual({ a: '1', b: '2', c: ' x', q: 'v w' });
     expect(parseCookies(undefined)).toEqual({});
     expect(parseCookies('a=%E0%A4%A')).toEqual({ a: '%E0%A4%A' });
+  });
+
+  it('limiter counts in-flight attempts, releases them cleanly and emits block once', () => {
+    let now = 0;
+    const limiter = new LoginLimiter({ maxFailures: 3, windowMs: 10_000, now: () => now });
+    const a1 = limiter.acquire('1.2.3.4');
+    const a2 = limiter.acquire('1.2.3.4');
+    const a3 = limiter.acquire('1.2.3.4');
+    expect(a1.ok && a2.ok && a3.ok).toBe(true);
+    // 4th concurrent attempt is refused while 3 are running, with Retry-After >= 1
+    expect(limiter.acquire('1.2.3.4')).toEqual({ ok: false, retryAfter: 1 });
+    expect(limiter.retryAfterSeconds('1.2.3.4')).toBe(1);
+
+    // releasing without failure frees a slot immediately
+    if (a1.ok) a1.attempt.release();
+    if (a1.ok) a1.attempt.release(); // idempotent
+    expect(limiter.retryAfterSeconds('1.2.3.4')).toBe(0);
+    const a4 = limiter.acquire('1.2.3.4');
+    expect(a4.ok).toBe(true);
+
+    // failing converts in-flight to failure atomically; only the 3rd failure returns true
+    expect(a2.ok && a2.attempt.fail()).toBe(false);
+    expect(a3.ok && a3.attempt.fail()).toBe(false);
+    expect(a4.ok && a4.attempt.fail()).toBe(true);
+    // release after fail is a no-op
+    if (a4.ok) a4.attempt.release();
+    expect(limiter.acquire('1.2.3.4')).toEqual({ ok: false, retryAfter: 10 });
+
+    // resetting while another attempt is still running keeps tracking the running one
+    now = 20_000;
+    const b1 = limiter.acquire('1.2.3.4');
+    const b2 = limiter.acquire('1.2.3.4');
+    expect(b1.ok && b2.ok).toBe(true);
+    if (b1.ok) b1.attempt.reset();
+    // b2 is still running, so only 2 more slots fit (not 3)
+    const b3 = limiter.acquire('1.2.3.4');
+    const b4 = limiter.acquire('1.2.3.4');
+    expect(b3.ok && b4.ok).toBe(true);
+    expect(limiter.acquire('1.2.3.4')).toEqual({ ok: false, retryAfter: 1 });
+    if (b2.ok) b2.attempt.release();
+    if (b3.ok) b3.attempt.release();
+    if (b4.ok) b4.attempt.release();
+    expect(limiter.retryAfterSeconds('1.2.3.4')).toBe(0);
+  });
+
+  it('normalizes IPv6 addresses to /64 prefixes and IPv4-mapped IPv6 to IPv4', () => {
+    expect(limiterKey('2001:db8:1:2::1')).toBe('2001:db8:1:2::/64');
+    expect(limiterKey('2001:0DB8:0001:0002:abcd:ef01:2345:6789')).toBe('2001:db8:1:2::/64');
+    expect(limiterKey('2001:db8:1:3::1')).toBe('2001:db8:1:3::/64');
+    expect(limiterKey('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+    expect(limiterKey('fe80::99%en0')).toBe('fe80:0:0:0::/64');
+    expect(limiterKey('::ffff:192.0.2.10')).toBe('192.0.2.10');
+    expect(limiterKey('::FFFF:192.0.2.10')).toBe('192.0.2.10');
+    expect(limiterKey('0:0:0:0:0:ffff:c000:020a')).toBe('192.0.2.10');
+    expect(limiterKey('192.0.2.10')).toBe('192.0.2.10');
+    expect(limiterKey('ip')).toBe('ip');
+  });
+});
+
+describe('sign-in hardening', () => {
+  const TOKEN = 'a-secret-token-123';
+  const bearer = { authorization: `Bearer ${TOKEN}` };
+  let env: ServerEnv;
+
+  afterEach(async () => {
+    await env?.close();
+  });
+
+  const cookieOf = (headers: Record<string, unknown>): string => {
+    const header = headers['set-cookie'];
+    return (Array.isArray(header) ? String(header[0]) : String(header)).split(';')[0] ?? '';
+  };
+
+  interface Gate {
+    wait(): Promise<void>;
+    release(): void;
+    entered(): number;
+  }
+  const createGate = (): Gate => {
+    let count = 0;
+    let resolveGate!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      resolveGate = resolve;
+    });
+    return {
+      wait: () => {
+        count++;
+        return promise;
+      },
+      release: () => resolveGate(),
+      entered: () => count,
+    };
+  };
+
+  it('blocks parallel login guesses beyond maxFailures, emits auth.blocked once, and releases on errors', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN, authOptions: { refreshMs: 60_000 } });
+    const blocked: unknown[] = [];
+    env.services.bus.subscribe((event) => {
+      if (event.type === 'auth.blocked') blocked.push(event);
+    });
+
+    const gate = createGate();
+    const realVerify = env.services.auth.verifyLogin.bind(env.services.auth);
+    env.services.auth.verifyLogin = async (candidate: string): Promise<boolean> => {
+      await gate.wait();
+      return realVerify(candidate);
+    };
+
+    // launch 5 slow wrong logins concurrently
+    const running = Array.from({ length: 5 }, (_, i) => env.call<ErrorBody>('POST', '/api/auth/login', { password: `wrong-${i}` }));
+    await waitFor(() => gate.entered() === 5 || undefined);
+
+    // while the 5 checks are still in progress, a 6th request is refused immediately without emitting auth.blocked yet
+    const sixth = await env.call<ErrorBody>('POST', '/api/auth/login', { password: TOKEN });
+    expect(sixth.status).toBe(429);
+    expect(sixth.body.error.code).toBe('TOO_MANY_ATTEMPTS');
+    expect(Number(sixth.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+    expect(blocked).toEqual([]);
+
+    gate.release();
+    const settled = await Promise.all(running);
+    expect(settled.every((res) => res.status === 401)).toBe(true);
+    expect(blocked).toEqual([{ type: 'auth.blocked', ip: '127.0.0.1', minutes: 5 }]);
+
+    // unexpected errors inside a check must still release the in-flight slot
+    env.services.auth.limiter.reset('127.0.0.1');
+    env.services.auth.verifyLogin = async () => {
+      throw new Error('boom');
+    };
+    const boom = await env.call('POST', '/api/auth/login', { password: 'any' });
+    expect(boom.status).toBe(500);
+    expect(env.services.auth.limiter.retryAfterSeconds('127.0.0.1')).toBe(0);
+    env.services.auth.verifyLogin = realVerify;
+    expect((await env.call('POST', '/api/auth/login', { password: TOKEN })).status).toBe(200);
+  });
+
+  it('caps parallel real scrypt logins at maxFailures and emits auth.blocked once', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN, authOptions: { cost: { N: 8192, r: 8, p: 1 }, refreshMs: 0 } });
+    const blocked: unknown[] = [];
+    env.services.bus.subscribe((event) => {
+      if (event.type === 'auth.blocked') blocked.push(event);
+    });
+    expect((await env.call('POST', '/api/auth/password', { currentPassword: TOKEN, newPassword: 'owner-password-1' }, bearer)).status).toBe(200);
+
+    const results = await Promise.all(Array.from({ length: 10 }, (_, i) => env.call<ErrorBody>('POST', '/api/auth/login', { password: `wrong-guess-${i}` })));
+    const unauthorized = results.filter((res) => res.status === 401);
+    const limited = results.filter((res) => res.status === 429);
+    expect(unauthorized).toHaveLength(5);
+    expect(limited).toHaveLength(5);
+    for (const res of limited) {
+      expect(res.body.error.code).toBe('TOO_MANY_ATTEMPTS');
+      expect(Number(res.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+    }
+    expect(blocked).toEqual([{ type: 'auth.blocked', ip: '127.0.0.1', minutes: 5 }]);
+  });
+
+  it('counts in-flight attempts on login code, password change, TOTP setup/enable/disable and me/password', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN, authOptions: { refreshMs: 60_000 } });
+    const auth = env.services.auth;
+    await env.call('POST', '/api/auth/users', { name: 'Ann', password: 'ann-password-1', role: 'operator' }, bearer);
+    const annCookie = { cookie: cookieOf((await env.call('POST', '/api/auth/login', { username: 'Ann', password: 'ann-password-1' })).headers) };
+
+    const assertInFlightCap = async (
+      run: () => Promise<{ status: number; body: ErrorBody; headers: Record<string, unknown> }>,
+      gate: Gate,
+      expectedStatus: number,
+    ): Promise<void> => {
+      auth.limiter.reset('127.0.0.1');
+      const running = Array.from({ length: 5 }, () => run());
+      await waitFor(() => gate.entered() === 5 || undefined);
+      const refused = await run();
+      expect(refused.status).toBe(429);
+      expect(refused.body.error.code).toBe('TOO_MANY_ATTEMPTS');
+      expect(Number(refused.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+      gate.release();
+      const finished = await Promise.all(running);
+      expect(finished.every((res) => res.status === expectedStatus)).toBe(true);
+    };
+
+    // 1. POST /api/auth/password
+    {
+      const gate = createGate();
+      const real = auth.verifyLogin.bind(auth);
+      auth.verifyLogin = async (c) => {
+        await gate.wait();
+        return real(c);
+      };
+      await assertInFlightCap(() => env.call<ErrorBody>('POST', '/api/auth/password', { currentPassword: 'wrong', newPassword: 'new-password-123' }, bearer), gate, 403);
+      auth.verifyLogin = real;
+    }
+
+    // 2. POST /api/auth/totp/setup
+    {
+      const gate = createGate();
+      const real = auth.verifyLogin.bind(auth);
+      auth.verifyLogin = async (c) => {
+        await gate.wait();
+        return real(c);
+      };
+      await assertInFlightCap(() => env.call<ErrorBody>('POST', '/api/auth/totp/setup', { currentPassword: 'wrong' }, bearer), gate, 403);
+      auth.verifyLogin = real;
+    }
+
+    // 3. POST /api/auth/totp/enable
+    auth.limiter.reset('127.0.0.1');
+    const setup = await env.call<{ secret: string }>('POST', '/api/auth/totp/setup', { currentPassword: TOKEN }, bearer);
+    expect(setup.status).toBe(200);
+    {
+      const gate = createGate();
+      const real = auth.enableTotp.bind(auth);
+      auth.enableTotp = async (code) => {
+        await gate.wait();
+        return real(code);
+      };
+      await assertInFlightCap(() => env.call<ErrorBody>('POST', '/api/auth/totp/enable', { code: 'abcdef' }, bearer), gate, 422);
+      auth.enableTotp = real;
+    }
+
+    // enable TOTP for login-code and disable checks
+    auth.limiter.reset('127.0.0.1');
+    expect((await env.call('POST', '/api/auth/totp/enable', { code: totpCode(setup.body.secret, stepAt(Date.now())) }, bearer)).status).toBe(200);
+
+    // 4. POST /api/auth/login (TOTP code step)
+    {
+      const gate = createGate();
+      const real = auth.verifyTotp.bind(auth);
+      auth.verifyTotp = async (code) => {
+        await gate.wait();
+        return real(code);
+      };
+      await assertInFlightCap(() => env.call<ErrorBody>('POST', '/api/auth/login', { password: TOKEN, code: 'abcdef' }), gate, 401);
+      auth.verifyTotp = real;
+    }
+
+    // 5. POST /api/auth/totp/disable
+    {
+      const gate = createGate();
+      const real = auth.verifyTotp.bind(auth);
+      auth.verifyTotp = async (code) => {
+        await gate.wait();
+        return real(code);
+      };
+      await assertInFlightCap(() => env.call<ErrorBody>('POST', '/api/auth/totp/disable', { currentPassword: TOKEN, code: 'abcdef' }, bearer), gate, 422);
+      auth.verifyTotp = real;
+    }
+
+    // 6. POST /api/auth/me/password
+    {
+      const gate = createGate();
+      const real = auth.verifyMember.bind(auth);
+      auth.verifyMember = async (name, candidate) => {
+        await gate.wait();
+        return real(name, candidate);
+      };
+      await assertInFlightCap(
+        () => env.call<ErrorBody>('POST', '/api/auth/me/password', { currentPassword: 'wrong', newPassword: 'ann-password-2' }, annCookie),
+        gate,
+        403,
+      );
+      auth.verifyMember = real;
+    }
+  });
+
+  it('resets failures only on owner sign-in or owner password confirmation, never on friend or guest actions', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN });
+    await env.call('PUT', '/api/auth/guest', { password: 'guest-pass-123' }, bearer);
+    await env.call('POST', '/api/auth/users', { name: 'Ann', password: 'ann-password-1', role: 'operator' }, bearer);
+
+    const failFour = async (): Promise<void> => {
+      for (let i = 0; i < 4; i++) {
+        expect((await env.call('POST', '/api/auth/login', { password: `wrong-${i}` })).status).toBe(401);
+      }
+    };
+
+    // friend sign-in must not reset the 4 failures
+    await failFour();
+    const annLogin = await env.call('POST', '/api/auth/login', { username: 'Ann', password: 'ann-password-1' });
+    expect(annLogin.status).toBe(200);
+    const ann = { cookie: cookieOf(annLogin.headers) };
+    // 5th wrong guess reaches the limit and blocks
+    expect((await env.call('POST', '/api/auth/login', { password: 'wrong-5' })).status).toBe(401);
+    expect((await env.call('POST', '/api/auth/login', { password: TOKEN })).status).toBe(429);
+
+    // shared guest sign-in must not reset the 4 failures
+    env.services.auth.limiter.reset('127.0.0.1');
+    await failFour();
+    expect((await env.call('POST', '/api/auth/login', { password: 'guest-pass-123' })).status).toBe(200);
+    expect((await env.call('POST', '/api/auth/login', { password: 'wrong-5' })).status).toBe(401);
+    expect((await env.call('POST', '/api/auth/login', { password: TOKEN })).status).toBe(429);
+
+    // friend changing their own password must not reset the 4 failures
+    env.services.auth.limiter.reset('127.0.0.1');
+    await failFour();
+    expect((await env.call('POST', '/api/auth/me/password', { currentPassword: 'ann-password-1', newPassword: 'ann-password-2' }, ann)).status).toBe(200);
+    expect((await env.call('POST', '/api/auth/login', { password: 'wrong-5' })).status).toBe(401);
+    expect((await env.call('POST', '/api/auth/login', { password: TOKEN })).status).toBe(429);
+
+    // owner sign-in resets the 4 failures
+    env.services.auth.limiter.reset('127.0.0.1');
+    await failFour();
+    expect((await env.call('POST', '/api/auth/login', { password: TOKEN })).status).toBe(200);
+    await failFour();
+    expect((await env.call('POST', '/api/auth/login', { password: TOKEN })).status).toBe(200);
+
+    // owner password confirmation (totp/setup) also resets failures
+    await failFour();
+    expect((await env.call('POST', '/api/auth/totp/setup', { currentPassword: TOKEN }, bearer)).status).toBe(200);
+    await failFour();
+    expect((await env.call('POST', '/api/auth/login', { password: TOKEN })).status).toBe(200);
+  });
+
+  it('groups IPv6 clients by /64 and unwraps IPv4-mapped IPv6 while logging the full client address', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN, config: { trustProxy: ['127.0.0.1'] } });
+    const blocked: Array<{ ip: string; minutes: number }> = [];
+    env.services.bus.subscribe((event) => {
+      if (event.type === 'auth.blocked') blocked.push({ ip: event.ip, minutes: event.minutes });
+    });
+
+    // 5 failures across 5 distinct hosts in the same /64
+    for (let i = 1; i <= 5; i++) {
+      const res = await env.call('POST', '/api/auth/login', { password: `wrong-${i}` }, { 'x-forwarded-for': `2001:db8:abcd:12::${i}` });
+      expect(res.status).toBe(401);
+    }
+    // another host in the same /64 is blocked; a host in a different /64 is not
+    const sameNet = await env.call<ErrorBody>('POST', '/api/auth/login', { password: TOKEN }, { 'x-forwarded-for': '2001:db8:abcd:12::99' });
+    expect([sameNet.status, sameNet.body.error.code]).toEqual([429, 'TOO_MANY_ATTEMPTS']);
+    expect((await env.call('POST', '/api/auth/login', { password: TOKEN }, { 'x-forwarded-for': '2001:db8:abcd:13::1' })).status).toBe(200);
+
+    // IPv4 and its IPv4-mapped IPv6 form share one bucket
+    for (let i = 0; i < 3; i++) {
+      expect((await env.call('POST', '/api/auth/login', { password: 'wrong' }, { 'x-forwarded-for': '203.0.113.5' })).status).toBe(401);
+    }
+    for (let i = 0; i < 2; i++) {
+      expect((await env.call('POST', '/api/auth/login', { password: 'wrong' }, { 'x-forwarded-for': '::ffff:203.0.113.5' })).status).toBe(401);
+    }
+    expect((await env.call('POST', '/api/auth/login', { password: TOKEN }, { 'x-forwarded-for': '203.0.113.5' })).status).toBe(429);
+    expect((await env.call('POST', '/api/auth/login', { password: TOKEN }, { 'x-forwarded-for': '::ffff:203.0.113.5' })).status).toBe(429);
+
+    // both the event and the activity log keep the full address, not the /64 prefix
+    expect(blocked).toEqual([
+      { ip: '2001:db8:abcd:12::5', minutes: 5 },
+      { ip: '::ffff:203.0.113.5', minutes: 5 },
+    ]);
+    const activity = await env.call<ActivityPage>('GET', '/api/activity', undefined, bearer);
+    const failedIps = activity.body.entries
+      .filter((entry) => entry.action === 'login.failed')
+      .map((entry) => (JSON.parse(entry.detail ?? '{}') as { ip?: string }).ip);
+    expect(failedIps).toContain('2001:db8:abcd:12::5');
+    expect(failedIps).toContain('::ffff:203.0.113.5');
   });
 });

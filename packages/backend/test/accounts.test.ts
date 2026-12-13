@@ -396,4 +396,27 @@ describe('accounts', () => {
     await env.waitState(b.id, 'offline');
     expect((await env.call('DELETE', '/api/java/runtimes/21', undefined, owner)).status).toBe(200);
   });
+
+  it('do not reveal the owner password through POST /api/auth/me/password, while owner routes still reject it', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN });
+    const created = await env.call<AccountView>('POST', '/api/auth/users', { name: 'Dana', password: 'dana-password-1', role: 'operator' }, owner);
+    expect(created.status).toBe(201);
+    const dana = await login('Dana', 'dana-password-1');
+
+    // changing own password to the owner's must succeed instead of acting as an oracle
+    const sameAsOwner = await env.call<AuthStatus>('POST', '/api/auth/me/password', { currentPassword: 'dana-password-1', newPassword: TOKEN }, dana);
+    expect(sameAsOwner.status).toBe(200);
+    expect((await login('Dana', TOKEN)).cookie).toMatch(/^cm_session=/);
+
+    // owner-only routes still refuse reusing the owner password
+    expect((await env.call('PATCH', `/api/auth/users/${created.body.id}`, { password: TOKEN }, owner)).body).toMatchObject({
+      error: { code: 'ACCOUNT_PASSWORD_SAME' },
+    });
+    expect((await env.call('POST', '/api/auth/users', { name: 'Eve', password: TOKEN, role: 'operator' }, owner)).body).toMatchObject({
+      error: { code: 'ACCOUNT_PASSWORD_SAME' },
+    });
+    expect((await env.call('PUT', '/api/auth/guest', { password: TOKEN }, owner)).body).toMatchObject({
+      error: { code: 'GUEST_PASSWORD_SAME' },
+    });
+  });
 });

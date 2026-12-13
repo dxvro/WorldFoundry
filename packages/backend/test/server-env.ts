@@ -160,6 +160,7 @@ export interface EnvOptions {
   notifyFetch?: typeof fetch;
   backupCheckMs?: number;
   restartCheckMs?: number;
+  wsHeartbeatMs?: number;
   config?: Partial<AppConfig>;
   limiter?: ServiceOptions['limiter'];
   // network settings (interfaces, host name, config-file defaults), restart handler and password hashing cost
@@ -223,7 +224,7 @@ export class ServerEnv {
       ...(options.restart === undefined ? {} : { restart: options.restart }),
       ...(options.players === undefined ? {} : { players: options.players }),
       // cheap hashing and no caching of the stored password: tests change it from the outside
-      authOptions: options.authOptions ?? { cost: { N: 1024, r: 8, p: 1 }, refreshMs: 0 },
+      authOptions: { cost: { N: 1024, r: 8, p: 1 }, refreshMs: 0, ...options.authOptions },
       ...(options.readSamples === undefined ? {} : { readSamples: options.readSamples }),
       ...(options.portProbe === undefined ? {} : { portProbe: options.portProbe }),
       ...(options.limiter === undefined ? {} : { limiter: options.limiter }),
@@ -239,6 +240,7 @@ export class ServerEnv {
         ...(options.installerTimeoutMs === undefined ? {} : { installerTimeoutMs: options.installerTimeoutMs }),
         ...(options.startWarningMs === undefined ? {} : { startWarningMs: options.startWarningMs }),
         ...(options.crashRestartDelaysMs === undefined ? {} : { crashRestartDelaysMs: options.crashRestartDelaysMs }),
+        ...(options.wsHeartbeatMs === undefined ? {} : { wsHeartbeatMs: options.wsHeartbeatMs }),
       },
     });
     const env = new ServerEnv(t, app, config, javaPath, spawner, upstream, installer, modrinth);

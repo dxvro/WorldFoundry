@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { isIPv6 } from 'node:net';
 import { posix } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -18,7 +19,7 @@ const SESSION_MAX_AGE_SECONDS = 30 * 24 * 3600;
 export const SESSION_IDLE_MS = SESSION_MAX_AGE_SECONDS * 1000;
 const SESSION_TOUCH_MS = 3_600_000;
 // sessions kept per credential; the oldest go first (a script that logs in again and again cannot fill the table)
-const MAX_SESSIONS = 200;
+export const MAX_SESSIONS = 200;
 
 // Keys are "METHOD route-pattern" of the matched route, never the requested path, so percent-encoding or
 // dot segments cannot turn a protected route into a public one. Every other matched route needs a login.
@@ -70,14 +71,57 @@ export function parseCookies(header: string | undefined): Record<string, string>
   return cookies;
 }
 
+// Groups IPv6 clients by their /64 network (a client can pick any address in it) and unwraps IPv4-mapped IPv6
+// addresses to IPv4 so both spellings share one bucket.
+export function limiterKey(address: string): string {
+  const zone = address.indexOf('%');
+  const bare = zone === -1 ? address : address.slice(0, zone);
+  if (!isIPv6(bare)) return address;
+  let expanded = bare;
+  if (expanded.includes('.')) {
+    const split = expanded.lastIndexOf(':');
+    const octets = expanded
+      .slice(split + 1)
+      .split('.')
+      .map(Number);
+    const [a = 0, b = 0, c = 0, d = 0] = octets;
+    expanded = `${expanded.slice(0, split + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = expanded.split('::');
+  let groups: number[];
+  if (halves.length === 2) {
+    const left = halves[0] === '' ? [] : (halves[0] ?? '').split(':').map((part) => parseInt(part, 16));
+    const right = halves[1] === '' ? [] : (halves[1] ?? '').split(':').map((part) => parseInt(part, 16));
+    groups = [...left, ...new Array<number>(Math.max(0, 8 - left.length - right.length)).fill(0), ...right];
+  } else {
+    groups = expanded.split(':').map((part) => parseInt(part, 16));
+  }
+  if (groups.length !== 8) return address;
+  const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] = groups;
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) {
+    return `${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`;
+  }
+  return `${g0.toString(16)}:${g1.toString(16)}:${g2.toString(16)}:${g3.toString(16)}::/64`;
+}
+
 export interface LoginLimiterOptions {
   maxFailures?: number;
   windowMs?: number;
   now?: () => number;
 }
 
+export interface LoginAttempt {
+  // finishes this attempt as a failure; true when it is the one that blocks the address
+  fail(): boolean;
+  // finishes this attempt as an owner success, clearing prior failures for the address
+  reset(): void;
+  // releases the in-flight slot without recording a failure (safe to call in finally)
+  release(): void;
+}
+
 interface Attempts {
   failures: number;
+  inFlight: number;
   windowStart: number;
 }
 
@@ -93,26 +137,98 @@ export class LoginLimiter {
     this.now = options.now ?? Date.now;
   }
 
+  private current(normalized: string, now: number): Attempts | undefined {
+    const entry = this.attempts.get(normalized);
+    if (entry === undefined) return undefined;
+    if (entry.failures > 0 && entry.windowStart + this.windowMs <= now) {
+      entry.failures = 0;
+      if (entry.inFlight === 0) {
+        this.attempts.delete(normalized);
+        return undefined;
+      }
+    }
+    return entry;
+  }
+
   // seconds until the next attempt is allowed, 0 if allowed now
   retryAfterSeconds(key: string): number {
-    const entry = this.attempts.get(key);
+    const now = this.now();
+    const entry = this.current(limiterKey(key), now);
     if (entry === undefined) return 0;
-    const remaining = entry.windowStart + this.windowMs - this.now();
-    if (remaining <= 0) {
-      this.attempts.delete(key);
-      return 0;
+    if (entry.failures >= this.maxFailures) {
+      return Math.max(1, Math.ceil((entry.windowStart + this.windowMs - now) / 1000));
     }
-    return entry.failures >= this.maxFailures ? Math.ceil(remaining / 1000) : 0;
+    return entry.failures + entry.inFlight >= this.maxFailures ? 1 : 0;
+  }
+
+  // Reserves one attempt slot so parallel checks cannot exceed maxFailures together with recorded failures.
+  acquire(key: string): { ok: true; attempt: LoginAttempt } | { ok: false; retryAfter: number } {
+    const now = this.now();
+    const normalized = limiterKey(key);
+    if (this.attempts.size > 1000) this.prune(now);
+    const entry = this.current(normalized, now);
+    if (entry !== undefined) {
+      if (entry.failures >= this.maxFailures) {
+        return { ok: false, retryAfter: Math.max(1, Math.ceil((entry.windowStart + this.windowMs - now) / 1000)) };
+      }
+      if (entry.failures + entry.inFlight >= this.maxFailures) {
+        return { ok: false, retryAfter: 1 };
+      }
+      entry.inFlight++;
+    } else {
+      if (this.maxFailures <= 0) return { ok: false, retryAfter: 1 };
+      this.attempts.set(normalized, { failures: 0, inFlight: 1, windowStart: now });
+    }
+    let finished = false;
+    return {
+      ok: true,
+      attempt: {
+        fail: (): boolean => {
+          if (finished) return false;
+          finished = true;
+          const failNow = this.now();
+          const current = this.current(normalized, failNow);
+          if (current === undefined) {
+            this.attempts.set(normalized, { failures: 1, inFlight: 0, windowStart: failNow });
+            return this.maxFailures <= 1;
+          }
+          if (current.inFlight > 0) current.inFlight--;
+          if (current.failures === 0) current.windowStart = failNow;
+          current.failures++;
+          return current.failures === this.maxFailures;
+        },
+        reset: (): void => {
+          if (finished) return;
+          finished = true;
+          const current = this.attempts.get(normalized);
+          if (current === undefined) return;
+          if (current.inFlight > 0) current.inFlight--;
+          current.failures = 0;
+          if (current.inFlight === 0) this.attempts.delete(normalized);
+        },
+        release: (): void => {
+          if (finished) return;
+          finished = true;
+          const current = this.attempts.get(normalized);
+          if (current === undefined) return;
+          if (current.inFlight > 0) current.inFlight--;
+          if (current.inFlight === 0 && current.failures === 0) this.attempts.delete(normalized);
+        },
+      },
+    };
   }
 
   // true when this failure is the one that blocks the address
   recordFailure(key: string): boolean {
-    if (this.attempts.size > 1000) this.prune();
-    const entry = this.attempts.get(key);
-    if (entry === undefined || entry.windowStart + this.windowMs <= this.now()) {
-      this.attempts.set(key, { failures: 1, windowStart: this.now() });
+    const now = this.now();
+    const normalized = limiterKey(key);
+    if (this.attempts.size > 1000) this.prune(now);
+    const entry = this.current(normalized, now);
+    if (entry === undefined) {
+      this.attempts.set(normalized, { failures: 1, inFlight: 0, windowStart: now });
       return this.maxFailures <= 1;
     }
+    if (entry.failures === 0) entry.windowStart = now;
     entry.failures++;
     return entry.failures === this.maxFailures;
   }
@@ -122,12 +238,16 @@ export class LoginLimiter {
   }
 
   reset(key: string): void {
-    this.attempts.delete(key);
+    const normalized = limiterKey(key);
+    const entry = this.attempts.get(normalized);
+    if (entry === undefined) return;
+    entry.failures = 0;
+    if (entry.inFlight === 0) this.attempts.delete(normalized);
   }
 
-  private prune(): void {
+  private prune(now: number): void {
     for (const [key, entry] of this.attempts) {
-      if (entry.windowStart + this.windowMs <= this.now()) this.attempts.delete(key);
+      if (entry.inFlight === 0 && entry.windowStart + this.windowMs <= now) this.attempts.delete(key);
     }
   }
 }
@@ -198,6 +318,7 @@ export interface SessionSource {
 }
 
 export type CredentialKind = AuthStatus['credential'];
+export type AuthMethod = 'none' | 'bearer' | 'session';
 
 export class Auth {
   private readonly tokenDigest: Buffer | null;
@@ -213,7 +334,7 @@ export class Auth {
   private lastRefresh = Number.NEGATIVE_INFINITY;
   private refreshing: Promise<void> | null = null;
   private readonly listeners = new Set<() => void>();
-  private readonly sessionListeners = new Set<() => void>();
+  private readonly sessionListeners = new Set<(sessionId: string) => void>();
   private readonly memberSource: MemberSource | null;
   private members: Member[] = [];
   // checked against for unknown account names, so a wrong name costs as long as a wrong password
@@ -321,15 +442,20 @@ export class Auth {
     return { secret, uri: otpauthUri(secret, account) };
   }
 
-  async enableTotp(code: string): Promise<boolean> {
+  async enableTotp(code: string): Promise<'enabled' | 'invalid' | 'already-enabled'> {
+    await this.loadTotp();
+    if (this.totpRecord !== null) {
+      this.pendingTotp = null;
+      return 'already-enabled';
+    }
     const pending = this.pendingTotp;
-    if (pending === null || pending.expiresAt < this.now() || this.totpSource === null) return false;
+    if (pending === null || pending.expiresAt < this.now() || this.totpSource === null) return 'invalid';
     const step = matchTotp(pending.secret, code, this.now(), null);
-    if (step === null) return false;
+    if (step === null) return 'invalid';
     this.totpRecord = { secret: pending.secret, usedStep: step, enabledAt: this.now() };
     this.pendingTotp = null;
     await this.totpSource.save(this.totpRecord);
-    return true;
+    return 'enabled';
   }
 
   async disableTotp(): Promise<void> {
@@ -406,19 +532,31 @@ export class Auth {
     return this.guestTag() !== '';
   }
 
-  // drops what can never be used again: expired sessions and those of an older password, and the oldest beyond the limit
-  private prune(): string[] {
+  // drops what can never be used again: expired sessions and those of an older password, and the oldest beyond the limit per credential
+  private prune(addingCredential?: string): string[] {
     const dead: string[] = [];
+    const byCredential = new Map<string, SessionRecord[]>();
     for (const [id, record] of this.sessions) {
       if (!this.isLive(record)) {
         this.sessions.delete(id);
         dead.push(id);
+        continue;
       }
+      let list = byCredential.get(record.credential);
+      if (list === undefined) {
+        list = [];
+        byCredential.set(record.credential, list);
+      }
+      list.push(record);
     }
-    const live = [...this.sessions.values()].sort((a, b) => a.lastSeenAt - b.lastSeenAt);
-    for (const record of live.slice(0, Math.max(0, live.length - MAX_SESSIONS + 1))) {
-      this.sessions.delete(record.id);
-      dead.push(record.id);
+    for (const [credential, list] of byCredential) {
+      const keep = credential === addingCredential ? MAX_SESSIONS - 1 : MAX_SESSIONS;
+      if (list.length <= keep) continue;
+      list.sort((a, b) => a.lastSeenAt - b.lastSeenAt);
+      for (const record of list.slice(0, list.length - keep)) {
+        this.sessions.delete(record.id);
+        dead.push(record.id);
+      }
     }
     return dead;
   }
@@ -431,11 +569,11 @@ export class Auth {
   // A new session for a browser that just signed in; returns the cookie value
   async createSession(principal: Principal = OWNER, origin: SessionOrigin | null = null): Promise<string> {
     await this.loadSessions();
-    const dead = this.prune();
-    const value = randomBytes(32).toString('hex');
-    const now = this.now();
     const member = principal.kind === 'member' ? this.members.find((entry) => entry.id === principal.userId) : undefined;
     const credential = member !== undefined ? this.memberTag(member) : principal.kind === 'guest' ? this.guestTag() : this.credentialTag();
+    const dead = this.prune(credential);
+    const value = randomBytes(32).toString('hex');
+    const now = this.now();
     const record: SessionRecord = {
       id: digest(value).toString('hex'),
       credential,
@@ -453,12 +591,13 @@ export class Auth {
     return value;
   }
 
-  // Signing out of one browser: its session is gone for good
+  // Signing out of one browser: its session is gone for good and its open sockets close
   async endSession(cookie: string | undefined): Promise<void> {
     if (cookie === undefined) return;
+    await this.loadSessions();
     const id = digest(cookie).toString('hex');
-    if (!this.sessions.delete(id)) return;
-    await this.persist((store) => store.remove([id]));
+    if (this.sessions.delete(id)) await this.persist((store) => store.remove([id]));
+    this.notifySessionEnded(id);
   }
 
   // The browsers that are signed in now, newest activity first
@@ -472,18 +611,12 @@ export class Auth {
     return live.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
   }
 
-  // Signs out one browser (by the id the list shows); its open sockets close
+  // Signs out one browser (by the id the list shows); only its open sockets close
   async endSessionById(id: string): Promise<boolean> {
     await this.loadSessions();
     if (!this.sessions.delete(id)) return false;
     await this.persist((store) => store.remove([id]));
-    for (const listener of [...this.sessionListeners]) {
-      try {
-        listener();
-      } catch {
-        // a faulty subscriber must not stop the others
-      }
-    }
+    this.notifySessionEnded(id);
     return true;
   }
 
@@ -493,10 +626,26 @@ export class Auth {
     return cookie === undefined ? null : digest(cookie).toString('hex');
   }
 
-  // called when single sessions were ended (the open sockets have to sign in again)
-  onSessionEnded(listener: () => void): () => void {
+  // Whether a session id is still valid right now, without extending its expiry (used by open sockets)
+  isSessionLive(id: string): boolean {
+    const record = this.sessions.get(id);
+    return record !== undefined && this.isLive(record);
+  }
+
+  // called when a single session was ended (only its open sockets close)
+  onSessionEnded(listener: (sessionId: string) => void): () => void {
     this.sessionListeners.add(listener);
     return () => this.sessionListeners.delete(listener);
+  }
+
+  private notifySessionEnded(sessionId: string): void {
+    for (const listener of [...this.sessionListeners]) {
+      try {
+        listener(sessionId);
+      } catch {
+        // a faulty subscriber must not stop the others
+      }
+    }
   }
 
   // Signing out everywhere: every session ends and every open socket closes
@@ -580,8 +729,8 @@ export class Auth {
     return material === undefined ? '' : digest(`worldfoundry-session:${material}`).toString('hex');
   }
 
-  private sessionPrincipal(candidate: string): Principal | null {
-    const record = this.sessions.get(digest(candidate).toString('hex'));
+  private sessionPrincipalById(id: string): Principal | null {
+    const record = this.sessions.get(id);
     const principal = record === undefined ? null : this.principalOfRecord(record);
     if (record === undefined || principal === null) return null;
     const now = this.now();
@@ -593,17 +742,25 @@ export class Auth {
     return principal;
   }
 
-  // who sent the request: the owner (bearer token, owner session, or anyone when there is no login), a guest, a friend's
-  // account, or nobody
-  principalOf(request: FastifyRequest): Principal | null {
-    if (!this.enabled) return OWNER;
+  // who sent the request, how it was authenticated, and the session id when a session cookie was used
+  authenticate(request: FastifyRequest): { principal: Principal; sessionId: string | null; method: AuthMethod } | null {
+    if (!this.enabled) return { principal: OWNER, sessionId: null, method: 'none' };
     const header = request.headers.authorization;
     if (header !== undefined) {
       const match = /^Bearer\s+(.+)$/i.exec(header);
-      if (match?.[1] !== undefined && this.verifyToken(match[1].trim())) return OWNER;
+      if (match?.[1] !== undefined && this.verifyToken(match[1].trim())) return { principal: OWNER, sessionId: null, method: 'bearer' };
     }
     const cookie = parseCookies(request.headers.cookie)[SESSION_COOKIE];
-    return cookie === undefined ? null : this.sessionPrincipal(cookie);
+    if (cookie === undefined) return null;
+    const id = digest(cookie).toString('hex');
+    const principal = this.sessionPrincipalById(id);
+    return principal === null ? null : { principal, sessionId: id, method: 'session' };
+  }
+
+  // who sent the request: the owner (bearer token, owner session, or anyone when there is no login), a guest, a friend's
+  // account, or nobody
+  principalOf(request: FastifyRequest): Principal | null {
+    return this.authenticate(request)?.principal ?? null;
   }
 
   roleOf(request: FastifyRequest): AuthRole | null {
@@ -646,6 +803,10 @@ declare module 'fastify' {
   interface FastifyRequest {
     // who sent the request; null: nobody signed in (only public routes get that far)
     principal: Principal | null;
+    // the id of the session cookie that authenticated the request; null for bearer token, no login or anonymous
+    sessionId: string | null;
+    // how the request was authenticated; null when anonymous
+    authMethod: AuthMethod | null;
   }
 }
 
@@ -669,15 +830,20 @@ export function actorOf(principal: Principal | null): { actorKind: 'owner' | 'gu
 
 export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtras = {}): void {
   const { users, activity, bus } = extras;
-  // a failed sign-in; the one that blocks the address is reported
-  const failed = (ip: string): void => {
-    if (auth.limiter.recordFailure(ip)) bus?.emit({ type: 'auth.blocked', ip, minutes: auth.limiter.blockMinutes });
+  // records a failed attempt and reports the one that blocks the address (with the full client IP)
+  const fail = (attempt: LoginAttempt, ip: string): void => {
+    if (attempt.fail()) bus?.emit({ type: 'auth.blocked', ip, minutes: auth.limiter.blockMinutes });
   };
   app.decorateRequest('principal', null);
+  app.decorateRequest('sessionId', null);
+  app.decorateRequest('authMethod', null);
   app.addHook('onRequest', async (request, reply) => {
     await auth.refreshIfStale();
-    const principal = auth.principalOf(request);
+    const identity = auth.authenticate(request);
+    const principal = identity?.principal ?? null;
     request.principal = principal;
+    request.sessionId = identity?.sessionId ?? null;
+    request.authMethod = identity?.method ?? null;
     if (principal?.role === 'owner') return;
     const route = `${request.method} ${request.routeOptions.url ?? ''}`;
     // the static catch-all also matches /api/... paths that have no route of their own; those stay protected
@@ -735,14 +901,19 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     servers: principal.servers === null ? null : [...principal.servers],
   });
 
-  const throttle = (request: FastifyRequest, reply: FastifyReply): void => {
-    const retryAfter = auth.limiter.retryAfterSeconds(request.ip);
-    if (retryAfter > 0) {
-      void reply.header('Retry-After', String(retryAfter));
-      throw new AppError(429, 'TOO_MANY_ATTEMPTS', `Too many failed sign-in attempts. Please try again in ${retryAfter} seconds.`, {
-        retryAfterSeconds: retryAfter,
-      }, { seconds: retryAfter });
+  const beginAttempt = (request: FastifyRequest, reply: FastifyReply): LoginAttempt => {
+    const result = auth.limiter.acquire(request.ip);
+    if (!result.ok) {
+      void reply.header('Retry-After', String(result.retryAfter));
+      throw new AppError(
+        429,
+        'TOO_MANY_ATTEMPTS',
+        `Too many failed sign-in attempts. Please try again in ${result.retryAfter} seconds.`,
+        { retryAfterSeconds: result.retryAfter },
+        { seconds: result.retryAfter },
+      );
     }
+    return result.attempt;
   };
 
   app.get('/api/auth/status', async (request): Promise<AuthStatus> => status(request));
@@ -751,33 +922,38 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     const body = LoginSchema.parse(request.body);
     const candidate = body.password ?? body.token ?? '';
     if (!auth.enabled) return { authRequired: false, authenticated: true, credential: 'none', role: 'owner', name: null, servers: null } satisfies AuthStatus;
-    throttle(request, reply);
-    const username = body.username?.trim() ?? '';
+    const attempt = beginAttempt(request, reply);
     let principal: Principal | null = null;
-    if (username !== '') {
-      const member = await auth.verifyMember(username, candidate);
-      if (member !== null) principal = { role: member.role, kind: 'member', userId: member.id, name: member.name, servers: member.servers };
-    } else if (await auth.verifyLogin(candidate)) principal = OWNER;
-    else if (await auth.verifyGuest(candidate)) principal = SHARED_GUEST;
-    if (principal === null) {
-      failed(request.ip);
-      await activity?.record({ actorKind: 'anonymous', action: 'login.failed', detail: { ip: request.ip, ...(username === '' ? {} : { name: username }) } });
-      await wait(auth.failureDelayMs);
-      if (username !== '') throw new AppError(401, 'INVALID_LOGIN', 'The name or the password is wrong.');
-      throw new AppError(401, 'INVALID_TOKEN', auth.credential === 'password' ? 'The password is invalid.' : 'The access token is invalid.');
-    }
-    if (principal.kind === 'owner' && auth.totpEnabled) {
-      const code = body.code?.trim() ?? '';
-      // the password was right: the form asks for the code next
-      if (code === '') throw new AppError(401, 'TOTP_REQUIRED', 'Enter the code of your authenticator app.');
-      if (!(await auth.verifyTotp(code))) {
-        failed(request.ip);
-        await activity?.record({ actorKind: 'anonymous', action: 'login.failed', detail: { ip: request.ip, step: 'code' } });
+    try {
+      const username = body.username?.trim() ?? '';
+      if (username !== '') {
+        const member = await auth.verifyMember(username, candidate);
+        if (member !== null) principal = { role: member.role, kind: 'member', userId: member.id, name: member.name, servers: member.servers };
+      } else if (await auth.verifyLogin(candidate)) principal = OWNER;
+      else if (await auth.verifyGuest(candidate)) principal = SHARED_GUEST;
+      if (principal === null) {
+        fail(attempt, request.ip);
+        await activity?.record({ actorKind: 'anonymous', action: 'login.failed', detail: { ip: request.ip, ...(username === '' ? {} : { name: username }) } });
         await wait(auth.failureDelayMs);
-        throw new AppError(401, 'TOTP_INVALID', 'The code is wrong or was already used. Enter the current code of your authenticator app.');
+        if (username !== '') throw new AppError(401, 'INVALID_LOGIN', 'The name or the password is wrong.');
+        throw new AppError(401, 'INVALID_TOKEN', auth.credential === 'password' ? 'The password is invalid.' : 'The access token is invalid.');
       }
+      if (principal.kind === 'owner' && auth.totpEnabled) {
+        const code = body.code?.trim() ?? '';
+        // the password was right: the form asks for the code next
+        if (code === '') throw new AppError(401, 'TOTP_REQUIRED', 'Enter the code of your authenticator app.');
+        if (!(await auth.verifyTotp(code))) {
+          fail(attempt, request.ip);
+          await activity?.record({ actorKind: 'anonymous', action: 'login.failed', detail: { ip: request.ip, step: 'code' } });
+          await wait(auth.failureDelayMs);
+          throw new AppError(401, 'TOTP_INVALID', 'The code is wrong or was already used. Enter the current code of your authenticator app.');
+        }
+      }
+      // only the owner clears prior failures so friends or guests cannot reset owner-password guesses
+      if (principal.kind === 'owner') attempt.reset();
+    } finally {
+      attempt.release();
     }
-    auth.limiter.reset(request.ip);
     if (principal.userId !== null) await users?.touchLogin(principal.userId);
     await activity?.record({ ...actorOf(principal), action: 'login', detail: { ip: request.ip } });
     void reply.header('Set-Cookie', await auth.loginCookie(request.protocol === 'https', principal, originOf(request)));
@@ -793,13 +969,17 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     if (problem !== null) throw new AppError(422, 'PASSWORD_TOO_WEAK', problem);
     await auth.refresh();
     if (auth.enabled) {
-      throttle(request, reply);
-      if (body.currentPassword === undefined || !(await auth.verifyLogin(body.currentPassword))) {
-        failed(request.ip);
-        await wait(auth.failureDelayMs);
-        throw new AppError(403, 'CURRENT_PASSWORD_WRONG', auth.credential === 'password' ? 'The current password is wrong.' : 'The current password (or the access token) is wrong.');
+      const attempt = beginAttempt(request, reply);
+      try {
+        if (body.currentPassword === undefined || !(await auth.verifyLogin(body.currentPassword))) {
+          fail(attempt, request.ip);
+          await wait(auth.failureDelayMs);
+          throw new AppError(403, 'CURRENT_PASSWORD_WRONG', auth.credential === 'password' ? 'The current password is wrong.' : 'The current password (or the access token) is wrong.');
+        }
+        attempt.reset();
+      } finally {
+        attempt.release();
       }
-      auth.limiter.reset(request.ip);
       if (body.currentPassword === body.newPassword) {
         throw new AppError(422, 'PASSWORD_UNCHANGED', 'The new password must differ from the current one.');
       }
@@ -812,47 +992,74 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
 
   // Two-step login of the owner: a code of an authenticator app after the password. Setting it up and switching it
   // off need the password again; a forgotten phone is handled by `worldfoundry reset-password` on the machine.
-  const checkOwnerPassword = async (request: FastifyRequest, reply: FastifyReply, candidate: string): Promise<void> => {
-    throttle(request, reply);
-    if (!(await auth.verifyLogin(candidate))) {
-      failed(request.ip);
-      await wait(auth.failureDelayMs);
-      throw new AppError(403, 'CURRENT_PASSWORD_WRONG', auth.credential === 'password' ? 'The current password is wrong.' : 'The current password (or the access token) is wrong.');
-    }
-  };
   const needsLogin = (): void => {
     if (!auth.enabled || !auth.totpAvailable) throw new AppError(409, 'TOTP_NEEDS_LOGIN', 'Two-step login needs a password for WorldFoundry.');
   };
+  const alreadyEnabled = (): AppError => new AppError(409, 'TOTP_ALREADY_ENABLED', 'Two-step login is already enabled. Switch it off first.');
   app.get('/api/auth/totp', async () => {
     await auth.refresh();
     return { enabled: auth.totpEnabled, available: auth.enabled && auth.totpAvailable };
   });
   app.post('/api/auth/totp/setup', async (request, reply) => {
     const body = TotpSetupSchema.parse(request.body ?? {});
+    await auth.refresh();
     needsLogin();
-    await checkOwnerPassword(request, reply, body.currentPassword);
-    auth.limiter.reset(request.ip);
+    if (auth.totpEnabled) throw alreadyEnabled();
+    const attempt = beginAttempt(request, reply);
+    try {
+      if (!(await auth.verifyLogin(body.currentPassword))) {
+        fail(attempt, request.ip);
+        await wait(auth.failureDelayMs);
+        throw new AppError(403, 'CURRENT_PASSWORD_WRONG', auth.credential === 'password' ? 'The current password is wrong.' : 'The current password (or the access token) is wrong.');
+      }
+      attempt.reset();
+    } finally {
+      attempt.release();
+    }
+    // re-check after the async password verification so a concurrent enable cannot be overwritten
+    if (auth.totpEnabled) throw alreadyEnabled();
     return auth.beginTotp('owner');
   });
-  app.post('/api/auth/totp/enable', async (request) => {
+  app.post('/api/auth/totp/enable', async (request, reply) => {
     const body = TotpEnableSchema.parse(request.body ?? {});
+    await auth.refresh();
     needsLogin();
-    if (!(await auth.enableTotp(body.code))) {
-      throw new AppError(422, 'TOTP_INVALID', 'The code is wrong or was already used. Enter the current code of your authenticator app.');
+    if (auth.totpEnabled) throw alreadyEnabled();
+    const attempt = beginAttempt(request, reply);
+    try {
+      const outcome = await auth.enableTotp(body.code);
+      if (outcome === 'already-enabled') throw alreadyEnabled();
+      if (outcome === 'invalid') {
+        fail(attempt, request.ip);
+        await wait(auth.failureDelayMs);
+        throw new AppError(422, 'TOTP_INVALID', 'The code is wrong or was already used. Enter the current code of your authenticator app.');
+      }
+    } finally {
+      attempt.release();
     }
     await activity?.record({ actorKind: 'owner', action: 'totp.enabled' });
     return { enabled: true, available: true };
   });
   app.post('/api/auth/totp/disable', async (request, reply) => {
     const body = TotpDisableSchema.parse(request.body ?? {});
+    await auth.refresh();
     needsLogin();
-    await checkOwnerPassword(request, reply, body.currentPassword);
-    if (auth.totpEnabled && !(await auth.verifyTotp(body.code))) {
-      failed(request.ip);
-      await wait(auth.failureDelayMs);
-      throw new AppError(422, 'TOTP_INVALID', 'The code is wrong or was already used. Enter the current code of your authenticator app.');
+    const attempt = beginAttempt(request, reply);
+    try {
+      if (!(await auth.verifyLogin(body.currentPassword))) {
+        fail(attempt, request.ip);
+        await wait(auth.failureDelayMs);
+        throw new AppError(403, 'CURRENT_PASSWORD_WRONG', auth.credential === 'password' ? 'The current password is wrong.' : 'The current password (or the access token) is wrong.');
+      }
+      if (auth.totpEnabled && !(await auth.verifyTotp(body.code))) {
+        fail(attempt, request.ip);
+        await wait(auth.failureDelayMs);
+        throw new AppError(422, 'TOTP_INVALID', 'The code is wrong or was already used. Enter the current code of your authenticator app.');
+      }
+      attempt.reset();
+    } finally {
+      attempt.release();
     }
-    auth.limiter.reset(request.ip);
     await auth.disableTotp();
     await activity?.record({ actorKind: 'owner', action: 'totp.disabled' });
     return { enabled: false, available: true };
@@ -913,15 +1120,17 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
       const principal = request.principal;
       if (principal?.kind !== 'member' || principal.userId === null) throw new AppError(403, 'ACCOUNT_FORBIDDEN', 'Only accounts of friends change their password here.');
       const body = OwnPasswordSchema.parse(request.body ?? {});
-      throttle(request, reply);
-      if ((await auth.verifyMember(principal.name ?? '', body.currentPassword)) === null) {
-        failed(request.ip);
-        await wait(auth.failureDelayMs);
-        throw new AppError(403, 'CURRENT_PASSWORD_WRONG', 'The current password is wrong.');
+      const attempt = beginAttempt(request, reply);
+      try {
+        if ((await auth.verifyMember(principal.name ?? '', body.currentPassword)) === null) {
+          fail(attempt, request.ip);
+          await wait(auth.failureDelayMs);
+          throw new AppError(403, 'CURRENT_PASSWORD_WRONG', 'The current password is wrong.');
+        }
+      } finally {
+        attempt.release();
       }
-      auth.limiter.reset(request.ip);
       if (body.currentPassword === body.newPassword) throw new AppError(422, 'PASSWORD_UNCHANGED', 'The new password must differ from the current one.');
-      if (await auth.verifyLogin(body.newPassword)) throw new AppError(422, 'ACCOUNT_PASSWORD_SAME', 'Please choose another password.');
       await users.update(principal.userId, { password: body.newPassword });
       await auth.reloadMembers();
       await activity?.record({ ...actorOf(principal), action: 'password.changed' });

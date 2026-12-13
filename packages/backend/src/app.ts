@@ -96,14 +96,11 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerHostGuard(app, config.allowedHosts);
   registerOriginGuard(app, config.allowedOrigins);
   registerAuth(app, services.auth, { users: services.users, activity: services.activity, bus: services.bus });
-  // a new or reset password revokes the open sockets of the old sessions; the clients reconnect with their new cookie
-  const closeSockets = (): void => {
-    for (const client of app.websocketServer?.clients ?? []) client.close(4401, 'Session invalid');
-  };
-  services.auth.onCredentialChange(closeSockets);
-  // the sockets of other browsers sign in again with their own sessions right away
-  services.auth.onSessionEnded(closeSockets);
-  registerWebSocketRoutes(app, context);
+  const sockets = registerWebSocketRoutes(app, context, options.timings?.wsHeartbeatMs);
+  // a new, reset or first password revokes every open socket (clients reconnect with their credential)
+  services.auth.onCredentialChange(sockets.closeAll);
+  // signing out one browser closes only its own sockets
+  services.auth.onSessionEnded(sockets.closeSession);
   registerGameFeatureGuard(app, db);
   registerHealthRoutes(app, context);
   registerGameRoutes(app);

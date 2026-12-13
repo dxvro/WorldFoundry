@@ -1,6 +1,10 @@
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { hashPassword } from '../src/auth/password.js';
+import { PasswordStore } from '../src/auth/store.js';
+import type { ActivityPage, SessionView } from '../src/contract.js';
+import { SESSION_IDLE_MS } from '../src/http/auth.js';
 import { MAX_BUFFERED_BYTES, safeSend, type SendTarget } from '../src/http/ws.js';
 import { ServerEnv, wait, waitFor } from './server-env.js';
 
@@ -373,5 +377,201 @@ describe('upgrades with encoded paths and host checks', () => {
       expect((await rawUpgrade(port, path, { Host: 'evil.example:3000' })).status, path).toBe(403);
       expect((await rawUpgrade(port, path, { Host: `localhost:${port}` })).status, path).toBe(101);
     }
+  });
+});
+
+describe('session lifecycle on open sockets', () => {
+  const TOKEN = 'a-secret-token';
+  const bearer = { Authorization: `Bearer ${TOKEN}` };
+  const cookieOf = (headers: Record<string, unknown>): string => {
+    const header = headers['set-cookie'];
+    return (Array.isArray(header) ? String(header[0]) : String(header)).split(';')[0] ?? '';
+  };
+
+  it('closes only the signed-out session sockets on logout and delete-session, and closes every socket on logout-all', async () => {
+    await env.close();
+    await startEnv({ authToken: TOKEN });
+    const server = await env.addServer();
+
+    const cookieA = cookieOf((await env.call('POST', '/api/auth/login', { token: TOKEN })).headers);
+    const cookieB = cookieOf((await env.call('POST', '/api/auth/login', { token: TOKEN })).headers);
+    const cookieC = cookieOf((await env.call('POST', '/api/auth/login', { token: TOKEN })).headers);
+
+    const eventsA = await new Client(url('/api/events'), { Cookie: cookieA }).open();
+    const consoleA = await new Client(url(`/api/servers/${server.id}/console`), { Cookie: cookieA }).open();
+    const eventsB = await new Client(url('/api/events'), { Cookie: cookieB }).open();
+    const eventsC = await new Client(url('/api/events'), { Cookie: cookieC }).open();
+    const bearerEvents = await new Client(url('/api/events'), bearer).open();
+
+    // POST /api/auth/logout closes exactly session A's open sockets with 4401
+    expect((await env.call('POST', '/api/auth/logout', undefined, { cookie: cookieA })).status).toBe(200);
+    await waitFor(() => (eventsA.closeCode !== null && consoleA.closeCode !== null) || undefined);
+    expect(eventsA.closeCode).toBe(4401);
+    expect(consoleA.closeCode).toBe(4401);
+
+    // other browsers and the bearer socket stay open
+    for (const live of [eventsB, eventsC, bearerEvents]) {
+      expect(live.closeCode).toBeNull();
+      live.send({ type: 'ping' });
+      await live.find((m) => m.type === 'pong');
+    }
+
+    // DELETE /api/auth/sessions/:id closes only session B's sockets
+    const sessions = (await env.call<{ sessions: SessionView[] }>('GET', '/api/auth/sessions', undefined, { cookie: cookieC })).body.sessions;
+    const sessionB = sessions.find((entry) => !entry.current);
+    expect(sessionB).toBeDefined();
+    expect((await env.call('DELETE', `/api/auth/sessions/${sessionB?.id}`, undefined, { cookie: cookieC })).status).toBe(204);
+    await waitFor(() => eventsB.closeCode !== null || undefined);
+    expect(eventsB.closeCode).toBe(4401);
+    expect(eventsC.closeCode).toBeNull();
+    expect(bearerEvents.closeCode).toBeNull();
+
+    // POST /api/auth/logout-all closes every open socket, bearer ones included; the bearer client can reconnect
+    expect((await env.call('POST', '/api/auth/logout-all', undefined, { cookie: cookieC })).status).toBe(200);
+    await waitFor(() => (eventsC.closeCode !== null && bearerEvents.closeCode !== null) || undefined);
+    expect(eventsC.closeCode).toBe(4401);
+    expect(bearerEvents.closeCode).toBe(4401);
+    const reconnected = await new Client(url('/api/events'), bearer).open();
+    reconnected.send({ type: 'ping' });
+    await reconnected.find((m) => m.type === 'pong');
+    await reconnected.close();
+  });
+
+  it('closes expired session sockets on the heartbeat without extending the session, while bearer sockets stay open', async () => {
+    let now = 1_000_000;
+    await env.close();
+    await startEnv({ authToken: TOKEN, wsHeartbeatMs: 120, authOptions: { now: () => now } });
+
+    const cookie = cookieOf((await env.call('POST', '/api/auth/login', { token: TOKEN })).headers);
+    const before = (await env.services.auth.listSessions())[0];
+    expect(before).toBeDefined();
+
+    const sessionClient = await new Client(url('/api/events'), { Cookie: cookie }).open();
+    const bearerClient = await new Client(url('/api/events'), bearer).open();
+
+    // advance well past the 1-hour touch threshold and let several heartbeats fire
+    now += 2 * 3_600_000;
+    await wait(320);
+    expect(sessionClient.closeCode).toBeNull();
+    expect(bearerClient.closeCode).toBeNull();
+    // heartbeat liveness checks must not extend lastSeenAt or expiresAt
+    const mid = (await env.services.auth.listSessions())[0];
+    expect(mid?.lastSeenAt).toBe(before?.lastSeenAt);
+    expect(mid?.expiresAt).toBe(before?.expiresAt);
+
+    // advance past the original expiry: the next heartbeat closes the session socket with 4401
+    now = (before?.expiresAt ?? now) + 1;
+    await waitFor(() => sessionClient.closeCode !== null || undefined);
+    expect(sessionClient.closeCode).toBe(4401);
+
+    // bearer socket stays open across heartbeats
+    await wait(200);
+    expect(bearerClient.closeCode).toBeNull();
+    bearerClient.send({ type: 'ping' });
+    await bearerClient.find((m) => m.type === 'pong');
+    await bearerClient.close();
+  });
+
+  it('refuses console commands on an expired session and closes the socket with 4401', async () => {
+    let now = 1_000_000;
+    await env.close();
+    // long heartbeat so the command arrives before any heartbeat runs
+    await startEnv({ authToken: TOKEN, wsHeartbeatMs: 60_000, authOptions: { now: () => now } });
+    const server = await env.addServer();
+    await env.services.manager.start(server.id);
+    await env.waitState(server.id, 'online');
+
+    const cookie = cookieOf((await env.call('POST', '/api/auth/login', { token: TOKEN })).headers);
+    const client = await new Client(url(`/api/servers/${server.id}/console`), { Cookie: cookie }).open();
+    await client.find((m) => m.type === 'history');
+
+    // expire the session without triggering any HTTP route
+    now += SESSION_IDLE_MS + 1;
+    client.send({ type: 'command', command: 'say must-not-run', id: 'expired-cmd' });
+    await waitFor(() => client.closeCode !== null || undefined);
+    expect(client.closeCode).toBe(4401);
+    expect(client.messages.some((m) => m.type === 'ack')).toBe(false);
+
+    await wait(50);
+    const lines = env.services.manager.history(server.id, 200);
+    expect(lines.some((line) => line.text.includes('must-not-run'))).toBe(false);
+    const activity = await env.call<ActivityPage>('GET', '/api/activity', undefined, bearer);
+    expect(activity.body.entries.some((entry) => entry.action === 'console.command')).toBe(false);
+  });
+
+  it('keeps sockets open across heartbeats when no login is configured', async () => {
+    await env.close();
+    await startEnv({ wsHeartbeatMs: 120 });
+    const server = await env.addServer();
+    await env.services.manager.start(server.id);
+    await env.waitState(server.id, 'online');
+
+    const events = await new Client(url('/api/events')).open();
+    const consoleClient = await new Client(url(`/api/servers/${server.id}/console`)).open();
+    await wait(320);
+    expect(events.closeCode).toBeNull();
+    expect(consoleClient.closeCode).toBeNull();
+    consoleClient.send({ type: 'command', command: 'say open-mode', id: 'ok1' });
+    await consoleClient.find((m) => m.type === 'ack' && m['id'] === 'ok1');
+
+    await events.close();
+    await consoleClient.close();
+  });
+
+  it('closes open console and events sockets with 4401 when the first password is set', async () => {
+    const server = await env.addServer();
+    const events = await new Client(url('/api/events')).open();
+    const consoleClient = await new Client(url(`/api/servers/${server.id}/console`)).open();
+    await events.find((m) => m.type === 'snapshot');
+    await consoleClient.find((m) => m.type === 'history');
+
+    const res = await env.call('POST', '/api/auth/password', { newPassword: 'first-owner-password' });
+    expect(res.status).toBe(200);
+    await waitFor(() => (events.closeCode !== null && consoleClient.closeCode !== null) || undefined);
+    expect(events.closeCode).toBe(4401);
+    expect(consoleClient.closeCode).toBe(4401);
+
+    // unauthenticated upgrades are refused now, while the new session cookie works
+    expect((await rawUpgrade(port, '/api/events')).status).toBe(401);
+    expect((await rawUpgrade(port, `/api/servers/${server.id}/console`)).status).toBe(401);
+    const freshCookie = cookieOf(res.headers);
+    const authed = await new Client(url('/api/events'), { Cookie: freshCookie }).open();
+    await authed.find((m) => m.type === 'snapshot');
+    await authed.close();
+  });
+
+  it('closes sockets opened without a login on heartbeat and refuses commands once a password is stored externally', async () => {
+    const FAST = { N: 1024, r: 8, p: 1 };
+    await env.close();
+    await startEnv({ wsHeartbeatMs: 120 });
+    const server = await env.addServer();
+
+    const events = await new Client(url('/api/events')).open();
+    const consoleClient = await new Client(url(`/api/servers/${server.id}/console`)).open();
+    await events.find((m) => m.type === 'snapshot');
+    await consoleClient.find((m) => m.type === 'history');
+
+    // password written straight to the database (like the CLI reset) without hitting an HTTP route
+    await new PasswordStore(env.t.db).save(await hashPassword('external-password-1', FAST));
+    await waitFor(() => (events.closeCode !== null && consoleClient.closeCode !== null) || undefined);
+    expect(events.closeCode).toBe(4401);
+    expect(consoleClient.closeCode).toBe(4401);
+
+    // with a long heartbeat, an incoming console command checks liveness, refuses execution and closes with 4401
+    await env.close();
+    await startEnv({ wsHeartbeatMs: 60_000 });
+    const server2 = await env.addServer();
+    await env.services.manager.start(server2.id);
+    await env.waitState(server2.id, 'online');
+    const openConsole = await new Client(url(`/api/servers/${server2.id}/console`)).open();
+    await openConsole.find((m) => m.type === 'history');
+
+    await new PasswordStore(env.t.db).save(await hashPassword('external-password-2', FAST));
+    openConsole.send({ type: 'command', command: 'say must-not-run', id: 'open-cmd' });
+    await waitFor(() => openConsole.closeCode !== null || undefined);
+    expect(openConsole.closeCode).toBe(4401);
+    expect(openConsole.messages.some((m) => m.type === 'ack')).toBe(false);
+    await wait(50);
+    expect(env.services.manager.history(server2.id, 200).some((line) => line.text.includes('must-not-run'))).toBe(false);
   });
 });

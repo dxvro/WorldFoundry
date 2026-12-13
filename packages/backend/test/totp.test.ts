@@ -120,4 +120,52 @@ describe('two-step login of the owner', () => {
     const ann = { cookie: cookieOf((await env.call('POST', '/api/auth/login', { username: 'Ann', password: 'ann-password-1' })).headers) };
     expect((await env.call('POST', '/api/auth/totp/setup', { currentPassword: 'ann-password-1' }, ann)).status).toBe(403);
   });
+
+  it('refuses setup and enable with 409 TOTP_ALREADY_ENABLED while already on, reloading state first', async () => {
+    // long refreshMs so stale in-memory state would miss external writes unless each route reloads first
+    env = await ServerEnv.create({ authToken: TOKEN, authOptions: { refreshMs: 60_000 } });
+    const store = new TotpStore(env.t.db, SecretBox.inDataDir(env.config.dataDir));
+    const activeSecret = base32Encode(Buffer.from('12345678901234567890'));
+
+    // 1. /totp/setup reloads state first and refuses before generating a key
+    await store.save({ secret: activeSecret, usedStep: null, enabledAt: Date.now() });
+    let createdKey = false;
+    const realBegin = env.services.auth.beginTotp.bind(env.services.auth);
+    env.services.auth.beginTotp = (account: string) => {
+      createdKey = true;
+      return realBegin(account);
+    };
+    const setupAgain = await env.call<{ secret?: string; error?: { code: string } }>('POST', '/api/auth/totp/setup', { currentPassword: TOKEN }, owner);
+    env.services.auth.beginTotp = realBegin;
+    expect(setupAgain.status).toBe(409);
+    expect(setupAgain.body).toMatchObject({ error: { code: 'TOTP_ALREADY_ENABLED' } });
+    expect(setupAgain.body.secret).toBeUndefined();
+    expect(createdKey).toBe(false);
+
+    // 2. /totp/enable also reloads state first and refuses to overwrite an externally enabled key
+    await store.save(null);
+    await env.services.auth.refresh();
+    const initial = await env.call<{ secret: string }>('POST', '/api/auth/totp/setup', { currentPassword: TOKEN }, owner);
+    expect(initial.status).toBe(200);
+    await store.save({ secret: activeSecret, usedStep: null, enabledAt: Date.now() });
+
+    const enableAgain = await env.call('POST', '/api/auth/totp/enable', { code: codeNow(initial.body.secret) }, owner);
+    expect(enableAgain.status).toBe(409);
+    expect(enableAgain.body).toMatchObject({ error: { code: 'TOTP_ALREADY_ENABLED' } });
+    expect((await store.load())?.secret).toBe(activeSecret);
+  });
+
+  it('rate limits wrong codes on POST /api/auth/totp/enable', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN });
+    const setup = await env.call<{ secret: string }>('POST', '/api/auth/totp/setup', { currentPassword: TOKEN }, owner);
+    expect(setup.status).toBe(200);
+    for (let i = 0; i < 5; i++) {
+      const bad = await env.call('POST', '/api/auth/totp/enable', { code: 'abcdef' }, owner);
+      expect(bad.status).toBe(422);
+    }
+    const blocked = await env.call('POST', '/api/auth/totp/enable', { code: codeNow(setup.body.secret) }, owner);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toMatchObject({ error: { code: 'TOO_MANY_ATTEMPTS' } });
+    expect(Number(blocked.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+  });
 });

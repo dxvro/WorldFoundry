@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { SessionView } from '../src/contract.js';
+import type { AccountView, SessionView } from '../src/contract.js';
+import { MAX_SESSIONS, SESSION_COOKIE } from '../src/http/auth.js';
+import { OWNER, SHARED_GUEST, type Principal } from '../src/http/permissions.js';
 import { ServerEnv } from './server-env.js';
 
 const TOKEN = 'machine-token-123';
@@ -41,5 +43,43 @@ describe('signed-in browsers', () => {
     expect((await env.call('DELETE', '/api/auth/sessions/not-an-id', undefined, mine)).status).toBe(400);
     // the owner's own session lives on
     expect((await env.call('GET', '/api/servers', undefined, mine)).status).toBe(200);
+  });
+
+  it('caps the 200-session limit per credential so guests or friends cannot push out the owner', async () => {
+    let now = 1_000_000;
+    env = await ServerEnv.create({ authToken: TOKEN, authOptions: { now: () => now } });
+    await env.call('PUT', '/api/auth/guest', { password: 'guest-pass-123' }, owner);
+    const created = await env.call<AccountView>('POST', '/api/auth/users', { name: 'Ann', password: 'ann-password-1', role: 'operator' }, owner);
+    const annPrincipal: Principal = { role: 'operator', kind: 'member', userId: created.body.id, name: 'Ann', servers: null };
+
+    const ownerCookie = `${SESSION_COOKIE}=${await env.services.auth.createSession(OWNER)}`;
+    const guestCookies: string[] = [];
+    for (let i = 0; i < MAX_SESSIONS + 5; i++) {
+      now += 10;
+      guestCookies.push(`${SESSION_COOKIE}=${await env.services.auth.createSession(SHARED_GUEST)}`);
+    }
+    const annCookies: string[] = [];
+    for (let i = 0; i < MAX_SESSIONS + 5; i++) {
+      now += 10;
+      annCookies.push(`${SESSION_COOKIE}=${await env.services.auth.createSession(annPrincipal)}`);
+    }
+
+    // the owner's session survived both floods
+    expect((await env.call('GET', '/api/servers', undefined, { cookie: ownerCookie })).status).toBe(200);
+    // each other credential kept its newest MAX_SESSIONS and dropped its oldest 5
+    expect((await env.call('GET', '/api/guest/servers', undefined, { cookie: guestCookies[0] ?? '' })).status).toBe(401);
+    expect((await env.call('GET', '/api/guest/servers', undefined, { cookie: guestCookies[4] ?? '' })).status).toBe(401);
+    expect((await env.call('GET', '/api/guest/servers', undefined, { cookie: guestCookies[5] ?? '' })).status).toBe(200);
+    expect((await env.call('GET', '/api/guest/servers', undefined, { cookie: guestCookies[guestCookies.length - 1] ?? '' })).status).toBe(200);
+
+    expect((await env.call('GET', '/api/servers', undefined, { cookie: annCookies[0] ?? '' })).status).toBe(401);
+    expect((await env.call('GET', '/api/servers', undefined, { cookie: annCookies[4] ?? '' })).status).toBe(401);
+    expect((await env.call('GET', '/api/servers', undefined, { cookie: annCookies[5] ?? '' })).status).toBe(200);
+    expect((await env.call('GET', '/api/servers', undefined, { cookie: annCookies[annCookies.length - 1] ?? '' })).status).toBe(200);
+
+    const listed = await env.services.auth.listSessions();
+    expect(listed.filter((entry) => entry.principal.kind === 'owner')).toHaveLength(1);
+    expect(listed.filter((entry) => entry.principal.kind === 'guest')).toHaveLength(MAX_SESSIONS);
+    expect(listed.filter((entry) => entry.principal.kind === 'member')).toHaveLength(MAX_SESSIONS);
   });
 });

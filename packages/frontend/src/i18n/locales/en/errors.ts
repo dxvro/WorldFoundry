@@ -71,6 +71,7 @@ export const errors = {
     TOTP_REQUIRED: 'Enter the code of your authenticator app.',
     TOTP_INVALID: 'The code is wrong or was already used. Enter the current code of your authenticator app.',
     TOTP_NEEDS_LOGIN: 'Two-step login needs a password for WorldFoundry.',
+    TOTP_ALREADY_ENABLED: 'Two-step login is already enabled. Switch it off first.',
     ACCOUNTS_NEED_LOGIN: 'Accounts need a login: set a password for WorldFoundry first.',
     ACCOUNT_PASSWORD_SAME: 'The password of an account must differ from the owner password.',
     USER_NAME_TAKEN: 'An account with this name already exists.',
