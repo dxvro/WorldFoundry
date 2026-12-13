@@ -121,11 +121,13 @@ export class DirectoryTarget implements TargetDriver {
   }
 
   async files(folder?: string): Promise<TargetFile[]> {
-    const folders = folder === undefined ? (await readdir(this.root, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name) : [folder];
+    const folders = folder === undefined ? (await readdir(this.root, { withFileTypes: true })).filter((entry) => entry.isDirectory() && SAFE_FOLDER.test(entry.name)).map((entry) => entry.name) : [folder];
     const files: TargetFile[] = [];
     for (const dir of folders) {
       const entries = await readdir(path.join(this.root, dir), { withFileTypes: true }).catch((error: unknown) => {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        const code = (error as NodeJS.ErrnoException).code ?? '';
+        // all folders: one of the system or of another program ("lost+found") must not hide the copies in the others
+        if (code === 'ENOENT' || code === 'ENOTDIR' || (folder === undefined && (code === 'EACCES' || code === 'EPERM'))) return [];
         throw error;
       });
       for (const entry of entries) {
@@ -235,7 +237,13 @@ export class RcloneTarget implements TargetDriver {
       if (rcloneNotFound(error)) return [];
       throw error;
     }
-    const parsed = RcloneListSchema.safeParse(JSON.parse(listing.trim() === '' ? '[]' : listing));
+    let content: unknown = null;
+    try {
+      content = JSON.parse(listing.trim() === '' ? '[]' : listing);
+    } catch {
+      // reported below
+    }
+    const parsed = RcloneListSchema.safeParse(content);
     if (!parsed.success) throw new AppError(502, 'RCLONE_FAILED', 'rclone failed: the file list could not be read', undefined, { detail: 'the file list could not be read' });
     return parsed.data.flatMap((entry) => {
       const parts = folder === undefined ? entry.Path.split('/') : [folder, entry.Path];
@@ -395,6 +403,8 @@ export class OffsiteService {
     }
     const target = BackupTargetSchema.parse(input);
     await this.driver(target).prepare();
+    // the folder may have been emptied meanwhile
+    this.knownIndex = null;
     await this.options.settings.set(SETTING_KEY, JSON.stringify(target));
     await this.syncMissing();
     return this.view();

@@ -206,6 +206,7 @@ export const errors = {
     BACKUP_NOT_FOUND: 'The backup was not found.',
     BACKUP_IN_PROGRESS: 'A backup is already running for this server.',
     BACKUP_FILE_MISSING: 'The backup file is missing from the data folder.',
+    BACKUP_DATABASE_INVALID: 'The file is not a copy of the WorldFoundry database.',
     BACKUP_INVALID: 'The backup has no valid description (worldfoundry-backup.json) and cannot be restored.',
     BACKUP_NOT_READY: 'This backup is not finished and cannot be downloaded.',
     BACKUP_PATH_UNSAFE: 'The file name of the backup is invalid.',

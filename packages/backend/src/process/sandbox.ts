@@ -72,6 +72,8 @@ export interface SandboxOptions {
   system?: readonly string[];
   probe?: () => Promise<{ abi: number } | { reason: SandboxUnavailableReason }>;
   now?: () => number;
+  // the folder of the Wine socket; default: wineSocketDir
+  wineSocket?: (prefix: string) => Promise<string | null>;
 }
 
 const inside = (root: string, target: string): boolean => {
@@ -92,11 +94,40 @@ async function allowed(root: string, forbidden: readonly string[]): Promise<stri
   for (const name of await readdir(real).catch(() => [])) {
     const entry = path.join(real, name);
     const target = await resolved(entry);
-    // a link inside the folder may lead to something forbidden
-    if (target === null || forbidden.some((item) => inside(item, target))) continue;
+    // a link may lead to something forbidden, or to a folder around it ("/" or this folder itself): such a folder is
+    // only opened up from its own place
+    if (target === null || forbidden.some((item) => inside(item, target) || (target !== entry && inside(target, item)))) continue;
     out.push(...(await allowed(entry, forbidden)));
   }
   return out;
+}
+
+// Makes the folders of `target` below `root`. A server can write there, so a link it left in the place of a folder is
+// removed and not followed: WorldFoundry itself would leave the server folder through it.
+export async function ownFolder(root: string, target: string): Promise<void> {
+  let current = root;
+  for (const part of path.relative(root, target).split(path.sep)) {
+    current = path.join(current, part);
+    const info = await lstat(current).catch(() => null);
+    if (info !== null && !info.isDirectory()) await rm(current, { force: true });
+    await mkdir(current, { recursive: true });
+  }
+}
+
+// Wine keeps the socket of a prefix in /tmp/.wine-<user>/server-<device>-<inode of the prefix>, and no variable moves it.
+// Only this folder is allowed, not /tmp: the sockets of other programs and of other Wine servers lie there as well.
+export async function wineSocketDir(prefix: string, tmp = '/tmp'): Promise<string | null> {
+  const uid = process.getuid?.() ?? 0;
+  const info = await stat(prefix, { bigint: true });
+  const base = path.join(tmp, `.wine-${uid}`);
+  const dir = path.join(base, `server-${info.dev.toString(16)}-${info.ino.toString(16)}`);
+  for (const folder of [base, dir]) {
+    await mkdir(folder, { mode: 0o700 }).catch(() => undefined);
+    const made = await lstat(folder).catch(() => null);
+    // /tmp belongs to everyone; Wine refuses a folder of someone else with a message of its own
+    if (made?.isDirectory() !== true || made.uid !== uid) return null;
+  }
+  return dir;
 }
 
 export async function probeLandlock(): Promise<{ abi: number } | { reason: SandboxUnavailableReason }> {
@@ -147,15 +178,19 @@ export class SandboxService {
     const wine = plan.winePrefix !== undefined;
     const own = path.join(dir, SANDBOX_DIR);
     const [home, tmp] = [path.join(own, 'home'), path.join(own, 'tmp')];
-    await this.freshDirs(own, [home, tmp]);
+    for (const folder of [home, tmp]) await ownFolder(dir, folder);
+    let socket: string | null = null;
+    if (plan.winePrefix !== undefined) {
+      await ownFolder(dir, plan.winePrefix);
+      socket = await (this.options.wineSocket ?? wineSocketDir)(plan.winePrefix);
+    }
     if (adapter.sandbox?.steam === true && !wine) await this.linkSteamClient(home);
 
     const forbidden = await this.forbiddenPaths();
     const read = new Set<string>();
     for (const root of this.options.system ?? SYSTEM) for (const entry of await allowed(root, forbidden)) if (!forbidden.some((item) => inside(item, entry))) read.add(entry);
     for (const root of await this.programs(adapter, plan, wine)) for (const entry of await allowed(root, forbidden)) read.add(entry);
-    // Wine keeps the socket of its server in /tmp/.wine-<user>, and no variable moves it
-    const write = [dir, ...DEVICES, ...(wine ? ['/tmp'] : [])];
+    const write = [dir, ...DEVICES, ...(socket === null ? [] : [socket])];
     const rules = [...[...read].flatMap((entry) => ['--ro', entry]), ...write.flatMap((entry) => ['--rw', entry])];
 
     const extra: Record<string, string> = { HOME: home, TMPDIR: tmp };
@@ -202,16 +237,7 @@ export class SandboxService {
     return [...out];
   }
 
-  // The server can write here, so a link it left in the place of a folder must not be followed
-  private async freshDirs(own: string, dirs: readonly string[]): Promise<void> {
-    for (const entry of [own, ...dirs]) {
-      const info = await lstat(entry).catch(() => null);
-      if (info !== null && !info.isDirectory()) await rm(entry, { force: true });
-      await mkdir(entry, { recursive: true });
-    }
-  }
-
-  // Where the Steam library of a game looks for its client; the folder is made anew for the same reason
+  // Where the Steam library of a game looks for its client; the folder is made anew, as the server can write here
   private async linkSteamClient(home: string): Promise<void> {
     const steam = path.join(home, '.steam');
     await rm(steam, { recursive: true, force: true });

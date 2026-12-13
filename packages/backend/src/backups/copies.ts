@@ -12,7 +12,7 @@ import { assertFreeSpace, freeBytes, type FreeSpaceReader } from '../lib/disk.js
 import { renameWithRetry } from '../lib/fs-retry.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import { msg } from '../messages.js';
-import { ARCHIVE_NAME, DATABASE_FOLDER, DATABASE_NAME, SAFE_FOLDER, type OffsiteService, type TargetDriver } from './offsite.js';
+import { ARCHIVE_NAME, DATABASE_FOLDER, DATABASE_NAME, SAFE_FOLDER, type OffsiteService, type ServerIndex, type TargetDriver } from './offsite.js';
 import type { BackupService } from './service.js';
 
 // The way back from the backup target: lists the copies there and brings one of them into the local backups, where it
@@ -112,16 +112,20 @@ export class RemoteCopiesService {
   private async nameDeleted(driver: TargetDriver, entries: RemoteServerCopies[]): Promise<void> {
     const unknown = entries.filter((entry) => !entry.exists);
     if (unknown.length === 0) return;
-    const index = await this.options.offsite.serverIndex(driver).catch((error: unknown) => {
-      this.logger.warn({ err: error }, 'The server names on the backup target could not be read');
-      return {};
-    });
-    const named = new Map(Object.entries(index));
+    const named = await this.namesOnTarget(driver);
     for (const entry of unknown) {
       const known = named.get(entry.id);
       entry.game = known?.game ?? null;
       entry.name = known?.name ?? (await this.keptName(entry.id));
     }
+  }
+
+  private async namesOnTarget(driver: TargetDriver): Promise<Map<string, ServerIndex[string]>> {
+    const index: ServerIndex = await this.options.offsite.serverIndex(driver).catch((error: unknown) => {
+      this.logger.warn({ err: error }, 'The server names on the backup target could not be read');
+      return {};
+    });
+    return new Map(Object.entries(index));
   }
 
   private async keptName(serverId: string): Promise<string | null> {
@@ -164,7 +168,7 @@ export class RemoteCopiesService {
       if ((await this.options.backups.findArchive(serverId, input.name))?.present === true) throw new AppError(409, 'BACKUP_COPY_PRESENT', 'This backup is already here.');
       let note = msg('BACKUP_NOTE_FETCHED');
       if (serverId !== input.serverId) {
-        const origin = (await this.options.db.select({ name: servers.name, game: servers.game }).from(servers).where(eq(servers.id, input.serverId)))[0] ?? (await this.options.offsite.serverIndex(driver))[input.serverId];
+        const origin = (await this.options.db.select({ name: servers.name, game: servers.game }).from(servers).where(eq(servers.id, input.serverId)))[0] ?? (await this.namesOnTarget(driver)).get(input.serverId);
         if (origin !== undefined && origin.game !== server.game) throw new AppError(422, 'BACKUP_OTHER_GAME', 'This backup belongs to a server of another game.');
         note = msg('BACKUP_NOTE_FETCHED_FROM', { server: origin?.name ?? (await this.keptName(input.serverId)) ?? input.serverId });
       }
@@ -186,8 +190,8 @@ export class RemoteCopiesService {
         const handle = await open(part, 'r');
         try {
           const head = Buffer.alloc(DATABASE_HEADER.length);
-          await handle.read(head, 0, head.length, 0);
-          if (head.toString('latin1') !== DATABASE_HEADER) throw new AppError(422, 'BACKUP_INVALID', 'The file is not a copy of the WorldFoundry database.');
+          const { bytesRead } = await handle.read(head, 0, head.length, 0);
+          if (bytesRead !== head.length || head.toString('latin1') !== DATABASE_HEADER) throw new AppError(422, 'BACKUP_DATABASE_INVALID', 'The file is not a copy of the WorldFoundry database.');
         } finally {
           await handle.close();
         }
@@ -222,6 +226,8 @@ export class RemoteCopiesService {
       if (file === undefined) throw new AppError(404, 'BACKUP_COPY_MISSING', `The backup target has no file "${name}" any more.`, undefined, { name });
       job.sizeBytes = file.sizeBytes;
       await assertFreeSpace(this.freeSpace, dir, file.sizeBytes + 64 * MIB, 'backup');
+      // shut down while the target was asked: nobody waits for a job that starts now
+      if (this.abort.signal.aborted) throw new AppError(503, 'SHUTTING_DOWN', 'The application is shutting down.');
     } catch (error) {
       this.jobs.splice(this.jobs.indexOf(job), 1);
       throw error;

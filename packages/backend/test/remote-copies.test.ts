@@ -1,6 +1,6 @@
-import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { inspectTarGz, writeTarGz, type TarSource } from '../src/archive/tar.js';
 import { DATABASE_FOLDER, DirectoryTarget, RcloneTarget, SERVER_INDEX, type RcloneRunner } from '../src/backups/offsite.js';
 import { MANIFEST_NAME } from '../src/backups/world.js';
@@ -165,8 +165,27 @@ describe('bringing backups back from the backup target', () => {
 
     const fake = 'worldfoundry-2026-01-01T00-00-00Z.db';
     await writeFile(path.join(nas, DATABASE_FOLDER, fake), 'no database');
-    expect(await fetched(e, { name: fake }, 'database')).toMatchObject({ status: 'failed', localFile: null });
+    expect(await fetched(e, { name: fake }, 'database')).toMatchObject({ status: 'failed', localFile: null, errorRef: { key: 'BACKUP_DATABASE_INVALID' } });
     expect(await readdir(info.directory)).toEqual([`fetched-${name}`]);
+  });
+
+  it('starts nothing when WorldFoundry shuts down while the target is asked', async () => {
+    const { e } = await withTarget();
+    const server = await e.addServer();
+    await seedWorld(e, server.id);
+    const backup = await backupNow(e, server.id);
+    await e.call('DELETE', `/api/servers/${server.id}/backups/${backup.id}`);
+    const service = e.services.remoteCopies;
+    const open = e.services.offsite.open.bind(e.services.offsite);
+    const opened = vi.spyOn(e.services.offsite, 'open').mockImplementation(async () => {
+      const driver = await open();
+      await service.shutdown();
+      return driver;
+    });
+    await expect(service.fetchBackup({ serverId: server.id, name: backup.fileName })).rejects.toMatchObject({ code: 'SHUTTING_DOWN' });
+    opened.mockRestore();
+    expect(await service.listJobs()).toEqual([]);
+    expect(await list(e, server.id)).toEqual([]);
   });
 
   it('keeps a fetched old backup when automatic backups are pruned', async () => {
@@ -202,6 +221,26 @@ describe('the target drivers', () => {
     expect(calls[1]?.[1]).toBe('cloud:wf/srv/a.tar.gz');
   });
 
+  it('rclone: says when the list cannot be read', async () => {
+    await expect(new RcloneTarget('cloud:wf', async () => 'NOTICE: no json').files()).rejects.toMatchObject({ code: 'RCLONE_FAILED' });
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a folder: skips what the system keeps there', async () => {
+    const root = await scratchDir('nas-');
+    for (const name of ['srv', 'lost+found', 'private']) {
+      await mkdir(path.join(root, name));
+      await writeFile(path.join(root, name, 'a'), 'x');
+    }
+    for (const name of ['lost+found', 'private']) await chmod(path.join(root, name), 0);
+    try {
+      expect(await new DirectoryTarget(root).files()).toEqual([{ folder: 'srv', name: 'a', sizeBytes: 1 }]);
+      // asked for this one folder, the reason is said
+      await expect(new DirectoryTarget(root).files('private')).rejects.toMatchObject({ code: 'EACCES' });
+    } finally {
+      for (const name of ['lost+found', 'private']) await chmod(path.join(root, name), 0o700);
+    }
+  });
+
   it('a folder: stops when it is aborted', async () => {
     const root = await scratchDir('nas-');
     await mkdir(path.join(root, 'srv'));
@@ -216,5 +255,9 @@ describe('the target drivers', () => {
     expect(await inspectTarGz(file, limits)).toEqual({ bytes: 3002, topLevel: ['info.json', 'long'], file: Buffer.from('{}') });
     await expect(inspectTarGz(file, { ...limits, maxBytes: 3001 })).rejects.toMatchObject({ code: 'ARCHIVE_TOO_LARGE' });
     await expect(inspectTarGz(file, { ...limits, maxFileBytes: 1 })).rejects.toBeInstanceOf(AppError);
+    // a flood of entries for the folder itself counts as well
+    const flood = path.join(path.dirname(file), 'b.tar.gz');
+    await writeTarGz(flood, Array.from({ length: 40 }, () => ({ kind: 'dir' as const, name: './', mtimeMs: 0, mode: 0o755 })));
+    await expect(inspectTarGz(flood, limits)).rejects.toMatchObject({ code: 'ARCHIVE_TOO_LARGE' });
   });
 });

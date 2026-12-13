@@ -124,6 +124,8 @@ describe('accounts', () => {
     // what decides which program runs stays with the owner
     expect((await env.call('PATCH', `/api/servers/${a.id}`, { extraJvmArgs: '-XX:OnOutOfMemoryError=calc' }, ann)).body).toMatchObject({ error: { code: 'OWNER_ONLY_SETTING' } });
     expect((await env.call('PATCH', `/api/servers/${a.id}`, { javaPath: '/bin/java' }, ann)).body).toMatchObject({ error: { code: 'OWNER_ONLY_SETTING' } });
+    expect((await env.call('PATCH', `/api/servers/${a.id}`, { sandbox: false }, ann)).body).toMatchObject({ error: { code: 'OWNER_ONLY_SANDBOX' } });
+    expect((await env.call('PUT', '/api/system/sandbox', { enabled: false }, ann)).status).toBe(403);
     expect((await env.call('POST', `/api/servers/${a.id}/custom-mods`, undefined, ann)).body).toMatchObject({ error: { code: 'ACCOUNT_FORBIDDEN' } });
     expect((await env.call('DELETE', `/api/servers/${a.id}?confirm=true`, undefined, ann)).body).toMatchObject({ error: { code: 'ACCOUNT_FORBIDDEN' } });
     expect((await env.call('GET', '/api/auth/users', undefined, ann)).status).toBe(403);

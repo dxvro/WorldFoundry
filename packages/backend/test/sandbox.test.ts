@@ -1,11 +1,12 @@
 import { execFile, spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readlink, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readlink, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { SandboxStatus } from '../src/contract.js';
+import { wineLaunch } from '../src/games/asa/proton.js';
 import { GAME_IDS } from '../src/games/types.js';
-import { probeLandlock, SandboxService, type CommandLine, type SandboxOptions } from '../src/process/sandbox.js';
+import { probeLandlock, SandboxService, wineSocketDir, type CommandLine, type SandboxOptions } from '../src/process/sandbox.js';
 import type { SettingsStore } from '../src/settings/store.js';
 import { ServerEnv } from './server-env.js';
 
@@ -51,6 +52,7 @@ beforeEach(async () => {
   await put(path.join(data, 'runtimes', 'proton', 'GE', 'proton'));
   await put(path.join(root, 'etc', 'ssl', 'ca.pem'));
   await put(path.join(root, 'etc', 'hosts'));
+  await mkdir(path.join(root, 'tmp'));
   await put(path.join(root, 'etc', 'worldfoundry', 'worldfoundry.env'), 'AUTH_TOKEN=secret');
   await symlink(path.join(root, 'etc', 'worldfoundry'), path.join(root, 'etc', 'shortcut'));
 });
@@ -65,6 +67,7 @@ const service = (overrides: Partial<SandboxOptions> = {}): SandboxService =>
     protonRoot: path.join(data, 'runtimes', 'proton'),
     system: [path.join(root, 'etc')],
     probe: async () => ({ abi: 8 }),
+    wineSocket: (prefix) => wineSocketDir(prefix, path.join(root, 'tmp')),
     ...overrides,
   });
 
@@ -90,14 +93,18 @@ describe.runIf(process.platform === 'linux')('what an isolated server may see', 
     const steam = parse((await service().prepare({ sandbox: null }, { sandbox: { steam: true } }, dir, { command: 'x', javaPath: null })).wrap({ command: 'x', args: [] }));
     expect(steam.ro.filter((entry) => within(data, entry))).toEqual([path.join(data, 'steamcmd', 'linux64')]);
     expect(await readlink(path.join(dir, '.sandbox', 'home', '.steam', 'sdk64', 'steamclient.so'))).toBe(path.join(data, 'steamcmd', 'linux64', 'steamclient.so'));
-    const wine = parse((await service().prepare({ sandbox: null }, { sandbox: { steam: true } }, dir, { command: 'x', javaPath: null, winePrefix: 'p' })).wrap({ command: 'x', args: [], env: { HOME: 'own' } }));
+    const prefix = path.join(dir, 'proton-prefix', 'pfx');
+    const wine = parse((await service().prepare({ sandbox: null }, { sandbox: { steam: true } }, dir, { command: 'x', javaPath: null, winePrefix: prefix })).wrap({ command: 'x', args: [], env: { HOME: 'own' } }));
     expect(wine.ro).toContain(path.join(data, 'runtimes', 'proton'));
-    expect(wine.rw).toContain('/tmp');
+    // the Wine socket of this server, not the whole temporary folder
+    const info = await stat(prefix);
+    const socket = path.join(root, 'tmp', `.wine-${process.getuid?.()}`, `server-${info.dev.toString(16)}-${info.ino.toString(16)}`);
+    expect(wine.rw.filter((entry) => !entry.startsWith('/dev/'))).toEqual([dir, socket]);
+    expect((await stat(socket)).mode & 0o777).toBe(0o700);
     expect(wine.env['HOME']).toBe('own');
     for (const line of [minecraft, steam, wine]) {
       for (const secret of secrets()) {
-        // the test data itself lies in /tmp
-        expect([...line.ro, ...line.rw].filter((entry) => entry !== '/tmp' && within(entry, secret))).toEqual([]);
+        expect([...line.ro, ...line.rw].filter((entry) => within(entry, secret))).toEqual([]);
       }
     }
   });
@@ -114,6 +121,42 @@ describe.runIf(process.platform === 'linux')('what an isolated server may see', 
     await service().prepare({ sandbox: null }, { sandbox: { steam: true } }, dir, { command: 'x', javaPath: null });
     expect(await readdir(data)).not.toContain('home');
     expect((await readdir(path.join(dir, '.sandbox'))).sort()).toEqual(['home', 'tmp']);
+  });
+
+  it('does not open a folder around something forbidden through a link', async () => {
+    const etc = path.join(root, 'etc');
+    await symlink(etc, path.join(etc, 'itself'));
+    await symlink('/', path.join(etc, 'everything'));
+    await symlink(root, path.join(etc, 'above'));
+    await symlink(path.join(etc, 'ssl'), path.join(etc, 'certificates'));
+    const line = parse((await service().prepare({ sandbox: null }, {}, dir, { command: 'x', javaPath: null })).wrap({ command: 'x', args: [] }));
+    expect([...new Set(line.ro)].sort()).toEqual([path.join(etc, 'hosts'), path.join(etc, 'ssl')]);
+  });
+
+  it('uses no Wine socket folder that is a link', async () => {
+    await symlink(data, path.join(root, 'tmp', `.wine-${process.getuid?.()}`));
+    const prefix = path.join(dir, 'proton-prefix', 'pfx');
+    await mkdir(prefix, { recursive: true });
+    expect(await wineSocketDir(prefix, path.join(root, 'tmp'))).toBeNull();
+  });
+
+  it('does not leave the server folder through links when it prepares Wine', async () => {
+    const outside = path.join(data, 'outside');
+    await put(path.join(outside, 'steamclient.so'), 'untouched');
+    await put(path.join(outside, 'sdk64', 'steamclient.so'), 'untouched');
+    const proton = path.join(data, 'runtimes', 'proton', 'GE', 'proton');
+    const launch = (): Promise<void> => wineLaunch(proton, dir, path.join(data, 'steamcmd'), async () => undefined).prepare();
+    for (const link of [['proton-home'], ['proton-home', '.steam'], ['proton-home', '.steam', 'sdk64'], ['proton-prefix'], ['proton-prefix', 'pfx']]) {
+      const place = path.join(dir, ...link);
+      await rm(place, { recursive: true, force: true });
+      await mkdir(path.dirname(place), { recursive: true });
+      await symlink(outside, place);
+      await launch();
+      expect((await lstat(place)).isDirectory(), link.join('/')).toBe(true);
+    }
+    expect((await readdir(outside)).sort()).toEqual(['sdk64', 'steamclient.so']);
+    expect((await lstat(path.join(outside, 'steamclient.so'))).isFile()).toBe(true);
+    expect((await lstat(path.join(outside, 'sdk64', 'steamclient.so'))).isFile()).toBe(true);
   });
 
   it('follows the setting, and the choice of the server before it', async () => {

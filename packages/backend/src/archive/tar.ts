@@ -393,7 +393,11 @@ export async function inspectTarGz(archive: string, options: ExtractLimits & { f
       if (header === null) break;
       const { type, name, size } = header;
       const folder = type === '5';
-      if (folder && isRootEntry(name)) continue;
+      if (folder && isRootEntry(name)) {
+        if (size !== 0) throw corrupt();
+        guard.countOverhead(0);
+        continue;
+      }
       if (!folder && type !== '0' && type !== '\0' && type !== '7') throw unsafeEntry(name, 'only files and folders are allowed');
       if (folder && size !== 0) throw corrupt();
       guard.count(size);

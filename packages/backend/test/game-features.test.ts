@@ -65,7 +65,7 @@ describe('starting a Windows server through Proton\'s Wine', () => {
     await mkdir(path.join(steam, 'linux64'), { recursive: true });
     await writeFile(path.join(steam, 'linux64', 'steamclient.so'), '');
     await launch.prepare();
-    expect(calls).toEqual(['wine wineboot', 'wine reg', 'wineserver -w']);
+    expect(calls).toEqual(['wine wineboot', 'wineserver -w', 'wine reg', 'wineserver -w']);
     expect(await readlink(path.join(server, 'proton-home', '.steam', 'sdk64', 'steamclient.so'))).toBe(path.join(steam, 'linux64', 'steamclient.so'));
     // the next start finds everything in place
     calls.length = 0;

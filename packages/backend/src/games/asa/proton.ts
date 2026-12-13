@@ -6,7 +6,7 @@ import { AppError } from '../../http/errors.js';
 import { msg } from '../../messages.js';
 import { downloadToTmp, fetchAllowed } from '../../mods/downloader.js';
 import { childEnv } from '../../process/child-env.js';
-import type { CommandWrap } from '../../process/sandbox.js';
+import { ownFolder, type CommandWrap } from '../../process/sandbox.js';
 import { exists } from '../steam-game.js';
 import type { InstallContext } from '../types.js';
 
@@ -99,13 +99,13 @@ export const winePaths = (protonScript: string): { wine: string; wineserver: str
   return { wine: path.join(bin, 'wine'), wineserver: path.join(bin, 'wineserver') };
 };
 
-export type WineRunner = (command: string, args: string[], env: Record<string, string>, timeoutMs: number) => Promise<void>;
+export type WineRunner = (command: string, args: string[], env: Record<string, string>, timeoutMs: number, label?: string) => Promise<void>;
 
-const runWineTool: WineRunner = (command, args, env, timeoutMs) =>
+const runWineTool: WineRunner = (command, args, env, timeoutMs, label = `${path.basename(command)} ${args[0] ?? ''}`) =>
   new Promise((resolve, reject) => {
     execFile(command, args, { env: childEnv(env), timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, _stdout, stderr) => {
       if (error === null) resolve();
-      else reject(new AppError(500, 'PROTON_PREFIX_FAILED', `Wine could not prepare the Windows environment of the server (${path.basename(command)} ${args[0] ?? ''}): ${String(stderr).trim().split('\n').slice(-3).join(' ') || error.message}`));
+      else reject(new AppError(500, 'PROTON_PREFIX_FAILED', `Wine could not prepare the Windows environment of the server (${label}): ${String(stderr).trim().split('\n').slice(-3).join(' ') || error.message}`));
     });
   });
 
@@ -131,21 +131,26 @@ export function wineLaunch(protonScript: string, serverDir: string, steamcmdDir:
   const prepare = async (wrap: CommandWrap = (line) => line): Promise<void> => {
     const runIn = (command: string, args: string[], timeoutMs: number): Promise<void> => {
       const line = wrap({ command, args, env });
-      return run(line.command, line.args, line.env ?? {}, timeoutMs);
+      // isolated, the command itself is the launcher
+      return run(line.command, line.args, line.env ?? {}, timeoutMs, `${path.basename(command)} ${args[0] ?? ''}`);
     };
     const steamclient = path.join(steamcmdDir, 'linux64', 'steamclient.so');
     if (!(await exists(steamclient))) {
       throw new AppError(409, 'PROTON_STEAMCLIENT_MISSING', `The server needs steamclient.so from SteamCMD (${steamclient}). Please start the installation again.`);
     }
     const sdk = path.join(home, '.steam', 'sdk64');
-    await mkdir(sdk, { recursive: true });
+    await ownFolder(serverDir, sdk);
     const link = path.join(sdk, 'steamclient.so');
     if ((await readlink(link).catch(() => null)) !== steamclient) {
       await rm(link, { force: true });
       await symlink(steamclient, link);
     }
-    await mkdir(prefix, { recursive: true });
-    if (!(await exists(path.join(prefix, 'system.reg')))) await runIn(wine, ['wineboot', '--init'], 5 * 60_000);
+    await ownFolder(serverDir, prefix);
+    if (!(await exists(path.join(prefix, 'system.reg')))) {
+      await runIn(wine, ['wineboot', '--init'], 5 * 60_000);
+      // isolated, every command has its own sandbox: the next one must not use the Wine server of this one
+      await runIn(wineserver, ['-w'], 60_000);
+    }
     const userReg = await readFile(path.join(prefix, 'user.reg'), 'utf8').catch(() => '');
     if (!NULL_DRIVER.test(userReg)) await runIn(wine, ['reg', 'add', 'HKCU\\Software\\Wine\\Drivers', '/v', 'Graphics', '/d', 'null', '/f'], 2 * 60_000);
     // the registry is written to disk once the Wine server of the prefix has ended
