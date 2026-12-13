@@ -33,7 +33,7 @@ export interface GamePort {
 
 // The static facts of a game: what the interface shows before a server exists, and what the legal pages print.
 // Parts of the server API that only some games have; the name is the path part after /api/servers/:id/
-export const GAME_FEATURES = ['properties', 'players', 'world', 'mods', 'curseforge', 'icon', 'version'] as const;
+export const GAME_FEATURES = ['properties', 'players', 'world', 'mods', 'curseforge', 'icon', 'version', 'modpack'] as const;
 export type GameFeature = (typeof GAME_FEATURES)[number];
 
 export interface GameDefinition {
@@ -81,6 +81,8 @@ export interface InstallContext {
   log: (line: string) => void;
   // live progress for the interface
   progress: (phase: string, percent: number | null, message: Text) => void;
+  // true during a modpack update that already applied the pack files and only needs the loader reinstalled
+  skipModpack?: boolean;
 }
 
 // Work that has to finish before the process can be started (Minecraft: a missing Java runtime is downloaded).

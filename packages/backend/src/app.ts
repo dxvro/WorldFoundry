@@ -125,7 +125,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerServerRoutes(app, context);
   registerPlayerRoutes(app, context);
   registerModRoutes(app, services.mods, services);
-  registerModpackRoutes(app, services.modpacks);
+  registerModpackRoutes(app, services.modpacks, services.modpackUpdates);
   registerCurseForgeRoutes(app, services.curseforge, services.mods);
   registerConfigFileRoutes(app, services.configFiles);
   registerWorkshopRoutes(app, services.workshop);
@@ -200,6 +200,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     await services.backups.shutdown();
     await services.offsite.idle();
     services.java.shutdown();
+    await services.modpackUpdates.shutdown();
     await services.install.shutdown();
   });
 

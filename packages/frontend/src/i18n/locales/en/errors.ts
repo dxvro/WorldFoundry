@@ -260,6 +260,13 @@ export const errors = {
     THUNDERSTORE_TOO_MANY: 'The mod needs too many dependencies to install them at once.',
     THUNDERSTORE_PAGE_NOT_FOUND: 'There are no more results.',
     MODPACK_VERSION_MISMATCH: 'The version does not belong to this modpack.',
+    SERVER_NOT_MODPACK: 'This server was not created from a modpack.',
+    MODPACK_UPDATE_IN_PROGRESS: 'A modpack update of this server is already running.',
+    MODPACK_VERSION_UNCHANGED: (p: Details) =>
+      text(opt(p, 'version')) === undefined
+        ? 'The server already runs this version of the modpack.'
+        : `The server already runs version ${p.version} of this modpack.`,
+    MODPACK_UPDATE_ABORTED: 'The modpack update was cancelled.',
     SERVER_ICON_INVALID: (p: Details) =>
       p.reason === 'size'
         ? `The server icon must be 64 × 64 pixels${num(p.width) === undefined ? '' : ` (this one is ${String(p.width)} × ${String(p.height)})`}.`

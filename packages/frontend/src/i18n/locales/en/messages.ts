@@ -208,6 +208,7 @@ export const messages: MessageTexts = {
   BACKUP_NOTE_BEFORE_RESTORE: (p) => `Created automatically before restoring ${p.fileName}.`,
   BACKUP_NOTE_BEFORE_IMPORT: 'Created automatically before the world was replaced by an import.',
   BACKUP_NOTE_BEFORE_VERSION: (p) => `Created automatically before the change from Minecraft ${p.from} to ${p.to}.`,
+  BACKUP_NOTE_BEFORE_MODPACK: (p) => `Created automatically before updating modpack ${p.name} from ${p.from} to ${p.to}.`,
   GAME_IMPORT_NOTE: (p) => `Imported from ${p.fileName}.`,
   GAME_IMPORT_FIRST_OF_SEVERAL: (p) => `The file holds ${p.count} worlds; "${p.name}" was imported.`,
   GAME_IMPORT_ZOMBOID_SETTINGS_KEPT: 'The server settings of this server were kept; the save (and the player database, if it was included) was imported.',
@@ -239,6 +240,9 @@ export const messages: MessageTexts = {
   INSTALL_DONE: 'Installation finished',
   MODPACK_STEP_FILES: (p) => `Modpack: ${p.done} of ${p.total} files`,
   MODPACK_STEP_OVERRIDES: 'Modpack: copying settings and files',
+  MODPACK_UPDATE_FAILED_REASON: (p) => `The modpack update failed: ${p.reason}`,
+  MODPACK_UPDATE_ROLLED_BACK: (p) => `The modpack update failed and was rolled back to the previous state: ${p.reason}`,
+  MODPACK_SCAN_WARN: 'The mod list could not be scanned automatically; it will be scanned when the Mods page is opened.',
   VRISING_LOG_FILE: (p) => `The server writes its log to ${p.file}; the console shows the answers to RCON commands.`,
   VALHEIM_BEPINEX_ACTIVE: 'BepInEx is installed: the server starts with its Thunderstore mods.',
   // ---- managed Java runtimes ----

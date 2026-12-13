@@ -232,6 +232,7 @@ const TEMPLATES = {
   BACKUP_NOTE_BEFORE_RESTORE: (p: { fileName: string }) => `Created automatically before restoring ${p.fileName}.`,
   BACKUP_NOTE_BEFORE_IMPORT: () => 'Created automatically before the world was replaced by an import.',
   BACKUP_NOTE_BEFORE_VERSION: (p: { from: string; to: string }) => `Created automatically before the change from Minecraft ${p.from} to ${p.to}.`,
+  BACKUP_NOTE_BEFORE_MODPACK: (p: { name: string; from: string; to: string }) => `Created automatically before updating modpack ${p.name} from ${p.from} to ${p.to}.`,
   BACKUP_RESTORING: () => 'Restoring backup ...',
   BACKUP_SAVING: () => 'Saving the world for the backup ...',
   BACKUP_RESTART_STOPPING: () => 'Stopping the server for the backup. It starts again afterwards ...',
@@ -268,6 +269,9 @@ const TEMPLATES = {
   INSTALL_DONE: () => 'Installation finished',
   MODPACK_STEP_FILES: (p: { done: number; total: number }) => `Modpack: ${p.done} of ${p.total} files`,
   MODPACK_STEP_OVERRIDES: () => 'Modpack: copying settings and files',
+  MODPACK_UPDATE_FAILED_REASON: (p: { reason: Msg }) => `The modpack update failed: ${p.reason.text}`,
+  MODPACK_UPDATE_ROLLED_BACK: (p: { reason: Msg }) => `The modpack update failed and was rolled back to the previous state: ${p.reason.text}`,
+  MODPACK_SCAN_WARN: () => 'The mod list could not be scanned automatically; it will be scanned when the Mods page is opened.',
   VRISING_LOG_FILE: (p: { file: string }) => `The server writes its log to ${p.file}; the console shows the answers to RCON commands.`,
   VALHEIM_BEPINEX_ACTIVE: () => 'BepInEx is installed: the server starts with its Thunderstore mods.',
   // ---- managed Java runtimes ----
@@ -353,6 +357,7 @@ export interface ErrorParamsMap {
   INSTALLER_TIMEOUT: { minutes: number; output: string };
   MODPACK_INVALID: { detail: string };
   MODPACK_LOADER_UNSUPPORTED: { loader: string };
+  MODPACK_VERSION_UNCHANGED: { version: string };
   SERVER_ICON_INVALID: { reason: 'not-png' | 'size'; width?: number; height?: number };
 }
 type ParamsOf<K extends MessageKey> = Parameters<Templates[K]>[0];

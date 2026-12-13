@@ -32,7 +32,10 @@ import type {
   ModLogEntry,
   ModView,
   ModpackSearchResponse,
+  ModpackUpdateJob,
+  ModpackUpdatePreview,
   ModpackVersionDto,
+  ServerModpackVersionsResponse,
   NetworkInput,
   NetworkState,
   NotificationLastResult,
@@ -230,6 +233,14 @@ export const serversApi = {
     (await request<{ job: VersionJob }>(`${server(id)}/version`, { method: 'POST', body: input })).job,
   versionJob: async (id: string, signal?: AbortSignal): Promise<VersionJob | null> =>
     (await request<{ job: VersionJob | null }>(`${server(id)}/version/job`, signal === undefined ? {} : { signal })).job,
+  modpackVersions: (id: string, signal?: AbortSignal): Promise<ServerModpackVersionsResponse> =>
+    request(`${server(id)}/modpack/versions`, signal === undefined ? {} : { signal }),
+  modpackPreview: async (id: string, versionId: string, signal?: AbortSignal): Promise<ModpackUpdatePreview> =>
+    (await request<{ preview: ModpackUpdatePreview }>(`${server(id)}/modpack/preview`, { method: 'POST', body: { versionId }, ...(signal === undefined ? {} : { signal }) })).preview,
+  modpackUpdate: async (id: string, versionId: string): Promise<ModpackUpdateJob> =>
+    (await request<{ job: ModpackUpdateJob }>(`${server(id)}/modpack/update`, { method: 'POST', body: { versionId } })).job,
+  modpackJob: async (id: string, signal?: AbortSignal): Promise<ModpackUpdateJob | null> =>
+    (await request<{ job: ModpackUpdateJob | null }>(`${server(id)}/modpack/job`, signal === undefined ? {} : { signal })).job,
 };
 
 export const modpacksApi = {

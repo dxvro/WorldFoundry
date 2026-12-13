@@ -51,6 +51,7 @@ import type { ModrinthApi } from './modrinth/types.js';
 import { NetworkService } from './network/service.js';
 import { NotifyService } from './notify/service.js';
 import { ModpackService } from './modpacks/service.js';
+import { ModpackUpdateService } from './modpacks/update.js';
 import { defaultDownloaderOptions } from './mods/downloader.js';
 import type { NetworkDefaults } from './network/settings.js';
 import { RestartService } from './system/restart.js';
@@ -185,6 +186,7 @@ export interface Services {
   players: PlayersService;
   mods: ModService;
   modpacks: ModpackService;
+  modpackUpdates: ModpackUpdateService;
   backups: BackupService;
   // copies of the backups on a NAS folder or an rclone remote, and the daily copy of the database
   offsite: OffsiteService;
@@ -423,6 +425,9 @@ export function createServices(options: ServiceOptions): Services {
     modUpdates: (id) => modWatch.summary(id),
     ...(options.totalMemoryMb === undefined ? {} : { totalMemoryMb: options.totalMemoryMb }),
   });
+  const tmpDir = path.join(config.dataDir, 'tmp');
+  // mutual exclusion hook: version change and modpack update never run at once on one server
+  const busyHooks: { modpackUpdates?: ModpackUpdateService } = {};
   const versions = new VersionChangeService({
     db,
     serversDir: config.serversDir,
@@ -435,8 +440,26 @@ export function createServices(options: ServiceOptions): Services {
     mods,
     servers,
     logger,
+    isModpackUpdateBusy: (id) => busyHooks.modpackUpdates?.isBusy(id) ?? false,
     ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
   });
+  const modpackUpdates = new ModpackUpdateService({
+    db,
+    serversDir: config.serversDir,
+    tmpDir: path.join(tmpDir, 'modpack'),
+    lock,
+    bus,
+    catalog,
+    install,
+    manager,
+    backups,
+    modpacks,
+    modrinth: options.modrinth,
+    downloader: options.downloader ?? defaultDownloaderOptions(),
+    isVersionChangeBusy: (id) => versions.isBusy(id),
+    logger,
+  });
+  busyHooks.modpackUpdates = modpackUpdates;
   const properties = new PropertiesService({ db, serversDir: config.serversDir, lock, guard: manager });
   const players = new PlayersService({
     db,
@@ -459,7 +482,6 @@ export function createServices(options: ServiceOptions): Services {
     ...options.authOptions,
     ...(timings.loginFailureDelayMs === undefined ? {} : { failureDelayMs: timings.loginFailureDelayMs }),
   });
-  const tmpDir = path.join(config.dataDir, 'tmp');
   const exportsService = new ExportService({
     db,
     serversDir: config.serversDir,
@@ -518,7 +540,7 @@ export function createServices(options: ServiceOptions): Services {
     currentVersion: readVersion(),
     preflight: async () => {
       const installing = await db.select({ id: serversTable.id }).from(serversTable).where(eq(serversTable.installState, 'installing')).limit(1);
-      if (installing.length > 0) return msg('UPDATE_WAIT_INSTALL');
+      if (installing.length > 0 || modpackUpdates.isAnyBusy()) return msg('UPDATE_WAIT_INSTALL');
       const running = await db.select({ id: backupsTable.id }).from(backupsTable).where(eq(backupsTable.status, 'running')).limit(1);
       if (running.length > 0) return msg('UPDATE_WAIT_BACKUP');
       if (java.activeInstalls().length > 0) return msg('UPDATE_WAIT_JAVA');
@@ -594,5 +616,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, secrets, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, users, activity, offsite, exports: exportsService, imports, gameWorlds, customMods };
+  return { lock, bus, secrets, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, users, activity, offsite, exports: exportsService, imports, gameWorlds, customMods };
 }

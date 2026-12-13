@@ -60,7 +60,7 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 
 ## Changing the Minecraft version
 
-Only for Minecraft servers that were not created from a modpack (`409 VERSION_CHANGE_MODPACK`; the modpack decides the version) and only while the server is stopped (`409 SERVER_RUNNING`).
+Only for Minecraft servers that were not created from a modpack (`409 VERSION_CHANGE_MODPACK`; modpack servers are updated through [Modpacks](#modpacks)) and only while the server is stopped (`409 SERVER_RUNNING`).
 
 - `GET /version/preview?mcVersion=` answers `{ preview: { mcVersion, loader, loaderVersion, currentMcVersion, worldVersion, worldOrder, mods, modrinthAvailable } }`. `worldVersion` is the version that last saved the world (from `level.dat`), `worldOrder` compares it with the target: `older`, `same`, `newer` (a downgrade) or `unknown`. `mods` lists every installed mod with `status`: `ok` (the installed file supports the version), `update` (Modrinth has a version of it, `newVersionNumber`), `missing` (Modrinth has none), `dependent` (needs a missing mod, named in `requires`), `unknown` (not from Modrinth).
 - `POST /version` checks the request and answers `202 { job }`; the work runs in the background. A world saved by a newer version than the target is refused with `409 VERSION_DOWNGRADE`, the version the server already runs with `409 VERSION_UNCHANGED`.
@@ -77,6 +77,12 @@ A Minecraft server can be created from a modpack on Modrinth (the `.mrpack` form
 - `GET /api/modpacks/:projectId/versions`: the versions with their loaders and Minecraft versions; `supported: false` for versions WorldFoundry cannot run (Quilt)
 - `POST /api/servers` with `modpack: { projectId, versionId }`: downloads the pack (SHA-512 and size checked) and reads `modrinth.index.json`. Loader, Minecraft version and loader version come from the pack. The answer is `201` as usual; the installation installs the loader first, then every file the server needs (files marked `env.server: "unsupported"` are skipped, each one checked against its SHA-512 and size, downloads only from `cdn.modrinth.com`, `github.com`, `raw.githubusercontent.com` and `gitlab.com`), then copies `overrides/` and `server-overrides/` over the server folder. Paths that would leave the server folder are refused. Afterwards the mods are scanned, so the mod list knows them as Modrinth projects (updates, dependencies).
 - `server.modpack` in every server answer: `{ projectId, versionId, title, versionNumber, iconUrl }`, or `null`.
+- Updating a modpack server (only while stopped, not installing/backing up, same permissions as in-place version change):
+  - `GET /api/servers/:serverId/modpack/versions`: `{ modpack, installedVersionId, versions, hasNewer, latestVersion }`
+  - `POST /api/servers/:serverId/modpack/preview` with `{ versionId }`: `{ preview }` with loader/Minecraft change, world downgrade check (`worldVersion`, `worldOrder`), `modsAdded`, `modsUpdated`, `modsRemoved`, `modsSkippedRemovedByUser`, file counts, `keptUserFiles` and `rebuiltManifest`
+  - `POST /api/servers/:serverId/modpack/update` with `{ versionId }`: checks world compatibility (`409 VERSION_DOWNGRADE`) and starts a background three-way update (`202 { job }`), staging and verifying all downloads in `.modpack/` before creating a safety backup (world + configuration + `mods_backup/`), applying changes (keeping user-modified configs and writing `<name>.new`, preserving disabled/removed mods, never overwriting/removing worlds, `server.properties`, `eula.txt`, `ops.json`, `whitelist.json`, `banned-*.json`), reinstalling the loader if Minecraft/loader changed, scanning mods, and rolling back on error. Servers without `.worldfoundry/modpack-manifest.json` rebuild the old manifest from the previous `.mrpack`.
+  - `GET /api/servers/:serverId/modpack/job`: `{ job: { serverId, status, phase, progress, result, error, errorRef, rolledBack } }` or `{ job: null }`
+  - Errors: `409 SERVER_NOT_MODPACK`, `409 MODPACK_UPDATE_IN_PROGRESS`, `409 MODPACK_VERSION_UNCHANGED`, `500 MODPACK_UPDATE_ABORTED`, `409 VERSION_DOWNGRADE`, `409 SERVER_RUNNING`, `422 MODPACK_VERSION_MISMATCH`, `422 MODPACK_LOADER_UNSUPPORTED`, `422 ARCHIVE_UNSAFE`.
 
 Players need the same pack in their launcher, for example the Modrinth App.
 

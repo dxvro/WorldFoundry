@@ -16,20 +16,26 @@ import { scanServer } from '../mods/scanner.js';
 import type { ModrinthApi, Version, VersionFile } from '../modrinth/types.js';
 import type { InstallContext } from '../games/types.js';
 import type { ModpackHit, ModpackRef, ModpackSearchResponse, ModpackVersionDto } from './types.js';
-import { MRPACK_DOWNLOAD_HOSTS, OVERRIDE_DIRS, packTarget, readPackIndex, serverFiles, type PackFile, type PackTarget } from './mrpack.js';
+import { MRPACK_DOWNLOAD_HOSTS, OVERRIDE_DIRS, packTarget, readPackIndex, serverFiles, type PackFile, type PackIndex, type PackTarget } from './mrpack.js';
+import { collectPackInventory, manifestFromInventory, readManifest, writeManifest } from './manifest.js';
 
 // Folder inside the server directory that holds the pack while the server is created and installed
 export type { ModpackHit, ModpackRef, ModpackSearchResponse, ModpackVersionDto };
 
 export const PACK_DIR = '.modpack';
-const PACK_FILE = 'pack.mrpack';
-const DOWNLOAD_CONCURRENCY = 4;
-const MAX_PACK_BYTES = 2 * 1024 * 1024 * 1024;
-const MAX_OVERRIDE_ENTRIES = 50_000;
+export const PACK_FILE = 'pack.mrpack';
+export const DOWNLOAD_CONCURRENCY = 4;
+export const MAX_PACK_BYTES = 2 * 1024 * 1024 * 1024;
+export const MAX_OVERRIDE_ENTRIES = 50_000;
 
 export interface PreparedPack {
   ref: ModpackRef;
   target: PackTarget;
+}
+
+export interface DownloadedPack extends PreparedPack {
+  archive: string;
+  index: PackIndex;
 }
 
 export interface ModpackServiceOptions {
@@ -119,8 +125,8 @@ export class ModpackService {
       }));
   }
 
-  // Downloads the pack of a new server into <dir>/.modpack and reads which loader and versions it needs.
-  async prepare(projectId: string, versionId: string, dir: string, signal?: AbortSignal): Promise<PreparedPack> {
+  // Downloads a .mrpack archive into `targetDir` and reads its index and target loader/versions.
+  async downloadPackArchive(projectId: string, versionId: string, targetDir: string, signal?: AbortSignal): Promise<DownloadedPack> {
     const { modrinth } = this.options;
     const version = await modrinth.getVersion(versionId);
     if (version.project_id !== projectId) throw new AppError(422, 'MODPACK_VERSION_MISMATCH', 'The version does not belong to this modpack.');
@@ -130,8 +136,7 @@ export class ModpackService {
     if (file === undefined) throw new AppError(422, 'MODPACK_INVALID', 'The modpack is not a valid Modrinth modpack (no .mrpack file).', undefined, { detail: 'no .mrpack file' });
     if (file.size > MAX_PACK_BYTES) throw new AppError(422, 'ARCHIVE_TOO_LARGE', 'The archive is larger than allowed.', undefined, { maxMb: MAX_PACK_BYTES / 1024 / 1024 });
 
-    const packDir = path.join(dir, PACK_DIR);
-    await mkdir(packDir, { recursive: true });
+    await mkdir(targetDir, { recursive: true });
     const part = await downloadToTmp(
       {
         url: file.url,
@@ -142,16 +147,30 @@ export class ModpackService {
         allowedHosts: ['cdn.modrinth.com'],
         requireZip: true,
       },
-      packDir,
+      targetDir,
       { ...this.options.downloader, ...(signal === undefined ? {} : { signal }) },
     );
-    const target = path.join(packDir, PACK_FILE);
-    await rename(part, target);
-    const index = await readPackIndex(target);
+    const archive = path.join(targetDir, PACK_FILE);
+    await rename(part, archive);
+    const index = await readPackIndex(archive);
     return {
+      archive,
+      index,
       target: packTarget(index),
       ref: { projectId: project.id, versionId: version.id, title: project.title, versionNumber: version.version_number, iconUrl: allowedImageUrl(project.icon_url) },
     };
+  }
+
+  // Downloads the pack of a new server into <dir>/.modpack and reads which loader and versions it needs.
+  async prepare(projectId: string, versionId: string, dir: string, signal?: AbortSignal): Promise<PreparedPack> {
+    const { target, ref } = await this.downloadPackArchive(projectId, versionId, path.join(dir, PACK_DIR), signal);
+    return { target, ref };
+  }
+
+  // The manifest is written after the last file of a pack, so a matching one means that the pack is complete
+  async isInPlace(dir: string, ref: ModpackRef): Promise<boolean> {
+    const stored = await readManifest(dir).catch(() => null);
+    return stored !== null && stored.manifest.projectId === ref.projectId && stored.manifest.versionId === ref.versionId;
   }
 
   // Puts the files of the pack into an installed server: the downloads, then overrides/ and server-overrides/.
@@ -173,7 +192,8 @@ export class ModpackService {
     progress('modpack', 0, msg('MODPACK_STEP_FILES', { done, total: files.length }));
     await mapLimit(files, DOWNLOAD_CONCURRENCY, async (file) => {
       signal.throwIfAborted();
-      await this.downloadFile(file, dir, tmpDir, downloader);
+      const { target } = resolveEntry(dir, file.path);
+      await this.downloadPackFile(file, target, tmpDir, downloader);
       done++;
       progress('modpack', Math.min(99, Math.floor((done / Math.max(1, files.length)) * 100)), msg('MODPACK_STEP_FILES', { done, total: files.length }));
     });
@@ -182,6 +202,7 @@ export class ModpackService {
     progress('modpack', null, msg('MODPACK_STEP_OVERRIDES'));
     const unpacked = path.join(packDir, 'unpacked');
     await extractZip(archive, unpacked, { maxBytes: MAX_PACK_BYTES * 2, maxEntries: MAX_OVERRIDE_ENTRIES, checkpoint: () => signal.throwIfAborted() });
+    const inventory = await collectPackInventory(index, unpacked, dir);
     for (const name of OVERRIDE_DIRS) {
       const source = path.join(unpacked, name);
       if (!(await exists(source))) continue;
@@ -193,6 +214,8 @@ export class ModpackService {
       }
       log(`Copied ${name}/ (${count} entries)`);
     }
+    // Remember every file this pack placed so future modpack updates can do a three-way merge.
+    await writeManifest(dir, manifestFromInventory(ref, inventory));
     await rm(packDir, { recursive: true, force: true }).catch(() => undefined);
 
     // registers the mods, so the mod list knows them as Modrinth projects (updates, dependencies)
@@ -208,8 +231,8 @@ export class ModpackService {
     }
   }
 
-  private async downloadFile(file: PackFile, dir: string, tmpDir: string, downloader: DownloaderOptions): Promise<void> {
-    const { target } = resolveEntry(dir, file.path);
+  // Downloads and SHA-512-verifies one file from modrinth.index.json into `target`.
+  async downloadPackFile(file: PackFile, target: string, tmpDir: string, downloader: DownloaderOptions): Promise<void> {
     let lastError: unknown = null;
     for (const url of file.downloads) {
       try {

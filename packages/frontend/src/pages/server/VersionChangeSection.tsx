@@ -8,11 +8,19 @@ import { Link, serverPath } from '../../lib/router';
 import type { ModCompatibility, RuntimeStatus, ServerView, VersionChangeMode, VersionChangePreview, VersionJob } from '../../lib/types';
 import { useQuery } from '../../lib/useQuery';
 import { useLive } from '../../live/LiveProvider';
+import { ModpackUpdateSection } from './ModpackUpdateSection';
 
 const POLL_MS = 1500;
 
-// Moving a Minecraft server to another version, or creating a copy of it on another version
+// Moving a Minecraft server to another version, or updating its Modrinth modpack
 export function VersionChangeSection({ server, status }: { server: ServerView; status: RuntimeStatus }): ReactNode {
+  if (server.modpack !== null) {
+    return <ModpackUpdateSection server={server} modpack={server.modpack} status={status} />;
+  }
+  return <PlainVersionChangeSection server={server} status={status} />;
+}
+
+function PlainVersionChangeSection({ server, status }: { server: ServerView; status: RuntimeStatus }): ReactNode {
   const { t } = useI18n();
   const v = t.config.version;
   // creating a copy creates a new server: only the owner may do that

@@ -26,10 +26,36 @@ import type { ConsoleLine, RuntimeStatus } from './process/types.js';
 import type { PropertiesPatch, TypedProperties } from './properties/typed.js';
 import type { CreateServerInput, UpdateServerInput } from './servers/schemas.js';
 import type { RestartSchedule } from './restarts/types.js';
-import type { ModpackHit, ModpackRef, ModpackSearchResponse, ModpackVersionDto } from './modpacks/types.js';
+import type {
+  ModpackHit,
+  ModpackKeptFilePreview,
+  ModpackModChange,
+  ModpackRef,
+  ModpackSearchResponse,
+  ModpackUpdateJob,
+  ModpackUpdatePhase,
+  ModpackUpdatePreview,
+  ModpackUpdateProgress,
+  ModpackUpdateResult,
+  ModpackVersionDto,
+  ServerModpackVersionsResponse,
+} from './modpacks/types.js';
 import type { InstallMode, LatestRelease, SystemUpdateState, UpdateHistoryEntry, UpdatePhase, UpdatePlan, UpdateProgress } from './update/types.js';
 
-export type { ModpackHit, ModpackRef, ModpackSearchResponse, ModpackVersionDto };
+export type {
+  ModpackHit,
+  ModpackKeptFilePreview,
+  ModpackModChange,
+  ModpackRef,
+  ModpackSearchResponse,
+  ModpackUpdateJob,
+  ModpackUpdatePhase,
+  ModpackUpdatePreview,
+  ModpackUpdateProgress,
+  ModpackUpdateResult,
+  ModpackVersionDto,
+  ServerModpackVersionsResponse,
+};
 export type {
   AppEvent,
   BackupKind,

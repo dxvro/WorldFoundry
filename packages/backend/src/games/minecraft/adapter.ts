@@ -37,7 +37,7 @@ export interface MinecraftAdapterOptions {
   // saves a port found in server.properties into the server row
   savePort: (serverId: string, port: number) => Promise<void>;
   // puts the files of a Modrinth modpack into the server after the loader is installed
-  modpacks?: Pick<ModpackService, 'install'>;
+  modpacks?: Pick<ModpackService, 'install' | 'isInPlace'>;
   logger?: Logger;
 }
 
@@ -160,10 +160,13 @@ export class MinecraftAdapter implements GameAdapter {
     }
     log(`Start file: ${launch.kind === 'jar' ? launch.jar : launch.unixFile}`);
     const pack = parseModpackRef(server.modpack);
-    if (pack !== null) {
+    if (pack !== null && ctx.skipModpack !== true) {
       if (this.options.modpacks === undefined) throw new AppError(500, 'INTERNAL_ERROR', 'Modpacks are not available.');
       checkAborted();
-      await this.options.modpacks.install(server, pack, ctx);
+      // the files of this pack version are already in place (an update was cut off while it installed the loader):
+      // unpacking them again would overwrite the user's changed settings
+      if (await this.options.modpacks.isInPlace(ctx.dir, pack)) log(`Modpack ${pack.title} ${pack.versionNumber}: the files are already in place`);
+      else await this.options.modpacks.install(server, pack, ctx);
     }
     return { launchSpec: serializeLaunchSpec(launch), requiredJavaMajor: plan.requiredJavaMajor, loaderVersion: plan.loaderVersion };
   }

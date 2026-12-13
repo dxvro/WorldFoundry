@@ -38,7 +38,7 @@ The interface needs no internet access: fonts are bundled and there are no CDN s
 
 | Game | Server files | Tabs besides console and configuration | Notes |
 | --- | --- | --- | --- |
-| Minecraft: Java Edition | Official source of the loader | World settings, Players, Mods, Mod Store (Modrinth, CurseForge with your own API key), Backups | Backups also while the server runs. Move to another Minecraft version, or a copy on it (Settings). Automatic search for mod updates. |
+| Minecraft: Java Edition | Official source of the loader | World settings, Players, Mods, Mod Store (Modrinth, CurseForge with your own API key), Backups | Backups also while the server runs. Move to another Minecraft version, create a copy on it, or update an installed Modrinth modpack with a three-way preview and automatic safety backup (Configuration). Automatic search for mod updates. |
 | Project Zomboid | SteamCMD (app 380870) | Settings files, Players, Steam Workshop, Backups | Admin password for the game is created by WorldFoundry. Backups also while the server runs (it saves first). |
 | Satisfactory | SteamCMD (app 1690800) | Settings files, Players (count), Mods (ficsit.app), Backups | Claim the server in the game after the first start. Linux keeps each server apart; on Windows saves are shared. |
 | ARK: Survival Evolved | SteamCMD (app 376030) | Settings files, Players, Steam Workshop, Backups | Commands, players and the clean stop go through RCON with the admin password WorldFoundry creates. |

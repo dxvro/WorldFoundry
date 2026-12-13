@@ -67,6 +67,7 @@ export interface VersionChangeOptions {
   servers: ServerService;
   freeSpace?: FreeSpaceReader;
   logger?: Logger;
+  isModpackUpdateBusy?: (serverId: string) => boolean;
 }
 
 // Moving a Minecraft server to another version: either the server itself is reinstalled with the new version (after a
@@ -84,6 +85,10 @@ export class VersionChangeService {
 
   job(serverId: string): VersionJob | null {
     return this.jobs.get(serverId) ?? null;
+  }
+
+  isBusy(serverId: string): boolean {
+    return this.jobs.get(serverId)?.status === 'running';
   }
 
   async preview(serverId: string, mcVersion: string): Promise<VersionChangePreview> {
@@ -120,6 +125,9 @@ export class VersionChangeService {
   async start(serverId: string, input: VersionChangeInput): Promise<VersionJob> {
     const running = this.jobs.get(serverId);
     if (running?.status === 'running') throw new AppError(409, 'VERSION_CHANGE_IN_PROGRESS', 'A version change of this server is already running.');
+    if (this.options.isModpackUpdateBusy?.(serverId) === true) {
+      throw new AppError(409, 'MODPACK_UPDATE_IN_PROGRESS', 'A modpack update of this server is already running.');
+    }
     const server = await this.row(serverId);
     this.assertChangeable(server);
     if (input.mode === 'in-place' && input.mcVersion === server.mcVersion && server.installState === 'installed') {

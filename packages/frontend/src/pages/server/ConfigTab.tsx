@@ -515,7 +515,7 @@ export function ConfigTab({ server, status }: { server: ServerView; status: Runt
       {system.data === undefined ? null : <JavaRuntimes server={server} system={system.data} serverNames={serverNames} onChanged={rescan} />}
       <GeneralSection server={server} onSaved={() => void refresh()} />
       <RuntimeSettingsSection server={server} />
-      {server.modpack === null ? <VersionChangeSection server={server} status={status} /> : null}
+      <VersionChangeSection server={server} status={status} />
       <ServerIconSection server={server} onSaved={afterSave} />
       <DeleteServerSection server={server} status={status} />
     </div>

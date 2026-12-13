@@ -122,6 +122,24 @@ export class InstallService {
     }
   }
 
+  // Runs the installation synchronously while the caller already holds the server lock (used by modpack updates
+  // when the loader or Minecraft version changes so a failure can roll the whole update back).
+  async runLocked(serverId: string, options: { checkJava: boolean; skipModpack?: boolean }): Promise<void> {
+    if (this.jobs.has(serverId)) throw new AppError(409, 'INSTALL_IN_PROGRESS', 'The installation is already running.');
+    let release: () => void = () => undefined;
+    const job = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.jobs.set(serverId, job);
+    try {
+      await this.validate(serverId, options);
+      await this.execute(serverId, { throwOnError: true, ...(options.skipModpack === undefined ? {} : { skipModpack: options.skipModpack }) });
+    } finally {
+      if (this.jobs.get(serverId) === job) this.jobs.delete(serverId);
+      release();
+    }
+  }
+
   private async validate(serverId: string, options: { checkJava: boolean }): Promise<void> {
     const server = (await this.options.db.select().from(servers).where(eq(servers.id, serverId)))[0];
     if (server === undefined) throw notFound();
@@ -157,7 +175,7 @@ export class InstallService {
     this.options.bus.emit({ type: 'install.progress', serverId, phase, percent, message: textOf(message), messageRef: refOf(message) });
   }
 
-  private async execute(serverId: string): Promise<void> {
+  private async execute(serverId: string, options: { throwOnError?: boolean; skipModpack?: boolean } = {}): Promise<void> {
     const server = (await this.options.db.select().from(servers).where(eq(servers.id, serverId)))[0];
     // the state may have changed while the job waited for the lock
     if (server === undefined || server.installState === 'installed' || this.options.guard.isRunning(serverId)) return;
@@ -173,6 +191,7 @@ export class InstallService {
         signal: this.abort.signal,
         log: (line) => log.write(line),
         progress: (phase, percent, message) => this.progress(serverId, phase, percent, message),
+        ...(options.skipModpack === undefined ? {} : { skipModpack: options.skipModpack }),
       });
       await this.setState(serverId, 'installed', null, result);
       this.progress(serverId, 'done', 100, msg('INSTALL_DONE'));
@@ -184,6 +203,7 @@ export class InstallService {
       await this.setState(serverId, 'failed', failure).catch((stateError: unknown) =>
         this.logger.error({ err: stateError, serverId }, 'The failure status could not be saved'),
       );
+      if (options.throwOnError === true) throw error;
     } finally {
       await rm(path.join(dir, '.tmp'), { recursive: true, force: true }).catch(() => undefined);
       await log.flush();

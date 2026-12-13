@@ -9,6 +9,7 @@ import { PropertiesEntriesPatchSchema } from '../properties/catalog.js';
 import { PropertiesPatchSchema } from '../properties/typed.js';
 import { CreateServerSchema, UpdateServerSchema } from '../servers/schemas.js';
 import { VersionChangeSchema } from '../servers/version-change.js';
+import { ModpackUpdateSchema } from '../modpacks/update.js';
 import { GuestPasswordSchema, LoginSchema, OwnPasswordSchema, TotpDisableSchema, TotpEnableSchema, TotpSetupSchema, PasswordChangeSchema, PUBLIC_ROUTES, SESSION_COOKIE } from './auth.js';
 import { CreateMemberSchema, UpdateMemberSchema } from '../auth/users.js';
 import { permits, type Principal } from './permissions.js';
@@ -25,6 +26,8 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'POST /api/servers': CreateServerSchema,
   'PATCH /api/servers/:serverId': UpdateServerSchema,
   'POST /api/servers/:serverId/version': VersionChangeSchema,
+  'POST /api/servers/:serverId/modpack/preview': ModpackUpdateSchema,
+  'POST /api/servers/:serverId/modpack/update': ModpackUpdateSchema,
   'PATCH /api/servers/:serverId/properties': PropertiesPatchSchema,
   'PUT /api/servers/:serverId/properties/entries': PropertiesEntriesPatchSchema,
   'POST /api/servers/:serverId/backups': CreateBackupSchema,
