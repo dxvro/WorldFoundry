@@ -13,13 +13,17 @@ export function registerHealthRoutes(app: FastifyInstance, { db, version, servic
       throw new AppError(503, 'DATABASE_UNAVAILABLE', 'The database is not reachable.');
     }
     // without a valid login only the bare minimum is disclosed
-    if (!services.auth.isAuthenticated(request)) return { status: 'ok', database: 'ok' };
+    const role = services.auth.roleOf(request);
+    if (role === null) return { status: 'ok', database: 'ok' };
+    // guests only learn an explicitly configured publicAddress host, never internal LAN addresses or system info
+    if (role === 'guest') return { status: 'ok', database: 'ok', joinHost: await services.network.joinHost({ includeLan: false }) };
     return {
       status: 'ok',
       version,
       uptimeSeconds: Math.round(process.uptime()),
       database: 'ok',
       lanUrls: services.network.urls(),
+      joinHost: await services.network.joinHost(),
     };
   });
 }

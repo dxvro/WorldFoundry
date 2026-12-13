@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 // the page is a lazy chunk; importing it here keeps its load out of the fake timers
@@ -25,10 +25,11 @@ function setHidden(hidden: boolean): void {
 
 let api: MockApi;
 
-function setup(servers: Array<Record<string, unknown>> = [guestServer()]): void {
+function setup(servers: Array<Record<string, unknown>> = [guestServer()], health?: Record<string, unknown>): void {
   api = mockApi({
     'GET /api/auth/status': () => ({ body: { authRequired: true, authenticated: true, credential: 'password', role: 'guest', name: 'Alex', servers: null } }),
     'GET /api/guest/servers': () => ({ body: { servers } }),
+    ...(health === undefined ? {} : { 'GET /api/health': () => ({ body: health }) }),
   });
 }
 
@@ -118,5 +119,43 @@ describe('GuestHome', () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
     expect(api.callsTo('GET /api/guest/servers')).toHaveLength(3);
+  });
+
+  it('uses the configured joinHost with IPv6 brackets and copies it on click', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const prev = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      setup([guestServer({ port: 25565 })], { status: 'ok', database: 'ok', joinHost: '2001:db8::1' });
+      render(<App />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText('Address: [2001:db8::1]:25565')).toBeInTheDocument();
+      const copy = screen.getByRole('button', { name: 'Copy address [2001:db8::1]:25565' });
+      await act(async () => {
+        fireEvent.click(copy);
+        await Promise.resolve();
+      });
+      expect(writeText).toHaveBeenCalledWith('[2001:db8::1]:25565');
+    } finally {
+      if (prev === undefined) delete (navigator as { clipboard?: unknown }).clipboard;
+      else Object.defineProperty(navigator, 'clipboard', prev);
+    }
+  });
+
+  it('falls back to the browser hostname when health returns joinHost: null for a guest', async () => {
+    setup([guestServer({ port: 25565 })], { status: 'ok', database: 'ok', joinHost: null });
+    render(<App />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText('Address: localhost:25565')).toBeInTheDocument();
   });
 });

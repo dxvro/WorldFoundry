@@ -9,6 +9,7 @@ import { useI18n } from '../i18n';
 import { useLive } from '../live/LiveProvider';
 import { systemApi } from '../lib/endpoints';
 import { formatBytes, formatDuration, formatPercent } from '../lib/format';
+import { serverCpuLimit, serverMemoryLimit } from '../lib/limits';
 import { Link, serverPath } from '../lib/router';
 import type { ServerView, UsageResponse } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
@@ -16,9 +17,6 @@ import { useVisibleInterval } from '../lib/useVisibleInterval';
 import { preloadOnHover, preloadServer } from './preload';
 
 const HIGH = 85;
-const MB = 1024 * 1024;
-// Only the Java servers get a memory limit (-Xmx). The other games have no such setting and take what they need.
-const LIMITED: ReadonlySet<string> = new Set(['minecraft', 'zomboid']);
 
 function HighBadge(): ReactNode {
   const { t } = useI18n();
@@ -93,21 +91,22 @@ function MemoryShare({ data, servers }: { data: UsageResponse; servers: number }
   );
 }
 
-function ServerRow({ server, data }: { server: ServerView; data: UsageResponse }): ReactNode {
+function ServerRow({ server, data, limitsAvailable }: { server: ServerView; data: UsageResponse; limitsAvailable: boolean }): ReactNode {
   const { t } = useI18n();
   const u = t.usage;
-  const { nameOf } = useGames();
+  const { nameOf, find, games } = useGames();
   const { statusFor } = useLive();
   const status = statusFor(server);
   const history = data.servers.find((entry) => entry.serverId === server.id)?.samples ?? [];
   const cpu: SparkPoint[] = history.map((point) => ({ at: point.at, value: point.cpuPercent }));
   const memory: SparkPoint[] = history.map((point) => ({ at: point.at, value: point.rssBytes }));
   const running = status.rssBytes !== null || status.cpuPercent !== null;
-  const limited = LIMITED.has(server.game);
-  const maxBytes = server.maxRamMb * MB;
+  const gamesLoaded = games !== null && games.length > 0;
+  const limit = serverMemoryLimit(server, find(server.game), limitsAvailable);
+  const cpuLimit = serverCpuLimit(server, limitsAvailable);
   const hostBytes = data.host.totalMemoryBytes;
-  // near its own limit (Java servers); a server without a limit is measured against the machine only
-  const memoryHigh = limited && status.rssBytes !== null && status.rssBytes >= maxBytes * (HIGH / 100);
+  // near its own denominator (cgroup limit or Java heap); a server without one is measured against the machine only
+  const memoryHigh = limit !== null && status.rssBytes !== null && status.rssBytes >= limit.bytes * (HIGH / 100);
   const share = status.rssBytes === null || hostBytes === 0 ? null : (status.rssBytes / hostBytes) * 100;
   return (
     <li className="grid gap-x-6 gap-y-3 rounded-xl border border-line p-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,1.3fr)_minmax(0,1.3fr)]">
@@ -121,9 +120,16 @@ function ServerRow({ server, data }: { server: ServerView; data: UsageResponse }
       {running || history.length > 0 ? (
         <>
           <div className="min-w-0 space-y-1">
-            <p className="flex items-baseline justify-between gap-2">
+            <p className="flex flex-wrap items-baseline justify-between gap-x-2">
               <span className="label">{u.serverCpu}</span>
-              <span className="num font-semibold">{formatPercent(status.cpuPercent)}</span>
+              <span className="flex items-baseline gap-2">
+                <span className="num font-semibold">{formatPercent(status.cpuPercent)}</span>
+                {cpuLimit === null ? null : (
+                  <span className="hint num" title={u.cpuLimitHint(cpuLimit)}>
+                    {u.cpuLimit(cpuLimit)}
+                  </span>
+                )}
+              </span>
             </p>
             <Sparkline points={cpu} max={100} warnAt={HIGH} label={u.chartLabel(u.serverCpu, server.name)} format={formatPercent} />
           </div>
@@ -133,15 +139,21 @@ function ServerRow({ server, data }: { server: ServerView; data: UsageResponse }
               <span className="flex items-baseline gap-2">
                 {memoryHigh ? <HighBadge /> : null}
                 <span className="num font-semibold">{status.rssBytes === null ? '–' : formatBytes(status.rssBytes)}</span>
-                <span className="hint">{limited ? u.ofMax(formatBytes(maxBytes)) : share === null ? u.noLimit : u.ofMachine(formatPercent(share))}</span>
+                {limit !== null ? (
+                  <span className="hint" title={limit.source === 'heap' ? u.heapHint : u.limitHint}>
+                    {limit.source === 'heap' ? u.ofHeap(formatBytes(limit.bytes)) : u.ofLimit(formatBytes(limit.bytes))}
+                  </span>
+                ) : gamesLoaded ? (
+                  <span className="hint">{share === null ? u.noLimit : u.ofMachine(formatPercent(share))}</span>
+                ) : null}
               </span>
             </p>
-            {limited ? (
-              <Sparkline points={memory} max={maxBytes} warnAt={maxBytes * (HIGH / 100)} label={u.chartLabel(u.serverMemory, server.name)} format={formatBytes} />
+            {limit !== null ? (
+              <Sparkline points={memory} max={limit.bytes} warnAt={limit.bytes * (HIGH / 100)} label={u.chartLabel(u.serverMemory, server.name)} format={formatBytes} />
             ) : (
               <Sparkline points={memory} max={hostBytes} label={u.chartLabel(u.serverMemory, server.name)} format={formatBytes} />
             )}
-            {limited ? null : <p className="hint">{u.noLimitHint}</p>}
+            {limit !== null || !gamesLoaded ? null : <p className="hint">{u.noLimitHint}</p>}
           </div>
         </>
       ) : (
@@ -156,6 +168,8 @@ export function UsagePage(): ReactNode {
   const u = t.usage;
   const { state } = useLive();
   const usage = useQuery((signal) => systemApi.usage(signal), []);
+  const system = useQuery((signal) => systemApi.system(false, signal), []);
+  const limitsAvailable = system.data?.resourceLimits.available === true;
   const intervalMs = usage.data?.intervalMs ?? 5000;
 
   useEffect(() => {
@@ -230,7 +244,7 @@ export function UsagePage(): ReactNode {
           ) : (
             <ul className="space-y-3" aria-label={u.servers}>
               {servers.map((server) => (
-                <ServerRow key={server.id} server={server} data={data} />
+                <ServerRow key={server.id} server={server} data={data} limitsAvailable={limitsAvailable} />
               ))}
             </ul>
           )}

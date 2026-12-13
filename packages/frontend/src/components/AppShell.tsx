@@ -62,11 +62,17 @@ function useDismiss(open: boolean, root: RefObject<HTMLElement | null>, close: (
   }, [open, root, close]);
 }
 
+function hasOpenModal(): boolean {
+  return document.querySelector('dialog[open], [aria-modal="true"]') !== null;
+}
+
+const isApplePlatform = (): boolean => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+
 function Brand(): ReactNode {
   return (
     <Link to="/" className="flex min-h-9 items-center gap-2.5 rounded-md text-ink no-underline">
       <BrandMark />
-      <span className="text-base font-semibold tracking-tight">WorldFoundry</span>
+      <span className="sr-only text-base font-semibold tracking-tight sm:not-sr-only">WorldFoundry</span>
     </Link>
   );
 }
@@ -112,7 +118,7 @@ interface SearchEntry {
 }
 
 // Finds servers and pages by name. On narrow screens it covers the navbar while `open`.
-function ShellSearch({ open, onClose }: { open: boolean; onClose: () => void }): ReactNode {
+function ShellSearch({ open, onOpen, onClose }: { open: boolean; onOpen: () => void; onClose: () => void }): ReactNode {
   const { t } = useI18n();
   const { state } = useLive();
   const { nameOf } = useGames();
@@ -122,10 +128,30 @@ function ShellSearch({ open, onClose }: { open: boolean; onClose: () => void }):
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement | null>(null);
   const listId = useId();
+  const shortcutHint = isApplePlatform() ? t.shell.searchShortcutMac : t.shell.searchShortcut;
 
   useEffect(() => {
-    if (open) input.current?.focus();
+    if (open) {
+      input.current?.focus();
+      input.current?.select();
+    }
   }, [open]);
+
+  // Ctrl+K / Cmd+K opens and focuses global search unless a modal dialog is open
+  useEffect(() => {
+    const onGlobalKey = (event: globalThis.KeyboardEvent): void => {
+      if (event.defaultPrevented) return;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== 'k') return;
+      if (hasOpenModal()) return;
+      event.preventDefault();
+      if (!open) onOpen();
+      input.current?.focus();
+      input.current?.select();
+    };
+    document.addEventListener('keydown', onGlobalKey);
+    return () => document.removeEventListener('keydown', onGlobalKey);
+  }, [open, onOpen]);
 
   const { isOwner, servers: scope } = useAuth();
   const entries = useMemo<SearchEntry[]>(() => {
@@ -181,6 +207,7 @@ function ShellSearch({ open, onClose }: { open: boolean; onClose: () => void }):
           type="search"
           role="combobox"
           aria-label={t.shell.search}
+          aria-keyshortcuts="Control+K Meta+K"
           aria-expanded={showResults}
           aria-controls={listId}
           aria-autocomplete="list"
@@ -194,8 +221,16 @@ function ShellSearch({ open, onClose }: { open: boolean; onClose: () => void }):
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onKeyDown={onKeyDown}
-          className="w-full rounded-lg border border-line bg-raised py-2 pr-2.5 pl-[34px] placeholder:text-faint hover:border-line-strong"
+          className="w-full rounded-lg border border-line bg-raised py-2 pr-2.5 pl-[34px] placeholder:text-faint hover:border-line-strong md:pr-16"
         />
+        {query === '' ? (
+          <kbd
+            aria-hidden
+            className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 items-center rounded border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] leading-none text-faint md:inline-flex"
+          >
+            {shortcutHint}
+          </kbd>
+        ) : null}
         {showResults ? (
           <ul id={listId} role="listbox" aria-label={t.shell.searchResults} className="absolute inset-x-0 top-full z-40 mt-1 max-h-80 overflow-y-auto rounded-xl border border-line bg-raised p-2 shadow-lg">
             {results.length === 0 ? (
@@ -235,7 +270,7 @@ function NotificationBell({ items }: { items: Attention[] }): ReactNode {
   const panelId = useId();
   useDismiss(open, root, () => setOpen(false));
   return (
-    <div ref={root} className="relative hidden sm:block">
+    <div ref={root} className="sm:relative">
       <button
         type="button"
         className="icon-btn relative"
@@ -253,7 +288,10 @@ function NotificationBell({ items }: { items: Attention[] }): ReactNode {
         )}
       </button>
       {open ? (
-        <div id={panelId} className="absolute right-0 top-full z-40 mt-1 w-72 rounded-xl border border-line bg-raised p-2 shadow-lg">
+        <div
+          id={panelId}
+          className="absolute inset-x-3 top-full z-40 mt-1 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-xl border border-line bg-raised p-2 shadow-lg sm:inset-x-auto sm:right-0 sm:w-72"
+        >
           {items.length === 0 ? (
             <p className="p-2 text-sm text-faint">{t.shell.nothingNeedsAttention}</p>
           ) : (
@@ -514,6 +552,8 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
   const [collapsed, setCollapsed] = useState(() => readFlag(KEY_COLLAPSED, false));
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
   const sidebarShown = isDesktop ? !collapsed : mobileOpen;
 
   // a navigation closes the menu that slid in over the content
@@ -541,9 +581,9 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
           <Menu aria-hidden className="size-5" />
         </button>
         <Brand />
-        <ShellSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
+        <ShellSearch open={searchOpen} onOpen={openSearch} onClose={closeSearch} />
         <div className="ml-auto flex items-center gap-1 sm:gap-2">
-          <button type="button" className="icon-btn md:hidden" aria-label={t.shell.openSearch} onClick={() => setSearchOpen(true)}>
+          <button type="button" className="icon-btn md:hidden" aria-label={t.shell.openSearch} onClick={openSearch}>
             <Search aria-hidden className="size-4" />
           </button>
           {isOwner ? (
@@ -560,7 +600,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
           </div>
           {authRequired ? (
             <>
-              <span role="img" aria-label={name === null ? t.shell.signedIn : t.shell.signedInAs(name)} title={name ?? undefined} className="grid size-7 shrink-0 place-items-center rounded-full border border-line-strong bg-raised text-dim">
+              <span role="img" aria-label={name === null ? t.shell.signedIn : t.shell.signedInAs(name)} title={name ?? undefined} className="hidden size-7 shrink-0 place-items-center rounded-full border border-line-strong bg-raised text-dim sm:grid">
                 <User aria-hidden className="size-4" />
               </span>
               {name === null ? null : <span className="hidden max-w-32 truncate text-sm text-dim md:inline">{name}</span>}

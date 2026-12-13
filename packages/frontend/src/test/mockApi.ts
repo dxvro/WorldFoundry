@@ -102,6 +102,7 @@ const game = (id: string, name: string, availability: string, disclaimer: string
   summary: 'What ' + name + ' is about.',
   diskGb: 5,
   ramGb: 4,
+  hasHeapLimit: id === 'minecraft' || id === 'zomboid',
   ...extra,
 });
 

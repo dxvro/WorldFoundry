@@ -20,7 +20,7 @@ This page describes the web interface and how servers are created, installed and
 
 The interface is a dark operations dashboard for phone, tablet and desktop. It offers:
 
-- **Overview** with status, CPU, memory, players, port, and start/stop/restart/force-stop per server, live through `/api/events`, plus the LAN addresses and the memory of the computer.
+- **Overview** with status, CPU, memory, players, join address with one-click copy (using the configured public address when set, else LAN or browser host), and start/stop/restart/force-stop per server, live through `/api/events`. Global search opens with `Ctrl+K` / `Cmd+K`.
 - **Wizard** for new servers: loader, version with a snapshot switch, loader version, port, a memory slider up to the real maximum of the computer, a Java warning and an EULA checkbox that is empty by default. A live installation log and a retry option for failures follow.
 - **Mods:** a switch per entry (switched-off entries are dimmed, filter All/Active/Disabled and a search box over name and file name), dialogs for "disable anyway" and a message listing the dependencies that were enabled along with a mod, "Disabled" with "Enable" in the store, and the view "Update backups" with "Clean up".
 - **Backups:** a separate area per server with list, create (with an optional note), editing notes, download, restore with confirmation, delete and schedule; when a server with backups is deleted, you choose whether to delete or keep them.
@@ -51,7 +51,7 @@ SteamCMD is downloaded from Valve on first use and always logs in anonymously. O
 2. **EULA:** The server starts only if it was explicitly accepted for it (`eulaAccepted: true` on creation or by `PATCH`). The application never accepts by itself. Only then does it write `eula.txt` with `eula=true` at start. If the acceptance is withdrawn, `eula=false` is written. The EULA is at https://aka.ms/MinecraftEULA.
 3. **Start** checks in this order: installed, EULA, matching Java version (`422 JAVA_NOT_FOUND` / `JAVA_VERSION_INCOMPATIBLE`), port, port conflict with other running servers, and a real bind test on `0.0.0.0` and `127.0.0.1` (`409 PORT_IN_USE`). The port in `server.properties` is authoritative; the database is adjusted to it. States (`offline`, `starting`, `online`, `stopping`, `crashed`) exist only in memory. A crash is not restarted automatically.
 4. At start, a mod update check is triggered in the background (not for Vanilla). The result arrives as the event `mods.updates` and never blocks the start.
-5. On Linux, a server with a memory or CPU limit (Settings, "Memory and CPU limits") runs in its own control group; the console names the limits at start. See [Configuration](CONFIGURATION.md#memory-and-cpu-limits-per-server).
+5. On Linux, a server with a memory or CPU limit (Settings, "Memory and CPU limits") runs in its own control group; the console names the limits at start, and Usage and the server's Overview tab reflect active limits alongside Java heap maximums. See [Configuration](CONFIGURATION.md#memory-and-cpu-limits-per-server).
 
 ### Supported loaders
 

@@ -50,6 +50,10 @@ describe('game registry', () => {
     expect(isGameId('tetris')).toBe(false);
     expect(isGameId(undefined)).toBe(false);
   });
+
+  it('marks only Java games as using a heap limit', () => {
+    expect(GAMES.filter((game) => game.hasHeapLimit).map((game) => game.id)).toEqual(['minecraft', 'zomboid']);
+  });
 });
 
 describe('create request', () => {

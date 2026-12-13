@@ -40,6 +40,12 @@ export const common = {
     next: (time: string) => `Next restart: ${time}`,
   },
   moreActions: 'More actions',
+  copy: {
+    label: 'Copy',
+    address: (address: string) => `Copy address ${address}`,
+    copied: 'Copied',
+    failed: 'Could not copy. Select the text and press Ctrl+C.',
+  },
   retry: 'Try again',
   unknownError: 'Unknown error.',
   errorCode: (code: string) => `Error code: ${code}`,

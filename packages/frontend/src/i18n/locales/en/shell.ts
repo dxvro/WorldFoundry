@@ -11,6 +11,8 @@ export const shell = {
   closeMenu: 'Close the menu',
   search: 'Search',
   searchPlaceholder: 'Search servers and pages',
+  searchShortcut: 'Ctrl+K',
+  searchShortcutMac: '⌘K',
   searchResults: 'Search results',
   searchNoResults: 'Nothing found',
   openSearch: 'Open search',

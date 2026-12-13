@@ -128,6 +128,8 @@ export interface HealthInfo {
   version?: string;
   uptimeSeconds?: number;
   lanUrls?: string[];
+  // preferred host players join at (configured publicAddress host; for owner/operator else first LAN address; else null)
+  joinHost?: string | null;
 }
 
 export type { LimitsUnavailableReason, ResourceLimitsStatus } from './process/limits.js';

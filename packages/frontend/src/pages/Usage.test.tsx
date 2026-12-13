@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { FakeSocket } from '../test/fakes';
-import { baseRoutes, mockApi, serverFixture } from '../test/mockApi';
+import { baseRoutes, gamesFixture, json, mockApi, serverFixture, systemFixture } from '../test/mockApi';
 
 const GB = 1024 ** 3;
 const at = (i: number): number => Date.UTC(2026, 10, 27, 10, 0, i * 5);
@@ -43,8 +43,11 @@ describe('usage page', () => {
     expect(screen.getByRole('img', { name: /Game servers: 1.9 GB, Everything else: 6.1 GB, Free: 8 GB/ })).toBeInTheDocument();
     const servers = screen.getByRole('list', { name: 'Servers' });
     expect(within(servers).getByRole('link', { name: 'Survival' })).toBeInTheDocument();
-    // 1.9 of 2 GB: close to the limit
+    // 1.9 of 2 GB: close to the heap setting; label does not claim a hard process ceiling
     expect(within(servers).getByText('High')).toBeInTheDocument();
+    const heapLabel = within(servers).getByText('of 2 GB heap');
+    expect(heapLabel).toHaveAttribute('title', expect.stringContaining('outside the heap'));
+    expect(within(servers).queryByText(/max\./)).not.toBeInTheDocument();
     const chart = within(servers).getByRole('img', { name: /Memory of Survival, last minutes: 1.9 GB/ });
 
     // hovering shows the value and the time of the reading
@@ -67,6 +70,108 @@ describe('usage page', () => {
     expect(within(servers).queryByText('High')).not.toBeInTheDocument();
     expect(within(servers).queryByText(/max\./)).not.toBeInTheDocument();
     expect(within(servers).getByText(/takes what it needs/)).toBeInTheDocument();
+  });
+
+  it('uses cgroup memory and CPU limits when available, and picks the smaller denominator for Java servers', async () => {
+    const valheim = serverFixture({
+      id: 'srv-v',
+      name: 'Midgard',
+      game: 'valheim',
+      loader: 'vanilla',
+      mcVersion: '',
+      maxRamMb: 4096,
+      memoryLimitMb: 3072,
+      cpuLimitPercent: 200,
+      gameSettings: '{}',
+      status: { ...running, cpuPercent: 12, rssBytes: 2.8 * GB },
+    });
+    const mc = serverFixture({
+      id: 'srv-m',
+      name: 'Survival',
+      game: 'minecraft',
+      maxRamMb: 4096,
+      memoryLimitMb: 2048,
+      cpuLimitPercent: 150,
+      status: { ...running, cpuPercent: 8, rssBytes: 1 * GB },
+    });
+    mockApi({
+      ...baseRoutes(valheim, systemFixture({ resourceLimits: { available: true, reason: null } })),
+      'GET /api/servers': () => ({ body: { servers: [valheim, mc] } }),
+      'GET /api/system/usage': () => ({
+        body: {
+          ...usage,
+          servers: [
+            { serverId: 'srv-v', samples: [0, 1].map((i) => ({ at: at(i), cpuPercent: 12, rssBytes: 2.8 * GB })) },
+            { serverId: 'srv-m', samples: [0, 1].map((i) => ({ at: at(i), cpuPercent: 8, rssBytes: 1 * GB })) },
+          ],
+        },
+      }),
+    });
+    render(<App />);
+    const servers = await screen.findByRole('list', { name: 'Servers' });
+    const valheimRow = (await within(servers).findByText('of 3 GB limit')).closest('li') as HTMLElement;
+    expect(within(valheimRow).getByText('High')).toBeInTheDocument();
+    expect(within(valheimRow).getByText('limit 200 %')).toHaveAttribute('title', expect.stringContaining('100 % = 1 core'));
+    expect(within(valheimRow).queryByText(/takes what it needs/)).not.toBeInTheDocument();
+
+    const mcRow = within(servers).getByRole('link', { name: 'Survival' }).closest('li') as HTMLElement;
+    expect(within(mcRow).getByText('of 2 GB limit')).toBeInTheDocument();
+    expect(within(mcRow).getByText('limit 150 %')).toBeInTheDocument();
+  });
+
+  it('ignores cgroup limits when the host does not support them', async () => {
+    const valheim = serverFixture({
+      id: 'srv-v',
+      name: 'Midgard',
+      game: 'valheim',
+      loader: 'vanilla',
+      mcVersion: '',
+      maxRamMb: 4096,
+      memoryLimitMb: 3072,
+      cpuLimitPercent: 200,
+      gameSettings: '{}',
+      status: { ...running, cpuPercent: 12, rssBytes: 2.8 * GB },
+    });
+    mockApi({
+      ...baseRoutes(valheim, systemFixture({ resourceLimits: { available: false, reason: 'platform' } })),
+      'GET /api/system/usage': () => ({ body: { ...usage, servers: [{ serverId: 'srv-v', samples: [0, 1].map((i) => ({ at: at(i), cpuPercent: 12, rssBytes: 2.8 * GB })) }] } }),
+    });
+    render(<App />);
+    const servers = await screen.findByRole('list', { name: 'Servers' });
+    expect(within(servers).getByText('17.5 % of the machine')).toBeInTheDocument();
+    expect(within(servers).queryByText(/limit 200/)).not.toBeInTheDocument();
+    expect(within(servers).queryByText(/of 3 GB limit/)).not.toBeInTheDocument();
+  });
+
+  it('shows just the used memory while the game list has not loaded yet', async () => {
+    mockApi({
+      ...baseRoutes(serverFixture({ name: 'Survival', maxRamMb: 2048, status: running })),
+      'GET /api/system/usage': () => ({ body: usage }),
+    });
+    const baseFetch = globalThis.fetch;
+    let resolveGames: ((response: Response) => void) | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if ((init?.method ?? 'GET') === 'GET' && String(input).split('?')[0] === '/api/games') {
+          return new Promise<Response>((resolve) => {
+            resolveGames = resolve;
+          });
+        }
+        return baseFetch(input, init);
+      }),
+    );
+    render(<App />);
+    const servers = await screen.findByRole('list', { name: 'Servers' });
+    expect(within(servers).getByText('1.9 GB')).toBeInTheDocument();
+    expect(within(servers).queryByText(/of 2 GB heap/)).not.toBeInTheDocument();
+    expect(within(servers).queryByText(/of the machine/)).not.toBeInTheDocument();
+    expect(within(servers).queryByText(/takes what it needs/)).not.toBeInTheDocument();
+    expect(resolveGames).toBeDefined();
+    await act(async () => {
+      resolveGames?.(json(200, gamesFixture()));
+    });
+    expect(await within(servers).findByText('of 2 GB heap')).toBeInTheDocument();
   });
 });
 

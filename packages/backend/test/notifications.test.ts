@@ -367,7 +367,7 @@ describe('legacy single-webhook migration on read', () => {
       fetch: (async (input: string | URL | Request) => {
         sent.push(String(input));
         return new Response(null, { status: 204 });
-      }) as typeof fetch,
+      }),
     });
     const restored = await directNotify.list();
     expect(restored).toHaveLength(1);
@@ -471,7 +471,7 @@ describe('retry backoff with a fake clock', () => {
         attemptTimes.push(Date.now());
         const next = responses[call++];
         return next === undefined ? new Response(null, { status: 204 }) : next();
-      }) as typeof fetch,
+      }),
     });
     const target = await directNotify.create({ name: 'Flaky', format: 'json', url: 'https://hooks.example/flaky' });
     directNotify.start();
@@ -532,11 +532,11 @@ describe('retry backoff with a fake clock', () => {
         if (step === 3) {
           // hang until our 10 s timeout aborts the signal
           return new Promise<Response>((_resolve, reject) => {
-            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason ?? new Error('aborted')));
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error('aborted')));
           });
         }
         return new Response(null, { status: 204 });
-      }) as typeof fetch,
+      }),
     });
     const target = await directNotify.create({ name: 'RateLimited', format: 'json', url: 'https://hooks.example/rl' });
     directNotify.start();
@@ -586,7 +586,7 @@ describe('retry backoff with a fake clock', () => {
       fetch: (async () => {
         fourXxCalls.push(Date.now());
         return new Response(null, { status: 404 });
-      }) as typeof fetch,
+      }),
     });
     directNotify.start();
     bus.emit({ type: 'auth.blocked', ip: '198.51.100.1', minutes: 5 });
@@ -630,7 +630,7 @@ describe('bounded queue, target isolation, disable/remove and shutdown', () => {
         }
         fastDelivered.push(body.text);
         return new Response(null, { status: 204 });
-      }) as typeof fetch,
+      }),
     });
 
     const slowTarget = await directNotify.create({
@@ -689,7 +689,7 @@ describe('bounded queue, target isolation, disable/remove and shutdown', () => {
           afterDisable.push(url);
         }
         return new Response(null, { status: 204 });
-      }) as typeof fetch,
+      }),
     });
     directNotify.start();
 
@@ -720,7 +720,7 @@ describe('bounded queue, target isolation, disable/remove and shutdown', () => {
       fetch: (async () => {
         calls += 1;
         return new Response(null, { status: 503 });
-      }) as typeof fetch,
+      }),
     });
     await directNotify.create({
       name: 'Hook',
@@ -789,7 +789,7 @@ describe('new optional events and 30 s player bundling', () => {
       fetch: (async (input: string | URL | Request, init?: RequestInit) => {
         sent.push({ url: String(input), headers: (init?.headers ?? {}) as Record<string, string>, body: String(init?.body), redirect: init?.redirect });
         return new Response(null, { status: 204 });
-      }) as typeof fetch,
+      }),
     });
 
     await directNotify.create({

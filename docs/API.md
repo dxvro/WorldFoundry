@@ -31,7 +31,7 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 ## System and loaders
 
 - `GET /api/java/runtimes` (list, `?rescan=true`), `POST /api/java/runtimes/:major/install` (waits until finished, idempotent), `DELETE /api/java/runtimes/:major`: Java runtimes installed by WorldFoundry
-- `GET /api/health`: status, version, runtime, database, LAN addresses
+- `GET /api/health`: status and database (`ok`) when unauthenticated; with a guest login additionally `joinHost` (configured `publicAddress` host, or `null` when unset); with an owner or operator login additionally `version`, `uptimeSeconds`, `lanUrls` and `joinHost` (configured `publicAddress` host, else first LAN host, else `null`)
 - `GET /api/system/network` (addresses: `lan`, `virtual`, `hostnameUrl`; `active`, `settings`, `defaults`, `pending`, `restartRequired`, `warnings`), `PUT /api/system/network` with `{ bindHost?, port?, allowedHosts?, publicAddress? }` (`null` = value of the configuration file; errors `422 NETWORK_ADDRESS_UNKNOWN | NETWORK_PORT_IN_USE | NETWORK_PORT_DENIED | NETWORK_HOST_INVALID | NETWORK_PUBLIC_INVALID`), `POST /api/system/restart` with `{ "confirm": true }` (`422` without), answers `202` and ends WorldFoundry with exit code 75
 - `GET /api/system/update`, `POST /api/system/update/check | apply | cancel | dismiss`, `PATCH /api/system/update/settings`: self-update, see [Updates](UPDATES.md#api)
 - `GET /api/system?rescan`: memory, CPU count, platform, Java installations, and `resourceLimits: { available, reason }` (whether per-server limits work here; `reason`: `platform`, `no-cgroup-v2`, `not-delegated`, `controllers-missing`)

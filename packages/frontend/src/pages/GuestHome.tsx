@@ -3,18 +3,20 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { OwnPasswordSection } from '../components/OwnPasswordSection';
 import { BrandMark } from '../components/Brand';
+import { CopyButton } from '../components/CopyButton';
 import { Disclaimer } from '../components/Disclaimer';
 import { stateLabel } from '../components/status';
 import { Button, EmptyState, ErrorNotice, LoadingBlock } from '../components/ui';
 import { useI18n } from '../i18n';
 import { authApi, serversApi } from '../lib/endpoints';
+import { formatJoinAddress, useLanHost } from '../lib/lan';
 import type { GuestServerView } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
 import { useVisibleInterval } from '../lib/useVisibleInterval';
 
 const REFRESH_MS = 5000;
 
-function GuestServer({ server, onChanged }: { server: GuestServerView; onChanged: () => void }): ReactNode {
+function GuestServer({ server, host, onChanged }: { server: GuestServerView; host: string | null; onChanged: () => void }): ReactNode {
   const { t } = useI18n();
   const g = t.guest;
   const [busy, setBusy] = useState(false);
@@ -32,7 +34,7 @@ function GuestServer({ server, onChanged }: { server: GuestServerView; onChanged
     }
   };
   const running = server.state === 'online' || server.state === 'starting' || server.state === 'preparing';
-  const address = `${window.location.hostname}:${server.port}`;
+  const address = host === null ? null : formatJoinAddress(host, server.port);
   return (
     <li className="panel space-y-3 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -42,7 +44,10 @@ function GuestServer({ server, onChanged }: { server: GuestServerView; onChanged
             {server.gameName} · {server.installed ? stateLabel(server.state) : g.notInstalled}
             {server.state === 'online' ? ` · ${g.players(server.players)}` : ''}
           </p>
-          <p className="num text-sm text-faint">{g.address(address)}</p>
+          <div className="num flex flex-wrap items-center gap-1 text-sm text-faint">
+            <span className="select-all">{address === null ? t.overview.portLabel(server.port) : g.address(address)}</span>
+            {address === null ? null : <CopyButton value={address} label={t.common.copy.address(address)} />}
+          </div>
         </div>
         {server.installed ? (
           <div className="flex flex-wrap gap-2">
@@ -73,6 +78,7 @@ export function GuestHome(): ReactNode {
   const { t } = useI18n();
   const g = t.guest;
   const { logout, name } = useAuth();
+  const host = useLanHost();
   const servers = useQuery((signal) => authApi.guestServers(signal), []);
   useEffect(() => {
     document.title = g.documentTitle;
@@ -106,7 +112,7 @@ export function GuestHome(): ReactNode {
       ) : (
         <ul className="space-y-3">
           {list.map((server) => (
-            <GuestServer key={server.id} server={server} onChanged={servers.reload} />
+            <GuestServer key={server.id} server={server} host={host} onChanged={servers.reload} />
           ))}
         </ul>
       )}

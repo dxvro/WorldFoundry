@@ -1,6 +1,7 @@
 import { Plus, RefreshCw, Server, Upload } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
+import { CopyButton } from '../components/CopyButton';
 import { ActionBar, ActionFeedback, useServerActions } from '../components/ServerActions';
 import { LOADER_LABEL, StatusChip } from '../components/status';
 import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice, cx } from '../components/ui';
@@ -9,7 +10,7 @@ import { GameTile } from '../games/GameTile';
 import { GAME_ORDER } from '../games/look';
 import { renderOptionalRef, renderRef, useI18n } from '../i18n';
 import { formatDuration, formatInt } from '../lib/format';
-import { useLanHost } from '../lib/lan';
+import { formatJoinAddress, useLanHost } from '../lib/lan';
 import { Link, serverPath, useRouter } from '../lib/router';
 import type { RuntimeStatus, ServerState, ServerView } from '../lib/types';
 import { useLive } from '../live/LiveProvider';
@@ -103,6 +104,7 @@ function ServerCard({ server, status, install, crash, host, delay }: RowProps & 
   const { nameOf } = useGames();
   const actions = useServerActions(server.id);
   const port = status.port ?? server.port;
+  const address = host === null ? null : formatJoinAddress(host, port);
   const players = playerCount(status);
   const online = status.state === 'online';
   const subtitle = server.game === 'minecraft' ? `${LOADER_LABEL[server.loader]} · ${t.overview.minecraftVersion(server.mcVersion)}` : nameOf(server.game);
@@ -129,10 +131,17 @@ function ServerCard({ server, status, install, crash, host, delay }: RowProps & 
           {online ? players : <span className="text-faint">{t.overview.noPlayers}</span>}
         </dd>
         <dt className="text-dim">{t.overview.columns.join}</dt>
-        <dd className="num m-0 min-w-0 text-right font-bold">
-          <span className="select-all" title={t.overview.connectTo(`${host ?? ''}:${port}`)}>
-            {host === null ? t.overview.portLabel(port) : `${host}:${port}`}
-          </span>
+        <dd className="num m-0 flex min-w-0 flex-wrap items-center justify-end gap-1 text-right font-bold">
+          {address === null ? (
+            <span>{t.overview.portLabel(port)}</span>
+          ) : (
+            <>
+              <span className="min-w-0 truncate select-all" title={t.overview.connectTo(address)}>
+                {address}
+              </span>
+              <CopyButton value={address} label={t.common.copy.address(address)} />
+            </>
+          )}
         </dd>
       </dl>
       <ActionBar server={server} status={status} actions={actions} compact menu />

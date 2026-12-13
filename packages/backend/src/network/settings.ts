@@ -39,7 +39,7 @@ export interface PublicAddress {
   hostname: string;
 }
 
-// "pc.fritz.box", "pc.fritz.box:3000" or "http://pc.fritz.box:3000" -> { url: "http://pc.fritz.box:3000", hostname }
+// "pc.fritz.box", "pc.fritz.box:3000", "2001:db8::1" or "http://pc.fritz.box:3000" -> { url, hostname }
 export function normalizePublicAddress(input: string): PublicAddress | null {
   let text = input.trim();
   if (text === '') return null;
@@ -51,9 +51,15 @@ export function normalizePublicAddress(input: string): PublicAddress | null {
   }
   text = text.replace(/\/+$/, '');
   if (text === '' || /[\s/\@?#]/.test(text)) return null;
+  // bare IPv6 without brackets has no port (ports require "[addr]:port")
+  if (net.isIPv6(text)) {
+    const hostname = text.toLowerCase();
+    return { url: `${scheme}://[${hostname}]`, hostname };
+  }
   const hostname = parseHostHeader(text);
   if (hostname === null || hostname === '') return null;
-  const portText = /:(\d{1,5})$/.exec(text)?.[1];
+  const portPart = text.startsWith('[') ? text.slice(text.indexOf(']') + 1) : text.includes(':') ? text.slice(text.indexOf(':')) : '';
+  const portText = /^:(\d{1,5})$/.exec(portPart)?.[1];
   if (portText !== undefined && (Number(portText) < 1 || Number(portText) > 65535)) return null;
   const shownHost = net.isIPv6(hostname) ? `[${hostname}]` : hostname;
   return { url: `${scheme}://${shownHost}${portText === undefined ? '' : `:${portText}`}`, hostname };

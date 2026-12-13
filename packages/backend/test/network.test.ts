@@ -77,7 +77,13 @@ describe('settings values', () => {
     expect(normalizePublicAddress('minecraft.fritz.box')).toEqual({ url: 'http://minecraft.fritz.box', hostname: 'minecraft.fritz.box' });
     expect(normalizePublicAddress('http://PC.lan:3000/')).toEqual({ url: 'http://pc.lan:3000', hostname: 'pc.lan' });
     expect(normalizePublicAddress('192.168.178.20:3100')).toEqual({ url: 'http://192.168.178.20:3100', hostname: '192.168.178.20' });
-    for (const bad of ['', 'ftp://x', 'pc.lan:99999', 'pc.lan/path', 'javascript:alert(1)']) expect(normalizePublicAddress(bad), bad).toBeNull();
+    expect(normalizePublicAddress('2001:db8::1')).toEqual({ url: 'http://[2001:db8::1]', hostname: '2001:db8::1' });
+    expect(normalizePublicAddress('2001:db8::1234')).toEqual({ url: 'http://[2001:db8::1234]', hostname: '2001:db8::1234' });
+    expect(normalizePublicAddress('[2001:db8::1]')).toEqual({ url: 'http://[2001:db8::1]', hostname: '2001:db8::1' });
+    expect(normalizePublicAddress('https://[2001:db8::1]:8443/')).toEqual({ url: 'https://[2001:db8::1]:8443', hostname: '2001:db8::1' });
+    for (const bad of ['', 'ftp://x', 'pc.lan:99999', 'pc.lan:0', '[2001:db8::1]:99999', '[2001:db8::1]:0', 'pc.lan/path', 'javascript:alert(1)']) {
+      expect(normalizePublicAddress(bad), bad).toBeNull();
+    }
   });
 
   it('lets stored values replace the config file and allows the public host automatically', () => {
@@ -310,11 +316,59 @@ describe('network API', () => {
     update.phase = 'idle';
   });
 
-  it('puts the active URLs into the authenticated health answer', async () => {
+  it('puts the active URLs and preferred joinHost into the authenticated health answer without leaking LAN addresses to guests', async () => {
     await start({ token: 'secret-12345' });
-    const health = await env.call<{ lanUrls?: string[] }>('GET', '/api/health', undefined, { Authorization: 'Bearer secret-12345' });
+    const auth = { Authorization: 'Bearer secret-12345' };
+    const health = await env.call<{ lanUrls?: string[]; joinHost?: string | null }>('GET', '/api/health', undefined, auth);
     expect(health.body.lanUrls).toEqual(['http://192.168.178.20:3999']);
-    expect(((await env.call('GET', '/api/health')).body as { lanUrls?: string[] }).lanUrls).toBeUndefined();
+    expect(health.body.joinHost).toBe('192.168.178.20');
+    const anon = (await env.call('GET', '/api/health')).body;
+    expect(anon).toEqual({ status: 'ok', database: 'ok' });
+
+    // without publicAddress, guests receive joinHost: null so internal LAN addresses are never disclosed
+    await env.call('PUT', '/api/auth/guest', { password: 'guest-pass-123' }, auth);
+    const login = await env.call('POST', '/api/auth/login', { password: 'guest-pass-123' });
+    const cookie = String(login.headers['set-cookie']).split(';')[0] ?? '';
+    expect((await env.call<Record<string, unknown>>('GET', '/api/health', undefined, { cookie })).body).toEqual({
+      status: 'ok',
+      database: 'ok',
+      joinHost: null,
+    });
+
+    // operators keep the LAN fallback and lanUrls just like the owner
+    await env.call('POST', '/api/auth/users', { name: 'Op', password: 'op-password-123', role: 'operator' }, auth);
+    const opLogin = await env.call('POST', '/api/auth/login', { username: 'Op', password: 'op-password-123' });
+    const opCookie = String(opLogin.headers['set-cookie']).split(';')[0] ?? '';
+    const opHealth = await env.call<{ lanUrls?: string[]; joinHost?: string | null }>('GET', '/api/health', undefined, { cookie: opCookie });
+    expect(opHealth.body.lanUrls).toEqual(['http://192.168.178.20:3999']);
+    expect(opHealth.body.joinHost).toBe('192.168.178.20');
+
+    // setting publicAddress switches joinHost to its hostname (stripping scheme and web-UI port) for every role
+    await env.call('PUT', '/api/system/network', { publicAddress: 'https://play.example.com:8443' }, auth);
+    expect((await env.call<{ joinHost?: string | null }>('GET', '/api/health', undefined, auth)).body.joinHost).toBe('play.example.com');
+    expect((await env.call<{ joinHost?: string | null }>('GET', '/api/health', undefined, { cookie: opCookie })).body.joinHost).toBe('play.example.com');
+    expect((await env.call<Record<string, unknown>>('GET', '/api/health', undefined, { cookie })).body).toEqual({
+      status: 'ok',
+      database: 'ok',
+      joinHost: 'play.example.com',
+    });
+
+    // IPv6 publicAddress exposes the bare IPv6 hostname
+    await env.call('PUT', '/api/system/network', { publicAddress: '2001:db8::1' }, auth);
+    expect((await env.call<Record<string, unknown>>('GET', '/api/health', undefined, { cookie })).body).toEqual({
+      status: 'ok',
+      database: 'ok',
+      joinHost: '2001:db8::1',
+    });
+
+    // clearing publicAddress returns guests to joinHost: null while owner falls back to LAN again
+    await env.call('PUT', '/api/system/network', { publicAddress: null }, auth);
+    expect((await env.call<Record<string, unknown>>('GET', '/api/health', undefined, { cookie })).body).toEqual({
+      status: 'ok',
+      database: 'ok',
+      joinHost: null,
+    });
+    expect((await env.call<{ joinHost?: string | null }>('GET', '/api/health', undefined, auth)).body.joinHost).toBe('192.168.178.20');
   });
 
   it('really probes a taken port with the real probe', async () => {

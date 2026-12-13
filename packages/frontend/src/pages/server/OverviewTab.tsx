@@ -1,9 +1,11 @@
 import { ArrowRight } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Notice } from '../../components/ui';
+import { useGames } from '../../games/GamesProvider';
 import { renderOptionalRef, useI18n } from '../../i18n';
-import { backupsApi, consoleApi } from '../../lib/endpoints';
+import { backupsApi, consoleApi, systemApi } from '../../lib/endpoints';
 import { formatBytes, formatDateTime, formatDuration, formatMb } from '../../lib/format';
+import { serverMemoryLimit } from '../../lib/limits';
 import { Link, serverPath, type ServerTab } from '../../lib/router';
 import type { RuntimeStatus, ServerView } from '../../lib/types';
 import { useQuery } from '../../lib/useQuery';
@@ -14,11 +16,13 @@ import { preloadServerTab } from './tabLoaders';
 
 const RECENT_LINES = 8;
 
-function Stat({ label, children }: { label: string; children: ReactNode }): ReactNode {
+function Stat({ label, title, children }: { label: string; title?: string; children: ReactNode }): ReactNode {
   return (
     <div className="panel p-4">
       <p className="text-xs text-faint">{label}</p>
-      <p className="num mt-1.5 truncate text-xl font-semibold text-ink">{children}</p>
+      <p className="num mt-1.5 truncate text-xl font-semibold text-ink" {...(title === undefined ? {} : { title })}>
+        {children}
+      </p>
     </div>
   );
 }
@@ -27,9 +31,11 @@ function Stat({ label, children }: { label: string; children: ReactNode }): Reac
 export function OverviewTab({ server, status, modsTab }: { server: ServerView; status: RuntimeStatus; modsTab: ServerTab }): ReactNode {
   const { t } = useI18n();
   const s = t.server;
+  const { find } = useGames();
   const running = status.state === 'online' || status.state === 'starting';
   // read again in place whenever the server changes state or backups change, keeping the last data visible
   const lines = useQuery((signal) => consoleApi.history(server.id, RECENT_LINES, signal), [server.id]);
+  const system = useQuery((signal) => systemApi.system(false, signal), []);
   const live = useLive().state;
   const backupTick = live.backupTicks[server.id] ?? 0;
   const backups = useQuery((signal) => backupsApi.list(server.id, signal), [server.id]);
@@ -64,6 +70,21 @@ export function OverviewTab({ server, status, modsTab }: { server: ServerView; s
   const failed = newestFirst.find((backup) => backup.status !== 'running');
   const crash = live.crashes[server.id];
   const players = status.players.length > 0 ? status.players.length : (status.playerCount ?? 0);
+  const limitsAvailable = system.data?.resourceLimits.available === true;
+  const memoryLimit = serverMemoryLimit(server, find(server.game), limitsAvailable);
+  const memoryText =
+    memoryLimit === null
+      ? status.rssBytes === null
+        ? '–'
+        : formatBytes(status.rssBytes)
+      : status.rssBytes === null
+        ? memoryLimit.source === 'heap'
+          ? s.stats.memoryHeap(formatMb(memoryLimit.mb))
+          : s.stats.memoryLimit(formatMb(memoryLimit.mb))
+        : memoryLimit.source === 'heap'
+          ? s.stats.memoryOfHeap(formatBytes(status.rssBytes), formatMb(memoryLimit.mb))
+          : s.stats.memoryOfLimit(formatBytes(status.rssBytes), formatMb(memoryLimit.mb));
+  const memoryTitle = memoryLimit === null ? undefined : memoryLimit.source === 'heap' ? s.stats.heapNote : s.stats.limitNote;
 
   return (
     <div className="space-y-5">
@@ -84,7 +105,9 @@ export function OverviewTab({ server, status, modsTab }: { server: ServerView; s
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label={s.stats.players}>{running ? players : '–'}</Stat>
         <Stat label={s.stats.running}>{running && status.startedAt !== null ? formatDuration(Date.now() - status.startedAt) : s.stats.stopped}</Stat>
-        <Stat label={s.stats.memory}>{status.rssBytes === null ? formatMb(server.maxRamMb) : s.stats.memoryOf(formatBytes(status.rssBytes), formatMb(server.maxRamMb))}</Stat>
+        <Stat label={s.stats.memory} {...(memoryTitle === undefined ? {} : { title: memoryTitle })}>
+          {memoryText}
+        </Stat>
         <Stat label={s.stats.lastBackup}>{last === undefined ? s.stats.noBackup : formatDateTime(last.createdAt)}</Stat>
       </div>
 

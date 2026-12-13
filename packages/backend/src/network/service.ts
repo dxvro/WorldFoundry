@@ -92,6 +92,20 @@ export class NetworkService {
     return accessUrls(this.active.host, this.active.port, this.detected());
   }
 
+  // Preferred host players connect to: configured publicAddress host, else the first LAN address (unless includeLan is false), else null
+  async joinHost(options?: { includeLan?: boolean }): Promise<string | null> {
+    const stored = await readStoredNetwork(this.store);
+    const publicHost = stored.publicAddress === undefined ? null : (normalizePublicAddress(stored.publicAddress)?.hostname ?? null);
+    if (publicHost !== null || options?.includeLan === false) return publicHost;
+    const first = this.urls()[0];
+    if (first === undefined) return null;
+    try {
+      return new URL(first).hostname.replace(/^\[|\]$/g, '');
+    } catch {
+      return null;
+    }
+  }
+
   async state(): Promise<NetworkState> {
     return this.toState(await readStoredNetwork(this.store));
   }

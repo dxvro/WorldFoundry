@@ -2,6 +2,7 @@ import { useGames } from '../games/GamesProvider';
 import { GameDisclaimer } from '../games/GameDisclaimer';
 import { ArrowLeft, RotateCcw, ServerOff, Users } from 'lucide-react';
 import { lazy, useEffect, type ReactNode } from 'react';
+import { CopyButton } from '../components/CopyButton';
 import { LazyBoundary } from '../components/ErrorBoundary';
 import { InstallPanel } from '../components/InstallPanel';
 import { JavaProgress } from '../components/JavaProgress';
@@ -17,7 +18,7 @@ import { satisfactorySettings } from '../games/satisfactory';
 import { zomboidSettings } from '../games/zomboid';
 import { isHosted } from '../games/hosted';
 import { GameTile } from '../games/GameTile';
-import { useLanHost } from '../lib/lan';
+import { formatJoinAddress, useLanHost } from '../lib/lan';
 import { preloadOnHover } from './preload';
 import { contentNames } from './server/contentNames';
 import {
@@ -147,14 +148,18 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
   const satisfactory = satisfactorySettings(server);
   const zomboid = zomboidSettings(server);
   const ports = zomboid !== null ? t.zomboid.header.ports(server.port, zomboid.udpPort) : satisfactory !== null ? t.satisfactory.header.ports(server.port, satisfactory.reliablePort) : ark !== null ? t.ark.header.ports(server.port, ark.queryPort) : t.server.header.port(server.port);
+  const joinAddress = host === null ? null : formatJoinAddress(host, status.port ?? server.port);
   // one line under the name: the game, the one setting that tells servers of a game apart, where to join, who plays
   const facts: ReactNode[] = [
     minecraft ? `${LOADER_LABEL[server.loader]}${server.loaderVersion === null ? '' : ` ${server.loaderVersion}`} · ${t.server.header.minecraft(server.mcVersion)}` : nameOf(server.game),
     ...(zomboid === null ? [] : [t.zomboid.header.branch(zomboid.branch)]),
     ...(satisfactory === null ? [] : [t.satisfactory.header.branch(satisfactory.branch)]),
     ...(ark === null ? [] : [t.ark.header.map(ARK_MAPS[ark.map] ?? ark.map)]),
-    <span className="select-all text-ink" title={ports}>
-      {t.server.join(`${host ?? 'localhost'}:${status.port ?? server.port}`)}
+    <span className="inline-flex items-center gap-1 text-ink">
+      <span className="select-all" title={ports}>
+        {joinAddress === null ? ports : t.server.join(joinAddress)}
+      </span>
+      {joinAddress === null ? null : <CopyButton value={joinAddress} label={t.common.copy.address(joinAddress)} />}
     </span>,
     <span className="inline-flex items-center gap-1.5">
       <Users aria-hidden className="size-4" />

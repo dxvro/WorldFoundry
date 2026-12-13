@@ -61,6 +61,8 @@ export interface GameDefinition {
   // rough size of the server files after installation and the memory a small server should get, to plan the machine
   diskGb: number;
   ramGb: number;
+  // true when the server runs on a JVM whose heap maximum is configured by server.maxRamMb (-Xmx)
+  hasHeapLimit: boolean;
 }
 
 // ---- The adapter: everything the core needs from a game ----

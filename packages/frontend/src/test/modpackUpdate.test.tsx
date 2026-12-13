@@ -189,7 +189,7 @@ describe('VersionChangeSection for modpack servers', () => {
     };
 
     const api = mockApi({
-      ...baseRoutes(server as unknown as Record<string, unknown>),
+      ...baseRoutes(server),
       [`GET /api/servers/${server.id}/modpack/versions`]: () => ({ body: versionsPayload() }),
       [`GET /api/servers/${server.id}/modpack/job`]: () => {
         jobCalls++;
@@ -235,7 +235,7 @@ describe('VersionChangeSection for modpack servers', () => {
   it('blocks update when preview reports a world downgrade', async () => {
     const server = packServer({ mcVersion: '1.21.1' });
     mockApi({
-      ...baseRoutes(server as unknown as Record<string, unknown>),
+      ...baseRoutes(server),
       [`GET /api/servers/${server.id}/modpack/versions`]: () => ({ body: versionsPayload({ hasNewer: false, latestVersion: null }) }),
       [`GET /api/servers/${server.id}/modpack/job`]: () => ({ body: { job: null } }),
       [`POST /api/servers/${server.id}/modpack/preview`]: () => ({
@@ -279,7 +279,7 @@ describe('VersionChangeSection for modpack servers', () => {
     };
 
     mockApi({
-      ...baseRoutes(server as unknown as Record<string, unknown>),
+      ...baseRoutes(server),
       [`GET /api/servers/${server.id}/modpack/versions`]: () => ({ body: versionsPayload() }),
       [`GET /api/servers/${server.id}/modpack/job`]: () => {
         jobCalls++;
