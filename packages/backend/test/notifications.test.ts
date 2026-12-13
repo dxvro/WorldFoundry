@@ -23,7 +23,7 @@ interface Sent {
   url: string;
   headers: Record<string, string>;
   body: string;
-  redirect: RequestRedirect | undefined;
+  redirect: RequestInit['redirect'];
 }
 
 const flush = async (rounds = 6): Promise<void> => {

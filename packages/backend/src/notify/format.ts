@@ -67,7 +67,7 @@ export function escapeDiscordText(text: string): string {
 }
 
 function formatNameList(names: readonly string[], transform: (name: string) => string): string {
-  const shown = names.slice(0, MAX_SHOWN_PLAYERS).map(transform).join(', ');
+  const shown = names.slice(0, MAX_SHOWN_PLAYERS).map((name) => transform(name)).join(', ');
   const more = names.length > MAX_SHOWN_PLAYERS ? ` and ${names.length - MAX_SHOWN_PLAYERS} more` : '';
   return `${shown}${more}`;
 }

@@ -7,6 +7,7 @@ import { servers } from '../db/schema.js';
 import type { AppEvent, EventBus } from '../events/bus.js';
 import { AppError } from '../http/errors.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
+import type { MessageParams } from '../messages.js';
 import { SecretSettings, SecretUnreadableError, type SecretBox } from '../settings/secrets.js';
 import { buildPlayerNotice, escapeDiscordText, maskWebhookUrl, MAX_RETRY_AFTER_MS, parseRetryAfterMs, requestFor, sanitizeUntrustedText, type Notice } from './format.js';
 
@@ -302,7 +303,7 @@ export class NotifyService {
       if (!(error instanceof SecretUnreadableError)) throw error;
       if (!this.warnedUnreadable) {
         this.warnedUnreadable = true;
-        this.logger.warn('Notification settings could not be decrypted with the key file.');
+        this.logger.warn({}, 'Notification settings could not be decrypted with the key file.');
       }
       this.syncCache([]);
       return { targets: [], unreadable: true };
@@ -491,7 +492,7 @@ export class NotifyService {
     const lastResult: NotificationLastResult = { at: this.now(), ok: outcome.ok, error: outcome.ok ? null : outcome.error };
     this.lastResults.set(target.id, lastResult);
     if (!outcome.ok) {
-      const params = outcome.status !== undefined ? { status: outcome.status } : outcome.timedOut === true ? { reason: 'timeout' } : undefined;
+      const params: MessageParams | undefined = outcome.status !== undefined ? { status: outcome.status } : outcome.timedOut === true ? { reason: 'timeout' } : undefined;
       throw new AppError(502, 'NOTIFY_FAILED', outcome.error, undefined, params);
     }
     return { sent: true, lastResult };
@@ -718,8 +719,9 @@ export class NotifyService {
 
   private async dispatchNotice(notice: Notice): Promise<void> {
     if (this.stopped || notice.event === 'test') return;
+    const { event } = notice;
     const targets = await this.loadTargets();
-    const matching = targets.filter((target) => target.enabled && target.events[notice.event] && matchesServer(target, notice.serverId));
+    const matching = targets.filter((target) => target.enabled && target.events[event] && matchesServer(target, notice.serverId));
     if (matching.length === 0) return;
     if (RATE_LIMITED_EVENTS.has(notice.event)) {
       const key = `${notice.event}:${notice.serverId ?? ''}`;
