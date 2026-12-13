@@ -397,7 +397,8 @@ export class ExportService {
         await mkdir(this.options.tmpDir, { recursive: true });
         await assertFreeSpace(this.freeSpace, this.options.tmpDir, row.rawBytes + Math.ceil(row.rawBytes * COMPRESSION_ESTIMATE) + 128 * MIB, 'export');
         const check = this.checkpoint(serverId, false);
-        await extractTarGz(file, staging, { maxBytes: row.rawBytes + MIB, maxEntries: 5_000_000, checkpoint: check });
+        // rawBytes counts file bytes only; backups with many long or non-ASCII paths can exceed the 1 MiB headroom in PAX headers
+        await extractTarGz(file, staging, { maxBytes: row.rawBytes + MIB, maxEntries: 5_000_000, countMetadata: false, checkpoint: check });
         const collected = await collectSources(staging, row.levelName, row.includesConfig);
         if (collected.worlds.length === 0) throw new AppError(409, 'EXPORT_NOTHING', 'The backup does not contain a world.');
         const dataVersion = await this.levelDataVersion(path.join(staging, row.levelName));
@@ -456,7 +457,8 @@ export class ExportService {
         await mkdir(this.options.tmpDir, { recursive: true });
         await assertFreeSpace(this.freeSpace, this.options.tmpDir, row.rawBytes + Math.ceil(row.rawBytes * COMPRESSION_ESTIMATE) + 128 * MIB, 'export');
         const check = this.checkpoint(server.id, false);
-        await extractTarGz(file, staging, { maxBytes: row.rawBytes + MIB, maxEntries: 5_000_000, checkpoint: check });
+        // rawBytes counts file bytes only; backups with many long or non-ASCII paths can exceed the 1 MiB headroom in PAX headers
+        await extractTarGz(file, staging, { maxBytes: row.rawBytes + MIB, maxEntries: 5_000_000, countMetadata: false, checkpoint: check });
         await this.writeGameArchive(job, server, 'backup', await this.gameLayout(server, staging), row.levelName, check);
       } finally {
         await rm(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);

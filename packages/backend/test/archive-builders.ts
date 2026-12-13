@@ -6,7 +6,7 @@ import { deflateRawSync, crc32, gzipSync } from 'node:zlib';
 export interface TarEntry {
   name: string;
   content?: Buffer | string;
-  type?: '0' | '5' | '2' | '1' | '3';
+  type?: '0' | '5' | '2' | '1' | '3' | 'x' | 'g' | 'L' | 'K';
   linkname?: string;
   mode?: number;
   // overrides the size field, to produce lying headers
@@ -42,12 +42,19 @@ function tarHeader(entry: TarEntry, size: number): Buffer {
   return block;
 }
 
+export function paxRecord(key: string, value: string): Buffer {
+  const body = ` ${key}=${value}\n`;
+  let length = Buffer.byteLength(body) + 1;
+  while (Buffer.byteLength(`${length}${body}`) !== length) length = Buffer.byteLength(`${length}${body}`);
+  return Buffer.from(`${length}${body}`);
+}
+
 export function buildTar(entries: TarEntry[]): Buffer {
   const parts: Buffer[] = [];
   for (const entry of entries) {
     const data = Buffer.from(entry.content ?? '');
     parts.push(tarHeader(entry, data.length));
-    if (entry.type === undefined || entry.type === '0') {
+    if (entry.type === undefined || entry.type === '0' || entry.type === 'x' || entry.type === 'g' || entry.type === 'L' || entry.type === 'K' || data.length > 0) {
       parts.push(data);
       const rest = data.length % 512;
       if (rest !== 0) parts.push(Buffer.alloc(512 - rest));

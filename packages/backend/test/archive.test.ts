@@ -3,10 +3,11 @@ import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { entrySegments, resolveEntry, symlinkTargetInside } from '../src/archive/safe-path.js';
-import { extractTarGz, writeTarGz, type TarSource } from '../src/archive/tar.js';
+import { ExtractionGuard, extractTarGz, writeTarGz, type TarSource } from '../src/archive/tar.js';
 import { extractZip } from '../src/archive/zip.js';
 import { collectSources, snapshotSmallFiles } from '../src/backups/world.js';
-import { buildTarGz, buildZip } from './archive-builders.js';
+import { AppError } from '../src/http/errors.js';
+import { buildTarGz, buildZip, paxRecord, type TarEntry } from './archive-builders.js';
 import { scratchDir } from './server-env.js';
 
 let dir: string;
@@ -136,6 +137,26 @@ describe('tar.gz round trip with the real writer', () => {
     expect(await readFile(out('out/sub/file.txt'), 'utf8')).toBe('content');
     expect(await readFile(path.join(out(), `${'x'.repeat(120)}.txt`), 'utf8')).toBe('lang');
   });
+
+  it('round-trips many long non-ASCII paths with countMetadata disabled despite tight maxBytes', async () => {
+    const folder = `${'äöü'.repeat(14)}/${'ßéè'.repeat(14)}`;
+    const nameFor = (index: number): string => `${folder}/datei-${index}-äöü.txt`;
+    const sources: TarSource[] = [];
+    let rawBytes = 0;
+    for (let index = 0; index < 40; index++) {
+      const data = Buffer.from(`v-${index}`);
+      rawBytes += data.length;
+      sources.push({ kind: 'bytes', name: nameFor(index), data, mtimeMs: 0, mode: 0o644 });
+    }
+    const archive = await pack(sources);
+    // ~8 KiB of PAX path headers exceed the 1 KiB headroom above rawBytes
+    const tight = { maxBytes: rawBytes + 1024, maxEntries: 100 };
+    await rejects(extractTarGz(archive, out('tight-default'), tight), 'ARCHIVE_TOO_LARGE');
+    const report = await extractTarGz(archive, out('tight-ok'), { ...tight, countMetadata: false });
+    expect(report).toEqual({ entries: sources.length, bytes: rawBytes });
+    expect(await readFile(path.join(out('tight-ok'), ...nameFor(0).split('/')), 'utf8')).toBe('v-0');
+    expect(await readFile(path.join(out('tight-ok'), ...nameFor(39).split('/')), 'utf8')).toBe('v-39');
+  });
 });
 
 describe('tar extraction defenses', () => {
@@ -190,6 +211,220 @@ describe('tar extraction defenses', () => {
     const good = await put('hard2.tar.gz', buildTarGz([{ name: 'f.txt', content: 'data' }, { name: 'h.txt', type: '1', linkname: 'f.txt' }]));
     await extractTarGz(good, out('b'), limits);
     expect(await readFile(out('b/h.txt'), 'utf8')).toBe('data');
+  });
+
+  it('counts hardlink copies against maxBytes before copying and reports them through onProgress', async () => {
+    const data = Buffer.alloc(4000, 9);
+    const archive = await put(
+      'hard-size.tar.gz',
+      buildTarGz([
+        { name: 'f.bin', content: data },
+        { name: 'h.bin', type: '1', linkname: 'f.bin' },
+      ]),
+    );
+    const progress: number[] = [];
+    const report = await extractTarGz(archive, out('ok'), { ...limits, onProgress: (bytes) => progress.push(bytes) });
+    expect(report).toEqual({ entries: 2, bytes: 8000 });
+    expect(progress.at(-1)).toBe(8000);
+    expect((await readFile(out('ok/h.bin'))).equals(data)).toBe(true);
+
+    await rejects(extractTarGz(archive, out('over'), { maxBytes: 6000, maxEntries: 10 }), 'ARCHIVE_TOO_LARGE');
+    expect(await readdir(out('over'))).toEqual(['f.bin']);
+
+    await rejects(
+      extractTarGz(archive, out('bomb'), {
+        ...limits,
+        onProgress: (bytes) => {
+          if (bytes > 5000) throw new AppError(422, 'ARCHIVE_BOMB', 'bomb');
+        },
+      }),
+      'ARCHIVE_BOMB',
+    );
+    expect(await readdir(out('bomb'))).toEqual(['f.bin']);
+  });
+
+  it('rejects directory, root, symlink and hardlink entries with a non-zero size as corrupt', async () => {
+    const payload = Buffer.alloc(512, 1);
+    const cases: Array<[string, TarEntry[]]> = [
+      ['dir', [{ name: 'sub/', type: '5', content: payload }]],
+      ['root', [{ name: './', type: '5', content: payload }]],
+      ['symlink', [{ name: 'link', type: '2', linkname: 'target', content: payload }]],
+      ['hardlink', [{ name: 'f.txt', content: 'data' }, { name: 'h.txt', type: '1', linkname: 'f.txt', content: payload }]],
+      ['pax-dir', [{ name: 'PaxHeader', type: 'x', content: paxRecord('size', '512') }, { name: 'sub/', type: '5' }]],
+    ];
+    for (const [label, entries] of cases) {
+      const archive = await put(`nonzero-${label}.tar.gz`, buildTarGz(entries));
+      await rejects(extractTarGz(archive, out(label), { ...limits, allowSymlinks: true }), 'ARCHIVE_CORRUPT');
+    }
+  });
+
+  it('calls the checkpoint on root and metadata entries', async () => {
+    const cases: Array<[string, TarEntry[]]> = [
+      ['root', [{ name: './', type: '5' }]],
+      ['x', [{ name: 'PaxHeader', type: 'x', content: paxRecord('path', 'a.txt') }, { name: 'a.txt', content: 'x' }]],
+      ['g', [{ name: 'global', type: 'g', content: paxRecord('comment', 'hi') }]],
+      ['L', [{ name: 'LongLink', type: 'L', content: 'a.txt\0' }, { name: 'a.txt', content: 'x' }]],
+      ['K', [{ name: 'LongLink', type: 'K', content: 'f.txt\0' }, { name: 'f.txt', content: 'x' }]],
+    ];
+    for (const [label, entries] of cases) {
+      let calls = 0;
+      const archive = await put(`ckpt-${label}.tar.gz`, buildTarGz(entries));
+      await expect(
+        extractTarGz(archive, out(`ckpt-${label}`), {
+          ...limits,
+          checkpoint: () => {
+            calls++;
+            throw new Error('aborted');
+          },
+        }),
+      ).rejects.toThrow('aborted');
+      expect(calls).toBe(1);
+    }
+  });
+
+  it('bounds root and metadata runs with ARCHIVE_TOO_LARGE', async () => {
+    const runs: Array<[string, TarEntry[]]> = [
+      ['root', Array.from({ length: 20 }, () => ({ name: './', type: '5' as const }))],
+      ['g', Array.from({ length: 20 }, () => ({ name: 'global', type: 'g' as const }))],
+      ['x', Array.from({ length: 20 }, () => ({ name: 'PaxHeader', type: 'x' as const, content: paxRecord('path', 'a.txt') }))],
+      ['L', Array.from({ length: 20 }, () => ({ name: 'LongLink', type: 'L' as const, content: 'a.txt\0' }))],
+      ['K', Array.from({ length: 20 }, () => ({ name: 'LongLink', type: 'K' as const, content: 'a.txt\0' }))],
+    ];
+    for (const [label, entries] of runs) {
+      const archive = await put(`run-${label}.tar.gz`, buildTarGz(entries));
+      await rejects(extractTarGz(archive, out(`run-${label}`), limits), 'ARCHIVE_TOO_LARGE');
+    }
+
+    // interleaved metadata stays below the consecutive cap but exceeds the per-entry overhead budget
+    const interleaved: TarEntry[] = [];
+    for (let index = 0; index < 4; index++) {
+      for (let meta = 0; meta < 5; meta++) interleaved.push({ name: 'global', type: 'g' });
+      interleaved.push({ name: `f${index}.txt`, content: 'x' });
+    }
+    const archive = await put('interleaved.tar.gz', buildTarGz(interleaved));
+    await rejects(extractTarGz(archive, out('interleaved'), { maxBytes: 1e6, maxEntries: 5 }), 'ARCHIVE_TOO_LARGE');
+  });
+
+  it('counts metadata bytes against maxBytes and onProgress without inflating the returned report', async () => {
+    const pax = paxRecord('path', 'first.txt');
+    const longName = Buffer.from('second.txt\0');
+    const globalMeta = Buffer.alloc(100, 0x20);
+    const normal = await put(
+      'meta-report.tar.gz',
+      buildTarGz([
+        { name: './', type: '5' },
+        { name: 'global', type: 'g', content: globalMeta },
+        { name: 'PaxHeader', type: 'x', content: pax },
+        { name: 'placeholder', content: Buffer.alloc(10, 1) },
+        { name: 'LongLink', type: 'L', content: longName },
+        { name: 'placeholder', content: Buffer.alloc(20, 2) },
+      ]),
+    );
+    const progress: number[] = [];
+    const report = await extractTarGz(normal, out('norm'), { ...limits, onProgress: (bytes) => progress.push(bytes) });
+    expect(report).toEqual({ entries: 2, bytes: 30 });
+    expect(progress.at(-1)).toBe(globalMeta.length + pax.length + longName.length + 30);
+    expect((await readFile(out('norm/first.txt'))).length).toBe(10);
+    expect((await readFile(out('norm/second.txt'))).length).toBe(20);
+
+    const metaOnly = await put(
+      'meta-big.tar.gz',
+      buildTarGz([
+        { name: 'global', type: 'g', content: Buffer.alloc(4000, 0x20) },
+        { name: 'global', type: 'g', content: Buffer.alloc(4000, 0x20) },
+      ]),
+    );
+    await rejects(extractTarGz(metaOnly, out('meta-max'), { maxBytes: 6000, maxEntries: 100 }), 'ARCHIVE_TOO_LARGE');
+
+    const metaAndFile = await put(
+      'meta-file.tar.gz',
+      buildTarGz([
+        { name: 'global', type: 'g', content: Buffer.alloc(4000, 0x20) },
+        { name: 'a.bin', content: Buffer.alloc(3000, 1) },
+      ]),
+    );
+    await rejects(extractTarGz(metaAndFile, out('meta-file'), { maxBytes: 6000, maxEntries: 100 }), 'ARCHIVE_TOO_LARGE');
+
+    await rejects(
+      extractTarGz(metaOnly, out('meta-bomb'), {
+        ...limits,
+        onProgress: (bytes) => {
+          if (bytes > 5000) throw new AppError(422, 'ARCHIVE_BOMB', 'bomb');
+        },
+      }),
+      'ARCHIVE_BOMB',
+    );
+  });
+
+  it('excludes metadata bytes from maxBytes and onProgress when countMetadata is false, while keeping overhead entries bounded', async () => {
+    const headroom = 1024 * 1024;
+    const bigMeta = paxRecord('comment', 'a'.repeat(600 * 1024));
+    const archive = await put(
+      'meta-over-1mib.tar.gz',
+      buildTarGz([
+        { name: 'PaxHeader', type: 'x', content: bigMeta },
+        { name: 'a.txt', content: 'one' },
+        { name: 'PaxHeader', type: 'x', content: bigMeta },
+        { name: 'b.txt', content: 'two' },
+      ]),
+    );
+    const rawBytes = 6;
+    const headroomLimits = { maxBytes: rawBytes + headroom, maxEntries: 100 };
+    await rejects(extractTarGz(archive, out('meta-default'), headroomLimits), 'ARCHIVE_TOO_LARGE');
+
+    const progress: number[] = [];
+    const report = await extractTarGz(archive, out('meta-disabled'), {
+      ...headroomLimits,
+      countMetadata: false,
+      onProgress: (bytes) => progress.push(bytes),
+    });
+    expect(report).toEqual({ entries: 2, bytes: rawBytes });
+    expect(progress.length).toBeGreaterThan(0);
+    expect(progress.at(-1)).toBe(rawBytes);
+    expect(progress.every((value) => value <= rawBytes)).toBe(true);
+    expect(await readFile(out('meta-disabled/a.txt'), 'utf8')).toBe('one');
+    expect(await readFile(out('meta-disabled/b.txt'), 'utf8')).toBe('two');
+
+    await rejects(extractTarGz(archive, out('meta-file-over'), { maxBytes: rawBytes - 1, maxEntries: 100, countMetadata: false }), 'ARCHIVE_TOO_LARGE');
+
+    const metaRun = await put(
+      'meta-run-disabled.tar.gz',
+      buildTarGz(Array.from({ length: 20 }, () => ({ name: 'global', type: 'g' as const }))),
+    );
+    await rejects(extractTarGz(metaRun, out('meta-run'), { ...limits, countMetadata: false }), 'ARCHIVE_TOO_LARGE');
+  });
+
+  it('allows normal archives with up to two metadata entries per file, including 2 million entries', async () => {
+    const entries: TarEntry[] = [
+      { name: './', type: '5' },
+      { name: 'global', type: 'g', content: paxRecord('comment', 'world') },
+    ];
+    for (let index = 0; index < 20; index++) {
+      const longPath = `${'a'.repeat(110)}-${index}.txt`;
+      entries.push(
+        { name: 'LongLink', type: 'L', content: `${longPath}\0` },
+        { name: 'PaxHeader', type: 'x', content: paxRecord('path', longPath) },
+        { name: `file-${index}.txt`, content: 'x' },
+      );
+    }
+    const archive = await put('long-many.tar.gz', buildTarGz(entries));
+    const report = await extractTarGz(archive, out('long'), { maxBytes: 1024 * 1024, maxEntries: 20 });
+    expect(report).toEqual({ entries: 20, bytes: 20 });
+
+    const guard = new ExtractionGuard(out('scale'), { maxBytes: 1e12, maxEntries: 2_000_000 });
+    guard.countOverhead(0);
+    guard.countOverhead(64);
+    guard.metaWritten(64);
+    for (let index = 0; index < 2_000_000; index++) {
+      guard.countOverhead(128);
+      guard.metaWritten(128);
+      guard.countOverhead(128);
+      guard.metaWritten(128);
+      guard.count(1);
+      guard.written(1);
+    }
+    expect(guard.entries).toBe(2_000_000);
+    expect(guard.bytes).toBe(2_000_000);
   });
 
   it('enforces the byte and entry limits before writing', async () => {

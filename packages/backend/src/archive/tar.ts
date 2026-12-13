@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream } from 'node:fs';
-import { chmod, copyFile, mkdir, open, symlink, type FileHandle } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, open, symlink, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -13,6 +13,10 @@ const CHUNK = 256 * 1024;
 const ZLIB_CHUNK = 256 * 1024;
 const READ_BUFFER = 1024 * 1024;
 const MAX_META_BYTES = 1024 * 1024;
+// normal archives carry at most a root "./" entry plus one or two metadata headers (x, g, L, K) per file
+const MAX_CONSECUTIVE_OVERHEAD = 16;
+const OVERHEAD_PER_ENTRY = 2;
+const OVERHEAD_BASE = 8;
 const OCTAL_SIZE_LIMIT = 8 ** 11;
 
 export type TarSource =
@@ -216,6 +220,8 @@ export interface ExtractLimits {
 
 export interface ExtractOptions extends ExtractLimits {
   allowSymlinks?: boolean;
+  // default true; set false when maxBytes only covers file bytes (own backups with many long or non-ASCII paths)
+  countMetadata?: boolean;
   platform?: NodeJS.Platform;
   checkpoint?: () => void;
   onProgress?: (bytesWritten: number) => void;
@@ -228,6 +234,9 @@ export interface ExtractReport {
 
 export class ExtractionGuard {
   private readonly links = new Set<string>();
+  private metaBytes = 0;
+  private overheadEntries = 0;
+  private consecutiveOverhead = 0;
   entries = 0;
   bytes = 0;
 
@@ -238,10 +247,28 @@ export class ExtractionGuard {
 
   count(declaredSize: number): void {
     this.options.checkpoint?.();
+    this.consecutiveOverhead = 0;
     if (++this.entries > this.options.maxEntries) throw new AppError(422, 'ARCHIVE_TOO_LARGE', 'The archive contains too many entries.');
-    if (this.bytes + declaredSize > this.options.maxBytes) {
+    if (this.bytes + this.metaBytes + declaredSize > this.options.maxBytes) {
       throw new AppError(422, 'ARCHIVE_TOO_LARGE', 'The archive is larger than allowed once extracted.');
     }
+  }
+
+  // root "./" and metadata headers (x, g, L, K): bounded and checked against limits without inflating the returned report
+  countOverhead(declaredSize: number): void {
+    this.options.checkpoint?.();
+    if (++this.consecutiveOverhead > MAX_CONSECUTIVE_OVERHEAD || ++this.overheadEntries > this.options.maxEntries * OVERHEAD_PER_ENTRY + OVERHEAD_BASE) {
+      throw new AppError(422, 'ARCHIVE_TOO_LARGE', 'The archive contains too many entries.');
+    }
+    if (this.options.countMetadata !== false && this.bytes + this.metaBytes + declaredSize > this.options.maxBytes) {
+      throw new AppError(422, 'ARCHIVE_TOO_LARGE', 'The archive is larger than allowed once extracted.');
+    }
+  }
+
+  metaWritten(size: number): void {
+    if (size === 0 || this.options.countMetadata === false) return;
+    this.metaBytes += size;
+    this.options.onProgress?.(this.bytes + this.metaBytes);
   }
 
   // no entry may be written through a symlink that an earlier entry created
@@ -259,7 +286,7 @@ export class ExtractionGuard {
 
   written(size: number): void {
     this.bytes += size;
-    this.options.onProgress?.(this.bytes);
+    this.options.onProgress?.(this.bytes + this.metaBytes);
   }
 }
 
@@ -306,9 +333,12 @@ export async function extractTarGz(archive: string, root: string, options: Extra
       let size = readOctal(block, 124, 12);
 
       if (type === 'x' || type === 'g' || type === 'L' || type === 'K') {
-        if (size > MAX_META_BYTES) throw corrupt();
-        const data = (await reader.read(size)) ?? Buffer.alloc(0);
+        if (!Number.isSafeInteger(size) || size < 0 || size > MAX_META_BYTES) throw corrupt();
+        guard.countOverhead(size);
+        const data = size === 0 ? Buffer.alloc(0) : await reader.read(size);
+        if (data === null) throw corrupt();
         await reader.skip((BLOCK - (size % BLOCK)) % BLOCK);
+        guard.metaWritten(size);
         if (type === 'x') pax = { ...pax, ...parsePax(data) };
         else if (type === 'L') longName = readString(data, 0, data.length);
         else if (type === 'K') longLink = readString(data, 0, data.length);
@@ -319,7 +349,10 @@ export async function extractTarGz(archive: string, root: string, options: Extra
       const baseName = readString(block, 0, 100);
       const name = pax['path'] ?? longName ?? (prefix === '' ? baseName : `${prefix}/${baseName}`);
       const linkname = pax['linkpath'] ?? longLink ?? readString(block, 157, 100);
-      if (pax['size'] !== undefined) size = Number(pax['size']);
+      if (pax['size'] !== undefined) {
+        if (!/^\d+$/.test(pax['size'])) throw corrupt();
+        size = Number(pax['size']);
+      }
       pax = {};
       longName = null;
       longLink = null;
@@ -329,9 +362,10 @@ export async function extractTarGz(archive: string, root: string, options: Extra
 
       if (type === '5' && isRootEntry(name)) {
         // tar -C dir . starts with an entry for the folder itself
-        await reader.skip(size + padding);
-        continue;
+        if (size !== 0) throw corrupt();
+        guard.countOverhead(0);
       } else if (type === '5') {
+        if (size !== 0) throw corrupt();
         guard.count(0);
         const { target } = guard.resolve(name);
         await mkdir(target, { recursive: true, mode: dirMode });
@@ -341,8 +375,8 @@ export async function extractTarGz(archive: string, root: string, options: Extra
         await writeExtractedFile(guard, target, size, mode, (sink) => reader.copy(size, sink));
         await reader.skip(padding);
         hardlinkSources.set(segments.join('/'), target);
-        continue;
       } else if (type === '2') {
+        if (size !== 0) throw corrupt();
         guard.count(0);
         if (options.allowSymlinks !== true || platform === 'win32') throw unsafeEntry(name, 'symlinks are not allowed');
         const { target, segments } = guard.resolve(name);
@@ -351,16 +385,20 @@ export async function extractTarGz(archive: string, root: string, options: Extra
         await symlink(linkname, target);
         guard.addLink(segments);
       } else if (type === '1') {
-        guard.count(0);
+        if (size !== 0) throw corrupt();
         const { target } = guard.resolve(name);
         const from = hardlinkSources.get(entrySegments(linkname, platform).join('/'));
         if (from === undefined) throw unsafeEntry(name, 'hardlink does not refer to a known file');
+        const info = await lstat(from);
+        if (!info.isFile()) throw unsafeEntry(name, 'hardlink does not refer to a known file');
+        // hardlinks copy the file on disk; count and report before copying so maxBytes and onProgress stop bombs before disk I/O
+        guard.count(info.size);
+        guard.written(info.size);
         await mkdir(path.dirname(target), { recursive: true, mode: dirMode });
-        await copyFile(from, target);
+        if (target !== from) await copyFile(from, target);
       } else {
         throw unsafeEntry(name, `entry type "${type}" is not supported`);
       }
-      await reader.skip(size + padding);
     }
   } catch (error) {
     source.destroy();
@@ -373,5 +411,6 @@ export async function extractTarGz(archive: string, root: string, options: Extra
     throw error;
   }
   source.destroy();
+  gunzip.destroy();
   return { entries: guard.entries, bytes: guard.bytes };
 }

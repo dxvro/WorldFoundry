@@ -888,7 +888,8 @@ export class BackupService {
       this.options.manager.announce(serverId, msg('BACKUP_RESTORING'));
       try {
         await assertFreeSpace(this.freeSpace, serverDir, row.rawBytes + 64 * MIB, 'restore');
-        await extractTarGz(archive, staging, { maxBytes: row.rawBytes + MIB, maxEntries: 5_000_000, checkpoint: this.checkpoint(serverId, false) });
+        // rawBytes counts file bytes only; backups with many long or non-ASCII paths can exceed the 1 MiB headroom in PAX headers
+        await extractTarGz(archive, staging, { maxBytes: row.rawBytes + MIB, maxEntries: 5_000_000, countMetadata: false, checkpoint: this.checkpoint(serverId, false) });
         const manifest = await this.readManifest(staging, layout);
 
         // the safety copy of what is about to be replaced; a failure here stops the restore

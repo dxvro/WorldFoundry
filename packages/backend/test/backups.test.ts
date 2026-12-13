@@ -6,7 +6,7 @@ import { extractTarGz } from '../src/archive/tar.js';
 import type { BackupDto, BackupListResponse, RestoreResponse } from '../src/contract.js';
 import { backups, servers, type Server } from '../src/db/schema.js';
 import type { AppEvent } from '../src/events/bus.js';
-import { buildTarGz } from './archive-builders.js';
+import { buildTarGz, paxRecord } from './archive-builders.js';
 import { ServerEnv, scratchDir, wait, waitFor } from './server-env.js';
 
 interface ErrorBody {
@@ -509,6 +509,24 @@ describe('restoring', () => {
     await writeFile(path.join(backupsDir(other.id), row.fileName), 'x');
     const res = await env.call<ErrorBody>('POST', `/api/servers/${other.id}/backups/b-1/restore`);
     expect(res.body.error.code).toBe('DISK_FULL');
+  });
+
+  it('restores a backup whose PAX metadata exceeds the 1 MiB headroom over rawBytes', async () => {
+    const server = await env.addServer();
+    await write(server.id, 'world/level.dat', 'old');
+    const dto = await backupNow(server.id);
+    const manifest = JSON.stringify({ format: 1, levelName: 'world', worlds: ['world'], configItems: [] });
+    const bigMeta = paxRecord('comment', 'a'.repeat(600 * 1024));
+    const archive = buildTarGz([
+      { name: 'PaxHeader', type: 'x', content: bigMeta },
+      { name: 'worldfoundry-backup.json', content: manifest },
+      { name: 'PaxHeader', type: 'x', content: bigMeta },
+      { name: 'world/level.dat', content: 'restored' },
+    ]);
+    await writeFile(path.join(backupsDir(server.id), dto.fileName), archive);
+    const res = await env.call<RestoreResponse & ErrorBody>('POST', `/api/servers/${server.id}/backups/${dto.id}/restore`);
+    expect(res.status).toBe(200);
+    expect(await read(server.id, 'world/level.dat')).toBe('restored');
   });
 });
 
