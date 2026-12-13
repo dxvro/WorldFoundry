@@ -7,6 +7,26 @@ import { notFoundHandler } from './errors.js';
 import { IMAGE_HOSTS } from '../lib/images.js';
 
 const SPA_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
+const COMPRESSIBLE_STATIC_EXTS: ReadonlySet<string> = new Set(['.js', '.css', '.html', '.svg', '.json']);
+
+// setHeaders receives the path of the file actually sent, which ends in .br or .gz when pre-compressed.
+function isCompressibleStaticFile(filePath: string): boolean {
+  const lower = filePath.toLowerCase();
+  const base = lower.endsWith('.br') || lower.endsWith('.gz') ? lower.slice(0, -3) : lower;
+  return COMPRESSIBLE_STATIC_EXTS.has(path.extname(base));
+}
+
+// Pre-compressed sidecars are internal build artifacts, never public URLs of their own.
+function isPrecompressedSidecarPath(url: string): boolean {
+  let pathname = url.split('?')[0] ?? '';
+  try {
+    pathname = decodeURIComponent(pathname);
+  } catch {
+    // malformed percent-encoding: still check the raw path
+  }
+  const lower = pathname.toLowerCase();
+  return lower.endsWith('.br') || lower.endsWith('.gz');
+}
 
 const HINT_PAGE = `<!doctype html>
 <html lang="de">
@@ -95,15 +115,22 @@ export function registerFrontend(app: FastifyInstance, dir: string): FrontendReg
       },
     };
   }
+  app.addHook('preHandler', async (request, reply) => {
+    if (targetsApi(request.url) || !isPrecompressedSidecarPath(request.url)) return;
+    notFoundHandler(request, reply);
+    return reply;
+  });
   void app.register(fastifyStatic, {
     root: dir,
     index: 'index.html',
     dotfiles: 'ignore',
     redirect: false,
     cacheControl: false,
+    preCompressed: true,
     setHeaders: (reply, filePath) => {
       const immutable = filePath.split(path.sep).join('/').includes('/assets/');
       void reply.header('Cache-Control', immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
+      if (isCompressibleStaticFile(filePath)) void reply.header('Vary', 'Accept-Encoding');
     },
   });
   return {

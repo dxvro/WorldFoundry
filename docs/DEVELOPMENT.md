@@ -49,7 +49,7 @@ npm run build   # builds the frontend first (packages/frontend/dist), then the b
 npm start       # backend and web interface on one port
 ```
 
-Afterwards the interface is reachable at `http://localhost:3000`. The backend serves the built frontend itself (`FRONTEND_DIR`, default `packages/frontend/dist`). If the build is missing, the API still runs, and `/` shows a note to run `npm run build`. All paths below `/api` remain a JSON interface (including unknown ones, with `404 NOT_FOUND`); every other address without a file extension delivers the interface, so that direct links such as `/servers/<ID>/mods` work.
+Afterwards the interface is reachable at `http://localhost:3000`. The backend serves the built frontend itself (`FRONTEND_DIR`, default `packages/frontend/dist`). During `npm run build`, the frontend plugin (`packages/frontend/precompress.ts`) writes `.br` (Brotli) and `.gz` (gzip) siblings next to compressible assets of at least 1 KB in `dist/`; the backend serves them automatically when the browser accepts them and falls back to the plain files otherwise. If the build is missing, the API still runs, and `/` shows a note to run `npm run build`. All paths below `/api` remain a JSON interface (including unknown ones, with `404 NOT_FOUND`); every other address without a file extension delivers the interface, so that direct links such as `/servers/<ID>/mods` work.
 
 Check: `http://localhost:3000/api/health`
 

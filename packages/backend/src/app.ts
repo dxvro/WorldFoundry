@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { AppConfig } from './config/env.js';
 import type { Db } from './db/client.js';
 import { registerAuth } from './http/auth.js';
+import { registerApiCompression } from './http/compression.js';
 import { errorHandler, notFoundHandler } from './http/errors.js';
 import { applySecurityHeaders, registerFrontend } from './http/frontend.js';
 import { registerHostGuard } from './http/host.js';
@@ -101,6 +102,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   const apiRoutes = collectRoutes(app);
   app.setErrorHandler(errorHandler);
   applySecurityHeaders(app);
+  registerApiCompression(app);
   const frontend = config.frontendDir === undefined ? null : registerFrontend(app, config.frontendDir);
   app.setNotFoundHandler(frontend === null ? notFoundHandler : frontend.notFound);
   registerHostGuard(app, config.allowedHosts);

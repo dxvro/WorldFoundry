@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
+import { precompress } from './precompress';
 
 const backendPort = Number(process.env.BACKEND_PORT ?? process.env.PORT ?? 3000);
 const target = `http://127.0.0.1:${backendPort}`;
@@ -8,7 +9,7 @@ const target = `http://127.0.0.1:${backendPort}`;
 // The proxy keeps the browser's Host and Origin untouched (no changeOrigin), so both match each other
 // and pass the backend's Host and Origin guards without extra configuration.
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), precompress()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,
