@@ -1,10 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { createClient } from '@libsql/client';
-import { eq, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/libsql';
+import { createClient, type Client } from '@libsql/client';
+import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import * as schema from '../db/schema.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
@@ -227,40 +225,43 @@ async function transformPasswordFields(
 // Seals every non-empty game password inside a standalone database copy without touching the live database.
 // Uses DELETE journal mode, secure_delete and VACUUM so no plaintext bytes survive in overwritten, free or WAL pages.
 export async function sealDatabaseCopy(file: string, box: SecretBox): Promise<void> {
-  const client = createClient({ url: pathToFileURL(file).href });
+  // Attached to a database in memory and not opened itself: a closed client keeps its file open until the garbage
+  // collection, and Windows can neither delete nor replace an open file. DETACH closes it at once.
+  const client = createClient({ url: ':memory:' });
   try {
-    const copyDb = drizzle(client, { schema });
-    const rows = await copyDb.select({ id: schema.servers.id, gameSettings: schema.servers.gameSettings }).from(schema.servers);
-    const updates: Array<{ id: string; gameSettings: string }> = [];
-    for (const row of rows) {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(row.gameSettings);
-      } catch {
-        throw new Error('The stored game settings could not be read as JSON.');
-      }
-      const next = await transformPasswordFields(parsed, async (_key, current) => {
-        if (current === '' || isSealed(current)) return current;
-        return box.seal(current);
-      });
-      if (next.changed) {
-        updates.push({ id: row.id, gameSettings: JSON.stringify(next.value) });
-      }
+    await client.execute({ sql: 'ATTACH DATABASE ? AS copy', args: [file] });
+    try {
+      await sealAttached(client, box);
+    } finally {
+      await client.execute('DETACH DATABASE copy');
     }
-    if (updates.length === 0) return;
-    await client.execute('PRAGMA journal_mode=DELETE');
-    await client.execute('PRAGMA secure_delete=ON');
-    await copyDb.transaction(async (tx) => {
-      await tx.run(sql`PRAGMA secure_delete=ON`);
-      for (const update of updates) {
-        await tx.update(schema.servers).set({ gameSettings: update.gameSettings }).where(eq(schema.servers.id, update.id));
-      }
-    });
-    // rebuild every page from the live sealed rows so overwritten cells and free pages hold no plaintext
-    await client.execute('VACUUM');
   } finally {
     client.close();
   }
+}
+
+async function sealAttached(client: Client, box: SecretBox): Promise<void> {
+  const updates: Array<{ sql: string; args: string[] }> = [];
+  const rows = (await client.execute('SELECT id, game_settings FROM copy.servers')).rows as unknown as Array<{ id: string; game_settings: string }>;
+  for (const row of rows) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.game_settings);
+    } catch {
+      throw new Error('The stored game settings could not be read as JSON.');
+    }
+    const next = await transformPasswordFields(parsed, async (_key, current) => {
+      if (current === '' || isSealed(current)) return current;
+      return box.seal(current);
+    });
+    if (next.changed) updates.push({ sql: 'UPDATE copy.servers SET game_settings = ? WHERE id = ?', args: [JSON.stringify(next.value), row.id] });
+  }
+  if (updates.length === 0) return;
+  await client.execute('PRAGMA copy.journal_mode=DELETE');
+  await client.execute('PRAGMA copy.secure_delete=ON');
+  await client.batch(updates, 'write');
+  // rebuild every page from the live sealed rows so overwritten cells and free pages hold no plaintext
+  await client.execute('VACUUM copy');
 }
 
 // Restores sealed game passwords in servers.game_settings to plain text at start-up, in one transaction.

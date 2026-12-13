@@ -1,12 +1,12 @@
-import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readlink, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DATABASE_FOLDER, OffsiteService, RcloneTarget, TARGET_MARKER, type RcloneRunner } from '../src/backups/offsite.js';
 import type { BackupDto, BackupListResponse, BackupTargetView, DatabaseBackupInfo } from '../src/contract.js';
 import { openDb } from '../src/db/client.js';
 import { servers } from '../src/db/schema.js';
-import { isSealed, SECRET_KEY_FILE } from '../src/settings/secrets.js';
+import { isSealed, SECRET_KEY_FILE, SecretBox } from '../src/settings/secrets.js';
 import { SettingsStore } from '../src/settings/store.js';
 import { createTestDb, serverRow } from './helpers.js';
 import { ServerEnv, scratchDir } from './server-env.js';
@@ -230,6 +230,27 @@ describe('copies of the backups in a folder', () => {
     // the live database still holds the passwords in plain text
     expect(JSON.parse((await env.row('srv-valheim'))?.gameSettings ?? '{}')).toEqual(valheimSettings);
     expect(JSON.parse((await env.row('srv-palworld'))?.gameSettings ?? '{}')).toEqual(palworldSettings);
+  });
+
+  // Windows deletes no file that is still open, and an open copy also could not be replaced
+  it.runIf(process.platform === 'linux')('closes the database copy at once, also when sealing fails', async () => {
+    const openFiles = async (file: string): Promise<string[]> => {
+      const links = await Promise.all((await readdir('/proc/self/fd')).map((fd) => readlink(`/proc/self/fd/${fd}`).catch(() => '')));
+      return links.filter((link) => link.startsWith(file));
+    };
+    env = await ServerEnv.create();
+    await env.addServer({ id: 'srv-open', game: 'valheim', gameSettings: JSON.stringify({ world: 'Midgard', password: 'plain-password', public: false, crossplay: false, queryPort: 2457 }) });
+    const good = (await env.call<DatabaseBackupInfo>('POST', '/api/system/database-backup')).body;
+    expect(good.lastError).toBeNull();
+    expect(good.files).toHaveLength(1);
+    expect(await openFiles(good.directory)).toEqual([]);
+    const seal = vi.spyOn(SecretBox.prototype, 'seal').mockRejectedValue(new Error('no key'));
+    try {
+      expect((await env.call<DatabaseBackupInfo>('POST', '/api/system/database-backup')).body.lastError).toBe('no key');
+    } finally {
+      seal.mockRestore();
+    }
+    expect(await openFiles(good.directory)).toEqual([]);
   });
 
   it('deletes the database copy and does not upload it when sealing fails', async () => {
