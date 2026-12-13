@@ -162,4 +162,27 @@ describe('import wizard', () => {
     await user.click(screen.getByRole('checkbox', { name: /Minecraft EULA/ }));
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
   });
+
+  it('stops polling when leaving the wizard without cancelling the server-side import', async () => {
+    api.set('GET /api/imports/imp-1', () => ({ body: { import: created ? { ...stagedJob, status: 'applying', analysis: null } : stagedJob } }));
+    const user = userEvent.setup();
+    const { container, unmount } = render(<App />);
+    await screen.findByRole('heading', { name: 'Server from an existing world' });
+    await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, new File(['x'], 'w.zip'));
+    await screen.findByTestId('analysis-facts');
+    await screen.findByText(/will be upgraded to 1.21.1 on the first start/);
+    for (const box of screen.getAllByRole('checkbox', { name: 'Understood, continue anyway' })) await user.click(box);
+    const submit = screen.getByRole('button', { name: 'Create server' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+
+    await waitFor(() => expect(api.callsTo('POST /api/imports/imp-1/create-server')).toHaveLength(1));
+    await waitFor(() => expect(api.callsTo('GET /api/imports/imp-1').length).toBeGreaterThanOrEqual(2));
+
+    unmount();
+    const pollsAtUnmount = api.callsTo('GET /api/imports/imp-1').length;
+    await new Promise((resolve) => setTimeout(resolve, 950));
+    expect(api.callsTo('GET /api/imports/imp-1')).toHaveLength(pollsAtUnmount);
+    expect(api.callsTo('DELETE /api/imports/imp-1')).toHaveLength(0);
+  });
 });

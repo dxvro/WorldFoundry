@@ -146,6 +146,9 @@ export function ImportWizard(): ReactNode {
   const [createError, setCreateError] = useState<unknown>(null);
   const [created, setCreated] = useState<{ server: ServerView; job: ImportJobView } | null>(null);
   const [finalJob, setFinalJob] = useState<ImportJobView | null>(null);
+  const pollController = useRef<AbortController | null>(null);
+
+  useEffect(() => () => pollController.current?.abort(), []);
 
   useEffect(() => {
     document.title = t.import.documentTitle;
@@ -260,7 +263,11 @@ export function ImportWizard(): ReactNode {
       setCreated({ server: result.server as unknown as ServerView, job: result.import });
       setStep('progress');
       void refresh();
-      void waitForImport(jobId, (update) => setFinalJob(update)).catch(() => undefined);
+      pollController.current?.abort();
+      const poll = new AbortController();
+      pollController.current = poll;
+      // stop polling if the user leaves the wizard; the import itself keeps running on the server
+      void waitForImport(jobId, (update) => setFinalJob(update), poll.signal).catch(() => undefined);
     } catch (cause) {
       setCreateError(cause);
     } finally {

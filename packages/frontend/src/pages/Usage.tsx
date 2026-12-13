@@ -12,6 +12,7 @@ import { formatBytes, formatDuration, formatPercent } from '../lib/format';
 import { Link, serverPath } from '../lib/router';
 import type { ServerView, UsageResponse } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
+import { useVisibleInterval } from '../lib/useVisibleInterval';
 import { preloadOnHover, preloadServer } from './preload';
 
 const HIGH = 85;
@@ -160,10 +161,7 @@ export function UsagePage(): ReactNode {
   useEffect(() => {
     document.title = u.documentTitle;
   }, [u]);
-  useEffect(() => {
-    const timer = setInterval(usage.reload, intervalMs);
-    return () => clearInterval(timer);
-  }, [usage.reload, intervalMs]);
+  useVisibleInterval(usage.reload, intervalMs);
 
   const data = usage.data;
   if (data === undefined) {

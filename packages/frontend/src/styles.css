@@ -71,10 +71,12 @@
   }
   @keyframes led-ring {
     0% {
-      box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-ok) 55%, transparent);
+      transform: scale(1);
+      opacity: 0.55;
     }
     100% {
-      box-shadow: 0 0 0 9px transparent;
+      transform: scale(2.875);
+      opacity: 0;
     }
   }
   @keyframes net-spin {
@@ -423,6 +425,16 @@
     flex: none;
   }
   .led.text-ok {
+    position: relative;
+  }
+  .led.text-ok::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--color-ok);
+    opacity: 0;
+    pointer-events: none;
     animation: led-ring 1.8s ease-out infinite;
   }
   .led-pulse {

@@ -47,12 +47,13 @@ export function ExportDialog({ server, backup, open, onClose }: { server: Server
     controller.current = own;
     try {
       const started = backup === null ? await worldApi.startExport(server.id, { format, mods: supportsMods ? mods : 'none', includeConfig }) : await worldApi.startBackupExport(server.id, backup.id, format);
+      if (own.signal.aborted) return;
       setJob(started);
       await waitForExport(started.id, setJob, own.signal);
     } catch (cause) {
-      if (!isAbort(cause)) setError(cause);
+      if (!own.signal.aborted && !isAbort(cause)) setError(cause);
     } finally {
-      setStarting(false);
+      if (!own.signal.aborted) setStarting(false);
     }
   };
 
@@ -153,12 +154,17 @@ export function ReplaceDialog({ server, status, open, onClose, onDone }: { serve
   const [applying, setApplying] = useState(false);
   const [result, setResult] = useState<ImportJobView | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const applyController = useRef<AbortController | null>(null);
+  const applied = useRef(false);
   const jobId = upload.job?.status === 'staged' ? upload.job.id : null;
 
   const resetUpload = upload.reset;
   useEffect(() => {
     if (!open) {
-      resetUpload();
+      applyController.current?.abort();
+      resetUpload(!applied.current);
+      applied.current = false;
+      setApplying(false);
       setReview(null);
       setReviewError(null);
       setAcknowledged([]);
@@ -166,6 +172,8 @@ export function ReplaceDialog({ server, status, open, onClose, onDone }: { serve
       setError(null);
     }
   }, [open, resetUpload]);
+  // leaving the page stops polling only; a replace already started keeps running on the server
+  useEffect(() => () => applyController.current?.abort(), []);
 
   useEffect(() => {
     if (jobId === null) return;
@@ -188,14 +196,19 @@ export function ReplaceDialog({ server, status, open, onClose, onDone }: { serve
     if (jobId === null) return;
     setApplying(true);
     setError(null);
+    applyController.current?.abort();
+    const own = new AbortController();
+    applyController.current = own;
     try {
       await worldApi.replaceWorld(server.id, jobId, acknowledged);
-      const finished = await waitForImport(jobId, setResult);
-      if (finished.status === 'done') onDone();
+      applied.current = true;
+      if (own.signal.aborted) return;
+      const finished = await waitForImport(jobId, setResult, own.signal);
+      if (!own.signal.aborted && finished.status === 'done') onDone();
     } catch (cause) {
-      if (!isAbort(cause)) setError(cause);
+      if (!own.signal.aborted && !isAbort(cause)) setError(cause);
     } finally {
-      setApplying(false);
+      if (!own.signal.aborted) setApplying(false);
     }
   };
 

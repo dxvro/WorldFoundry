@@ -65,30 +65,62 @@ export const worldApi = {
     (await request<{ import: ImportJobView }>(`/api/servers/${enc(serverId)}/world/replace`, { method: 'POST', body: { importId, acknowledged } })).import,
 };
 
+const abortError = (): DOMException => new DOMException(getCurrentDictionary().import.aborted, 'AbortError');
+
 // Streams the file as the raw request body (no multipart, nothing is read into memory) and reports progress.
-export function uploadArchive(file: File, serverId: string | null, onProgress: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<ImportJobView> {
+function sendFile<T>(
+  url: string,
+  file: File,
+  onProgress: (loaded: number, total: number) => void,
+  parse: (text: string) => T,
+  signal?: AbortSignal,
+): Promise<T> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/imports${serverId === null ? '' : `?serverId=${enc(serverId)}`}`);
+    const onAbort = (): void => xhr.abort();
+    const cleanup = (): void => signal?.removeEventListener('abort', onAbort);
+    xhr.open('POST', url);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.setRequestHeader('Accept', 'application/json');
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress(event.loaded, event.total);
     };
-    xhr.onerror = () => reject(new ApiError(0, NETWORK_ERROR, getCurrentDictionary().import.uploadFailed));
-    xhr.onabort = () => reject(new DOMException(getCurrentDictionary().import.aborted, 'AbortError'));
+    xhr.onerror = () => {
+      cleanup();
+      reject(new ApiError(0, NETWORK_ERROR, getCurrentDictionary().import.uploadFailed));
+    };
+    xhr.onabort = () => {
+      cleanup();
+      reject(abortError());
+    };
     xhr.onload = () => {
+      cleanup();
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
-          resolve((JSON.parse(xhr.responseText) as { import: ImportJobView }).import);
+          resolve(parse(xhr.responseText));
         } catch {
           reject(new ApiError(xhr.status, 'INVALID_RESPONSE', getCurrentDictionary().errors.codes.INVALID_RESPONSE));
         }
       } else reject(errorFromResponse(xhr.status, xhr.responseText));
     };
-    signal?.addEventListener('abort', () => xhr.abort());
+    signal?.addEventListener('abort', onAbort, { once: true });
     xhr.send(file);
   });
+}
+
+// Streams the file as the raw request body (no multipart, nothing is read into memory) and reports progress.
+export function uploadArchive(file: File, serverId: string | null, onProgress: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<ImportJobView> {
+  return sendFile(
+    `/api/imports${serverId === null ? '' : `?serverId=${enc(serverId)}`}`,
+    file,
+    onProgress,
+    (text) => (JSON.parse(text) as { import: ImportJobView }).import,
+    signal,
+  );
 }
 
 // The answer of a world import of a game other than Minecraft: the import became a backup and was restored
@@ -101,68 +133,54 @@ export interface GameImportView {
 
 // Like uploadArchive: the raw file as the body, with progress. The answer comes once the world is in place.
 export function uploadGameWorld(file: File, serverId: string, onProgress: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<GameImportView> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/servers/${enc(serverId)}/game-world/import?fileName=${enc(file.name)}`);
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-    xhr.setRequestHeader('Accept', 'application/json');
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable) onProgress(event.loaded, event.total);
-    };
-    xhr.onerror = () => reject(new ApiError(0, NETWORK_ERROR, getCurrentDictionary().import.uploadFailed));
-    xhr.onabort = () => reject(new DOMException(getCurrentDictionary().import.aborted, 'AbortError'));
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          resolve(JSON.parse(xhr.responseText) as GameImportView);
-        } catch {
-          reject(new ApiError(xhr.status, 'INVALID_RESPONSE', getCurrentDictionary().errors.codes.INVALID_RESPONSE));
-        }
-      } else reject(errorFromResponse(xhr.status, xhr.responseText));
-    };
-    signal?.addEventListener('abort', () => xhr.abort());
-    xhr.send(file);
-  });
+  return sendFile(
+    `/api/servers/${enc(serverId)}/game-world/import?fileName=${enc(file.name)}`,
+    file,
+    onProgress,
+    (text) => JSON.parse(text) as GameImportView,
+    signal,
+  );
 }
 
 // Uploads a mod file (a .jar for Minecraft, a .zip for the other games); the answer comes once it is in place
-export function uploadCustomMod(file: File, serverId: string, onProgress: (loaded: number, total: number) => void): Promise<{ installed: Array<{ id: string; name: string }> }> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/servers/${enc(serverId)}/custom-mods?fileName=${enc(file.name)}`);
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-    xhr.setRequestHeader('Accept', 'application/json');
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable) onProgress(event.loaded, event.total);
-    };
-    xhr.onerror = () => reject(new ApiError(0, NETWORK_ERROR, getCurrentDictionary().import.uploadFailed));
-    xhr.onabort = () => reject(new DOMException(getCurrentDictionary().import.aborted, 'AbortError'));
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          resolve(JSON.parse(xhr.responseText) as { installed: Array<{ id: string; name: string }> });
-        } catch {
-          reject(new ApiError(xhr.status, 'INVALID_RESPONSE', getCurrentDictionary().errors.codes.INVALID_RESPONSE));
-        }
-      } else reject(errorFromResponse(xhr.status, xhr.responseText));
-    };
-    xhr.send(file);
-  });
+export function uploadCustomMod(
+  file: File,
+  serverId: string,
+  onProgress: (loaded: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<{ installed: Array<{ id: string; name: string }> }> {
+  return sendFile(
+    `/api/servers/${enc(serverId)}/custom-mods?fileName=${enc(file.name)}`,
+    file,
+    onProgress,
+    (text) => JSON.parse(text) as { installed: Array<{ id: string; name: string }> },
+    signal,
+  );
 }
 
 const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
   new Promise((resolve, reject) => {
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener('abort', () => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const onAbort = (): void => {
       clearTimeout(timer);
-      reject(new DOMException(getCurrentDictionary().import.aborted, 'AbortError'));
-    });
+      reject(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
 
 // Polls an import until it is no longer being worked on (staged, done or failed)
 export async function waitForImport(id: string, onUpdate: (job: ImportJobView) => void, signal?: AbortSignal, intervalMs = 800): Promise<ImportJobView> {
   for (;;) {
+    if (signal?.aborted) throw abortError();
     const job = await worldApi.getImport(id, signal);
+    if (signal?.aborted) throw abortError();
     onUpdate(job);
     if (job.status === 'staged' || job.status === 'done' || job.status === 'failed') return job;
     await sleep(intervalMs, signal);
@@ -171,7 +189,9 @@ export async function waitForImport(id: string, onUpdate: (job: ImportJobView) =
 
 export async function waitForExport(id: string, onUpdate: (job: ExportJobView) => void, signal?: AbortSignal, intervalMs = 800): Promise<ExportJobView> {
   for (;;) {
+    if (signal?.aborted) throw abortError();
     const job = await worldApi.getExport(id, signal);
+    if (signal?.aborted) throw abortError();
     onUpdate(job);
     if (job.status !== 'running') return job;
     await sleep(intervalMs, signal);

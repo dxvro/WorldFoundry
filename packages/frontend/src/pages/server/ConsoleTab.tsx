@@ -1,5 +1,5 @@
 import { ArrowDownToLine, Send } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Button, Notice, cx } from '../../components/ui';
 import { CommandHistory, loadHistory, saveHistory } from '../../console/history';
 import { MAX_CONSOLE_LINES, filterRows, type ConsoleRow } from '../../console/model';
@@ -64,6 +64,7 @@ export function ConsoleTab({ server, status }: { server: ServerView; status: Run
   const consoleState = useConsole(server.id);
   const { model, connection, send } = consoleState;
   const [filterText, setFilterText] = useState('');
+  const deferredFilter = useDeferredValue(filterText);
   const [streams, setStreams] = useState<ReadonlySet<ConsoleStream>>(() => new Set(STREAMS));
   const [following, setFollowing] = useState(true);
   const [unseen, setUnseen] = useState(0);
@@ -78,8 +79,8 @@ export function ConsoleTab({ server, status }: { server: ServerView; status: Run
     history.current = new CommandHistory(loadHistory(server.id));
   }, [server.id]);
 
-  const needle = filterText.trim().toLowerCase();
-  const rows = useMemo(() => filterRows(model.rows, { text: filterText, streams }, (row) => renderRef(row.textRef, t, row.text)), [model.rows, filterText, streams, t]);
+  const needle = deferredFilter.trim().toLowerCase();
+  const rows = useMemo(() => filterRows(model.rows, { text: deferredFilter, streams }, (row) => renderRef(row.textRef, t, row.text)), [model.rows, deferredFilter, streams, t]);
 
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -145,8 +146,17 @@ export function ConsoleTab({ server, status }: { server: ServerView; status: Run
       return next;
     });
 
-  const crash = state.crashes[server.id];
-  const crashLines = crash?.lastLines.map((line, index) => renderRef(crash.lastLinesRefs?.[index], t, line)) ?? model.rows.filter((row) => row.stream !== 'gap').slice(-15).map((row) => renderRef(row.textRef, t, row.text));
+  const crash = status.state === 'crashed' ? state.crashes[server.id] : undefined;
+  const crashLines = useMemo(() => {
+    if (status.state !== 'crashed') return [];
+    return (
+      crash?.lastLines.map((line, index) => renderRef(crash.lastLinesRefs?.[index], t, line)) ??
+      model.rows
+        .filter((row) => row.stream !== 'gap')
+        .slice(-15)
+        .map((row) => renderRef(row.textRef, t, row.text))
+    );
+  }, [status.state, crash, model.rows, t]);
   const live = status.state;
   const connectionText = connection === 'open' ? null : connection === 'connecting' ? t.console.connection.connecting : t.console.connection.reconnecting;
 

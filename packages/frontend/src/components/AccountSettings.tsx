@@ -106,7 +106,7 @@ export function AccountsSection(): ReactNode {
   const a = t.accounts;
   const { authRequired } = useAuth();
   const { state } = useLive();
-  const query = useQuery((signal) => authApi.users(signal), []);
+  const query = useQuery((signal) => authApi.users(signal), [], authRequired);
   const [editing, setEditing] = useState<AccountView | 'new' | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [busy, setBusy] = useState(false);

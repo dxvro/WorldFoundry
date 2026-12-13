@@ -1,10 +1,13 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import { I18nProvider } from '../../i18n';
+import type { RuntimeStatus, ServerView } from '../../lib/types';
 import { FakeSocket } from '../../test/fakes';
 import { FakeXhr } from '../../test/fakeXhr';
-import { baseRoutes, mockApi, serverFixture, type MockApi } from '../../test/mockApi';
+import { baseRoutes, mockApi, offline, serverFixture, type MockApi } from '../../test/mockApi';
+import { GameWorldTools } from './GameWorldTools';
 
 const job = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   id: 'exp-1',
@@ -163,5 +166,73 @@ describe('replace world dialog', () => {
     setup({ state: 'online' });
     render(<App />);
     expect(await screen.findByRole('button', { name: 'Replace world' })).toBeDisabled();
+  });
+
+  it('stops polling on unmount without cancelling the server-side world replace', async () => {
+    setup();
+    FakeXhr.install({ status: 202, body: { import: { ...staged, status: 'analyzing', analysis: null } } });
+    let replaced = false;
+    api.set('GET /api/imports/imp-9', () => ({ body: { import: replaced ? { ...staged, status: 'applying', analysis: null } : staged } }));
+    api.set('POST /api/imports/imp-9/review', () => ({ body: { notices: [], matches: [], modrinthAvailable: true } }));
+    api.set('POST /api/servers/srv-1/world/replace', () => {
+      replaced = true;
+      return { status: 202, body: { import: { ...staged, status: 'applying' } } };
+    });
+    api.set('DELETE /api/imports/imp-9', () => ({ body: { deleted: true } }));
+
+    const user = userEvent.setup();
+    const { unmount } = render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Replace world' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Replace world' });
+    await user.upload(dialog.querySelector('input[type="file"]') as HTMLInputElement, new File(['x'], 'neu.zip'));
+    await within(dialog).findByTestId('analysis-facts');
+    const replaceButton = within(dialog).getByRole('button', { name: 'Replace world' });
+    await waitFor(() => expect(replaceButton).toBeEnabled());
+    await user.click(replaceButton);
+
+    await waitFor(() => expect(api.callsTo('POST /api/servers/srv-1/world/replace')).toHaveLength(1));
+    await waitFor(() => expect(api.callsTo('GET /api/imports/imp-9').length).toBeGreaterThanOrEqual(2));
+
+    unmount();
+    const pollsAtUnmount = api.callsTo('GET /api/imports/imp-9').length;
+    await new Promise((resolve) => setTimeout(resolve, 950));
+    expect(api.callsTo('GET /api/imports/imp-9')).toHaveLength(pollsAtUnmount);
+    expect(api.callsTo('DELETE /api/imports/imp-9')).toHaveLength(0);
+  });
+});
+
+describe('GameWorldTools unmount handling', () => {
+  it('aborts an in-flight upload when unmounted', async () => {
+    let aborted = false;
+    class HangingXhr {
+      upload: { onprogress: ((event: ProgressEvent) => void) | null } = { onprogress: null };
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+      open(): void {}
+      setRequestHeader(): void {}
+      send(): void {}
+      abort(): void {
+        aborted = true;
+        this.onabort?.();
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', HangingXhr);
+    const zomboid = serverFixture({ game: 'zomboid', loader: 'vanilla', mcVersion: '', loaderVersion: null }) as unknown as ServerView;
+    const user = userEvent.setup();
+    const { container, unmount } = render(
+      <I18nProvider>
+        <GameWorldTools server={zomboid} status={offline as RuntimeStatus} exportBackup={null} onCloseBackupExport={vi.fn()} onImported={vi.fn()} />
+      </I18nProvider>,
+    );
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, { target: { files: [new File(['save'], 'save.zip')] } });
+    const dialog = await screen.findByRole('dialog', { name: 'Replace the world of this server?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Import world' }));
+    expect(aborted).toBe(false);
+
+    unmount();
+    expect(aborted).toBe(true);
   });
 });

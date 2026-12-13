@@ -1,5 +1,5 @@
 import { Activity, Bell, BookOpen, ChevronDown, Gamepad2, LayoutGrid, LifeBuoy, LogOut, Menu, Moon, Plus, Search, Server, Settings, Sun, Trash2, User, WifiOff, X } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useGames } from '../games/GamesProvider';
 import { GameTile } from '../games/GameTile';
@@ -12,6 +12,7 @@ import { readFlag, writeFlag } from '../lib/storage';
 import { useTheme } from '../lib/theme';
 import type { DiskInfo } from '../lib/types';
 import { bannerKind } from '../lib/update';
+import { useVisibleInterval } from '../lib/useVisibleInterval';
 import { useLive } from '../live/LiveProvider';
 import { preloadOnHover, preloadServer } from '../pages/preload';
 import { BrandMark } from './Brand';
@@ -297,26 +298,26 @@ function navClass(active: boolean): string {
   return cx('flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left font-medium no-underline hover:bg-hover hover:text-ink', active ? 'bg-raised text-accent' : 'text-dim');
 }
 
-// The volume of the data folder: read when the shell appears and once a minute after that
+// The volume of the data folder: read when the shell appears and once a minute while the tab is visible
 function useDisk(): DiskInfo | null {
   const [disk, setDisk] = useState<DiskInfo | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const load = async (): Promise<void> => {
-      try {
-        const info = await systemApi.disk();
-        if (alive && typeof info?.totalBytes === 'number' && typeof info.freeBytes === 'number' && info.totalBytes > 0) setDisk(info);
-      } catch {
-        // the block is optional: without an answer it is not shown
-      }
-    };
-    void load();
-    const timer = setInterval(() => void load(), DISK_REFRESH_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
+  const abortRef = useRef<AbortController | null>(null);
+  const load = useCallback(async (): Promise<void> => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const info = await systemApi.disk(controller.signal);
+      if (!controller.signal.aborted && typeof info?.totalBytes === 'number' && typeof info.freeBytes === 'number' && info.totalBytes > 0) setDisk(info);
+    } catch {
+      // the block is optional: without an answer it is not shown
+    }
   }, []);
+  useEffect(() => {
+    void load();
+    return () => abortRef.current?.abort();
+  }, [load]);
+  useVisibleInterval(() => void load(), DISK_REFRESH_MS);
   return disk;
 }
 

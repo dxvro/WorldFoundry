@@ -1,5 +1,5 @@
 import { ArrowRight } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Notice } from '../../components/ui';
 import { renderOptionalRef, useI18n } from '../../i18n';
 import { backupsApi, consoleApi } from '../../lib/endpoints';
@@ -28,11 +28,36 @@ export function OverviewTab({ server, status, modsTab }: { server: ServerView; s
   const { t } = useI18n();
   const s = t.server;
   const running = status.state === 'online' || status.state === 'starting';
-  // read again whenever the server changes state, so the lines and the last backup stay current
-  const lines = useQuery((signal) => consoleApi.history(server.id, RECENT_LINES, signal), [server.id, status.state]);
+  // read again in place whenever the server changes state or backups change, keeping the last data visible
+  const lines = useQuery((signal) => consoleApi.history(server.id, RECENT_LINES, signal), [server.id]);
   const live = useLive().state;
   const backupTick = live.backupTicks[server.id] ?? 0;
-  const backups = useQuery((signal) => backupsApi.list(server.id, signal), [server.id, status.state, backupTick]);
+  const backups = useQuery((signal) => backupsApi.list(server.id, signal), [server.id]);
+
+  const seenState = useRef({ serverId: server.id, state: status.state });
+  const reloadLines = lines.reload;
+  useEffect(() => {
+    if (seenState.current.serverId !== server.id) {
+      seenState.current = { serverId: server.id, state: status.state };
+      return;
+    }
+    if (seenState.current.state === status.state) return;
+    seenState.current.state = status.state;
+    reloadLines();
+  }, [server.id, status.state, reloadLines]);
+
+  const backupsKey = `${status.state}|${backupTick}`;
+  const seenBackups = useRef({ serverId: server.id, key: backupsKey });
+  const reloadBackups = backups.reload;
+  useEffect(() => {
+    if (seenBackups.current.serverId !== server.id) {
+      seenBackups.current = { serverId: server.id, key: backupsKey };
+      return;
+    }
+    if (seenBackups.current.key === backupsKey) return;
+    seenBackups.current.key = backupsKey;
+    reloadBackups();
+  }, [server.id, backupsKey, reloadBackups]);
   const newestFirst = [...(backups.data?.backups ?? [])].sort((a, b) => Number(new Date(b.createdAt)) - Number(new Date(a.createdAt)));
   const last = newestFirst.find((backup) => backup.status === 'ok');
   // the newest finished backup failed: shown until a later one succeeds

@@ -18,7 +18,7 @@ export interface ImportUpload {
   job: ImportJobView | null;
   error: unknown;
   pick: (file: File) => void;
-  reset: () => void;
+  reset: (cancel?: boolean) => void;
 }
 
 // Uploads an archive and waits for the analysis; `serverId` makes it an upload for replacing that server's world.
@@ -38,10 +38,10 @@ export function useImportUpload(serverId: string | null): ImportUpload {
     [],
   );
 
-  const reset = useCallback(() => {
+  const reset = useCallback((cancel = true) => {
     controller.current?.abort();
     controller.current = null;
-    if (jobId.current !== null) void worldApi.cancelImport(jobId.current).catch(() => undefined);
+    if (cancel && jobId.current !== null) void worldApi.cancelImport(jobId.current).catch(() => undefined);
     jobId.current = null;
     setPhase('idle');
     setPercent(null);
@@ -63,17 +63,19 @@ export function useImportUpload(serverId: string | null): ImportUpload {
       void (async () => {
         try {
           const started = await uploadArchive(file, serverId, (loaded, total) => setPercent(total === 0 ? null : Math.round((loaded / total) * 100)), own.signal);
+          if (own.signal.aborted) return;
           jobId.current = started.id;
           setPhase('analyzing');
           setPercent(null);
           const result = await waitForImport(started.id, setJob, own.signal);
+          if (own.signal.aborted) return;
           if (result.status === 'failed') {
             jobId.current = null;
             setError(new Error(result.error ?? getCurrentDictionary().import.checkFailed));
             setPhase('error');
           } else setPhase('ready');
         } catch (cause) {
-          if (isAbort(cause)) return;
+          if (own.signal.aborted || isAbort(cause)) return;
           setError(cause);
           setPhase('error');
         }

@@ -1,5 +1,5 @@
 import { FileDown, Upload } from 'lucide-react';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { Button, ErrorNotice, Notice, Section, Spinner } from '../../components/ui';
 import { renderOptionalRef, useI18n } from '../../i18n';
@@ -27,8 +27,12 @@ export function GameWorldTools({ server, status, exportBackup, onCloseBackupExpo
   const controller = useRef<AbortController | null>(null);
   const stopped = !runningStates.has(status.state);
 
+  useEffect(() => () => controller.current?.abort(), []);
+
   const close = (): void => {
     if (working) controller.current?.abort();
+    // an aborted run does not reset the state itself
+    setWorking(false);
     setFile(null);
     setPercent(null);
     setError(null);
@@ -40,19 +44,23 @@ export function GameWorldTools({ server, status, exportBackup, onCloseBackupExpo
     setWorking(true);
     setError(null);
     setResult(null);
+    controller.current?.abort();
     const own = new AbortController();
     controller.current = own;
     try {
       const done = await uploadGameWorld(file, server.id, (loaded, total) => setPercent(total > 0 ? Math.floor((loaded / total) * 100) : null), own.signal);
+      if (own.signal.aborted) return;
       setResult(done);
       setFile(null);
       if (input.current !== null) input.current.value = '';
       onImported();
     } catch (cause) {
-      if (!isAbort(cause)) setError(cause);
+      if (!own.signal.aborted && !isAbort(cause)) setError(cause);
     } finally {
-      setWorking(false);
-      setPercent(null);
+      if (!own.signal.aborted) {
+        setWorking(false);
+        setPercent(null);
+      }
     }
   };
 

@@ -258,6 +258,50 @@ describe('system page', () => {
     await user.click(screen.getByRole('button', { name: 'Got it' }));
     await waitFor(() => expect(api.callsTo('POST /api/system/update/dismiss')).toHaveLength(1));
   });
+
+  it('keeps sections mounted and avoids reloading them when the update state arrives', async () => {
+    api = mockApi({
+      ...baseRoutes(serverFixture()),
+    });
+    window.history.replaceState(null, '', '/system');
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(FakeSocket.instances.length).toBeGreaterThan(0));
+    act(() => FakeSocket.last.open());
+    const section = (await screen.findByRole('heading', { name: 'CurseForge' })).closest('section') as HTMLElement;
+    const input = await within(section).findByLabelText('API key');
+    expect(screen.getByText('Loading update status …')).toBeInTheDocument();
+    await user.type(input, 'unsaved-key');
+    expect(api.callsTo('GET /api/system/network')).toHaveLength(1);
+    expect(api.callsTo('GET /api/system/curseforge')).toHaveLength(1);
+
+    act(() => FakeSocket.last.receive({ type: 'update.state', state: updateState() }));
+    expect(await screen.findByText('0.1.0', { selector: 'dd' })).toBeInTheDocument();
+    expect(within(section).getByLabelText('API key')).toHaveValue('unsaved-key');
+    expect(api.callsTo('GET /api/system/network')).toHaveLength(1);
+    expect(api.callsTo('GET /api/system/curseforge')).toHaveLength(1);
+  });
+
+  it('does not request accounts when login is disabled, and loads them when login is required', async () => {
+    setup(updateState());
+    window.history.replaceState(null, '', '/system');
+    const { unmount } = render(<App />);
+    await waitFor(() => expect(FakeSocket.instances.length).toBeGreaterThan(0));
+    act(() => FakeSocket.last.open());
+    expect(await screen.findByText('Accounts need a login first: set your own password above.')).toBeInTheDocument();
+    expect(api.callsTo('GET /api/auth/users')).toHaveLength(0);
+    unmount();
+
+    FakeSocket.reset();
+    setup(updateState());
+    api.set('GET /api/auth/status', () => ({ body: { authRequired: true, authenticated: true, credential: 'password', role: 'owner', name: null, servers: null } }));
+    api.set('GET /api/auth/users', () => ({ body: [{ id: 'u1', name: 'Mina', role: 'operator', servers: null, lastLoginAt: null, createdAt: 1 }] }));
+    render(<App />);
+    await waitFor(() => expect(FakeSocket.instances.length).toBeGreaterThan(0));
+    act(() => FakeSocket.last.open());
+    expect(await screen.findByText('Mina')).toBeInTheDocument();
+    expect(api.callsTo('GET /api/auth/users')).toHaveLength(1);
+  });
 });
 
 describe('CurseForge key', () => {

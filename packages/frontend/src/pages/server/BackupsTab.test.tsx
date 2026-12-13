@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { FakeSocket } from '../../test/fakes';
-import { baseRoutes, mockApi, offline, serverFixture, type MockApi } from '../../test/mockApi';
+import { baseRoutes, json, mockApi, offline, serverFixture, type MockApi } from '../../test/mockApi';
 import { intervalLabel, parseKeepLast } from './BackupsTab';
 
 const backup = (id: string, overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -278,5 +278,66 @@ describe('backups tab', () => {
     FakeSocket.last.receive({ type: 'backup.changed', serverId: 'srv-1', backupId: 'b9', kind: 'manual', status: 'ok', error: null });
     await waitFor(() => expect(api.callsTo('GET /api/servers/srv-1/backups').length).toBeGreaterThan(before));
     await waitFor(() => expect(screen.getAllByTestId('backup-row')).toHaveLength(4));
+  });
+
+  it('keeps the backup list and unsaved schedule edits when a backup event arrives', async () => {
+    setup();
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(FakeSocket.instances.length).toBeGreaterThan(0));
+    act(() => FakeSocket.last.open());
+    await screen.findAllByTestId('backup-row');
+
+    await user.selectOptions(screen.getByLabelText('Automatic backup'), 'hours');
+    const keep = screen.getByLabelText('Automatic backups to keep');
+    await user.clear(keep);
+    await user.type(keep, '12');
+
+    // hold the reload open so we can check that neither the list nor the schedule unmounts meanwhile
+    const baseFetch = globalThis.fetch;
+    let resolveReload!: (response: Response) => void;
+    let reloadStarted = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if ((init?.method ?? 'GET') === 'GET' && String(input).startsWith('/api/servers/srv-1/backups')) {
+          reloadStarted = true;
+          return new Promise<Response>((resolve) => {
+            resolveReload = resolve;
+          });
+        }
+        return baseFetch(input, init);
+      }),
+    );
+
+    const nextBackups = [...backups, backup('b9', { createdAt: '2025-04-01T10:00:00.000Z' })];
+    act(() => FakeSocket.last.receive({ type: 'backup.changed', serverId: 'srv-1', backupId: 'b9', kind: 'manual', status: 'ok', error: null }));
+    await waitFor(() => expect(reloadStarted).toBe(true));
+
+    expect(screen.getAllByTestId('backup-row')).toHaveLength(3);
+    expect(screen.queryByText('Loading backups …')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Automatic backup')).toHaveValue('hours');
+    expect(screen.getByLabelText('Automatic backups to keep')).toHaveValue('12');
+
+    act(() => resolveReload(json(200, listBody(nextBackups).body)));
+    await waitFor(() => expect(screen.getAllByTestId('backup-row')).toHaveLength(4));
+    expect(screen.getByLabelText('Automatic backup')).toHaveValue('hours');
+    expect(screen.getByLabelText('Automatic backups to keep')).toHaveValue('12');
+  });
+
+  it('does not reload twice when creating a backup while the event socket is open', async () => {
+    setup();
+    api.set('POST /api/servers/srv-1/backups', () => ({ status: 202, body: { backup: backup('b4', { status: 'running' }) } }));
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(FakeSocket.instances.length).toBeGreaterThan(0));
+    act(() => FakeSocket.last.open());
+    await screen.findAllByTestId('backup-row');
+    const before = api.callsTo('GET /api/servers/srv-1/backups').length;
+
+    await user.click(screen.getByRole('button', { name: 'Create backup' }));
+    await waitFor(() => expect(api.callsTo('POST /api/servers/srv-1/backups')).toHaveLength(1));
+    act(() => FakeSocket.last.receive({ type: 'backup.changed', serverId: 'srv-1', backupId: 'b4', kind: 'manual', status: 'running', error: null }));
+    await waitFor(() => expect(api.callsTo('GET /api/servers/srv-1/backups')).toHaveLength(before + 1));
   });
 });

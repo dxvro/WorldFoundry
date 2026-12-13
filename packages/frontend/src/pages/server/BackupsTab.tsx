@@ -1,5 +1,5 @@
 import { Archive, Download, FileDown, HardDrive, History, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section, Spinner, Toggle, cx } from '../../components/ui';
 import { renderOptionalRef, renderRef, useI18n } from '../../i18n';
@@ -102,7 +102,19 @@ function modeOf(schedule: BackupSchedule): ScheduleMode {
 
 const VALID_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
-function ScheduleSection({ server, schedule, restarts, autoCount, onSaved }: { server: ServerView; schedule: BackupSchedule; restarts: boolean; autoCount: number; onSaved: () => void }): ReactNode {
+function ScheduleSection({
+  server,
+  schedule,
+  restarts,
+  autoCount,
+  onSaved,
+}: {
+  server: ServerView;
+  schedule: BackupSchedule;
+  restarts: boolean;
+  autoCount: number;
+  onSaved: (schedule: BackupSchedule, pruned: boolean) => void;
+}): ReactNode {
   const { t } = useI18n();
   const s = t.backups.schedule;
   const savedMode = modeOf(schedule);
@@ -158,9 +170,10 @@ function ScheduleSection({ server, schedule, restarts, autoCount, onSaved }: { s
     setSaving(true);
     setError(null);
     try {
-      await backupsApi.setSchedule(server.id, patch);
+      const next = await backupsApi.setSchedule(server.id, patch);
+      const pruned = patch.keepLast !== undefined && patch.keepLast < schedule.keepLast;
       setSaved(true);
-      onSaved();
+      onSaved(next, pruned);
     } catch (cause) {
       setError(cause);
     } finally {
@@ -335,7 +348,25 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
   const m = t.backups.main;
   const { state } = useLive();
   const tick = state.backupTicks[server.id] ?? 0;
-  const list = useQuery((signal) => backupsApi.list(server.id, signal), [server.id, tick]);
+  const list = useQuery((signal) => backupsApi.list(server.id, signal), [server.id]);
+  const { reload } = list;
+  // reload in place on backup events so the list and unsaved schedule edits stay mounted
+  const seen = useRef({ serverId: server.id, tick });
+  useEffect(() => {
+    if (seen.current.serverId !== server.id) {
+      seen.current = { serverId: server.id, tick };
+      return;
+    }
+    if (seen.current.tick === tick) return;
+    seen.current.tick = tick;
+    reload();
+  }, [server.id, tick, reload]);
+  // when the event stream is open, the backend's backup.changed event already triggers the reload
+  const connected = useRef(state.connection === 'open');
+  connected.current = state.connection === 'open';
+  const reloadIfOffline = (): void => {
+    if (!connected.current) reload();
+  };
   const [includeConfig, setIncludeConfig] = useState<boolean | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -366,7 +397,7 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
     try {
       await backupsApi.create(server.id, withConfig, restart);
       setConfirmRestart(false);
-      list.reload();
+      reloadIfOffline();
     } catch (cause) {
       setError(cause);
     } finally {
@@ -381,7 +412,7 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
     try {
       setRestored(await backupsApi.restore(server.id, restoreTarget.id));
       setRestoreTarget(null);
-      list.reload();
+      reloadIfOffline();
     } catch (cause) {
       setRestoreError(cause);
     } finally {
@@ -396,7 +427,7 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
     try {
       await backupsApi.remove(server.id, deleteTarget.id);
       setDeleteTarget(null);
-      list.reload();
+      reloadIfOffline();
     } catch (cause) {
       setDeleteError(cause);
     } finally {
@@ -517,7 +548,7 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
       {minecraft ? (
         <WorldTools server={server} status={status} exportBackup={exportTarget} onCloseBackupExport={() => setExportTarget(null)} />
       ) : (
-        <GameWorldTools server={server} status={status} exportBackup={exportTarget} onCloseBackupExport={() => setExportTarget(null)} onImported={list.reload} />
+        <GameWorldTools server={server} status={status} exportBackup={exportTarget} onCloseBackupExport={() => setExportTarget(null)} onImported={reloadIfOffline} />
       )}
 
       {data === undefined ? null : (
@@ -526,7 +557,10 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
           schedule={data.schedule}
           restarts={data.whileRunning === 'restart'}
           autoCount={data.backups.filter((entry) => entry.kind === 'auto' && entry.status === 'ok').length}
-          onSaved={list.reload}
+          onSaved={(next, pruned) => {
+            list.setData({ ...data, schedule: next });
+            if (pruned) reloadIfOffline();
+          }}
         />
       )}
 

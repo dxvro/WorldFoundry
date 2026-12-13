@@ -62,68 +62,52 @@ export function SystemPage(): ReactNode {
     document.title = t.system.documentTitle;
   }, [t]);
 
-  // network and password do not depend on the update state; the update sections follow as soon as it is known
-  if (update === null) {
-    return (
-      <div className="space-y-5">
-        <h1 className="text-xl">{t.system.title}</h1>
-        <NetworkSection />
-        <PasswordSection />
-        <TwoStepSection />
-        {authRequired ? <SessionsSection /> : null}
-        <GuestSection />
-        <AccountsSection />
-        <ActivitySection />
-        <BackupTargetSection />
-        <NotificationsSection />
-        <CurseForgeSection />
-        <LoadingBlock label={t.system.loadingUpdate} />
-      </div>
-    );
-  }
-  const latest = update.latest;
+  const latest = update?.latest ?? null;
   const releaseLink = latest === null ? null : safeHref(latest.htmlUrl);
 
+  // one structure with and without the update state, so none of the other sections unmount when it arrives
   return (
     <div className="space-y-5">
       <h1 className="text-xl">{t.system.title}</h1>
 
-      {update.phase === 'failed' ? (
+      {update?.phase === 'failed' ? (
         <Notice tone="error" title={t.system.updateFailed} action={<Button size="sm" onClick={() => void actions.dismiss()}>{t.system.understood}</Button>}>
           <p>{renderOptionalRef(update.errorRef, t, update.error) ?? t.update.unknownReason}</p>
         </Notice>
       ) : null}
-      {update.phase === 'done' ? (
+      {update?.phase === 'done' ? (
         <Notice tone="success" title={t.system.updateDone(update.currentVersion)} action={<Button size="sm" onClick={() => void actions.dismiss()}>{t.common.close}</Button>}>
           <p>{t.system.updateDoneText}</p>
         </Notice>
       ) : null}
 
-      <Section title={t.system.version.title} description={t.system.version.description}>
-        <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
-          <div>
-            <dt className="text-dim">{t.system.version.installed}</dt>
-            <dd className="num text-lg font-semibold">{update.currentVersion}</dd>
-          </div>
-          <div>
-            <dt className="text-dim">{t.system.version.installMode}</dt>
-            <dd>{t.system.installMode[update.installMode]}</dd>
-          </div>
-          <div>
-            <dt className="text-dim">{t.system.version.source}</dt>
-            <dd className="font-mono">{update.repo}</dd>
-          </div>
-          <div>
-            <dt className="text-dim">{t.system.version.channel}</dt>
-            <dd>{update.channel === 'stable' ? t.system.version.stable : t.system.version.prereleases}</dd>
-          </div>
-        </dl>
-        {update.installModeNote === null ? null : (
-          <Notice tone="info" className="mt-4">
-            <p>{renderOptionalRef(update.installModeNoteRef, t, update.installModeNote)}</p>
-          </Notice>
-        )}
-      </Section>
+      {update === null ? null : (
+        <Section title={t.system.version.title} description={t.system.version.description}>
+          <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-dim">{t.system.version.installed}</dt>
+              <dd className="num text-lg font-semibold">{update.currentVersion}</dd>
+            </div>
+            <div>
+              <dt className="text-dim">{t.system.version.installMode}</dt>
+              <dd>{t.system.installMode[update.installMode]}</dd>
+            </div>
+            <div>
+              <dt className="text-dim">{t.system.version.source}</dt>
+              <dd className="font-mono">{update.repo}</dd>
+            </div>
+            <div>
+              <dt className="text-dim">{t.system.version.channel}</dt>
+              <dd>{update.channel === 'stable' ? t.system.version.stable : t.system.version.prereleases}</dd>
+            </div>
+          </dl>
+          {update.installModeNote === null ? null : (
+            <Notice tone="info" className="mt-4">
+              <p>{renderOptionalRef(update.installModeNoteRef, t, update.installModeNote)}</p>
+            </Notice>
+          )}
+        </Section>
+      )}
 
       <NetworkSection />
 
@@ -143,85 +127,91 @@ export function SystemPage(): ReactNode {
 
       <CurseForgeSection />
 
-      <Section
-        title={t.system.updates.title}
-        description={update.lastCheckAt === null ? t.system.updates.notCheckedYet : t.system.updates.lastChecked(formatDateTime(update.lastCheckAt))}
-        action={
-          <Button icon={RefreshCw} loading={update.checking || actions.busy} disabled={!update.checksEnabled || isRunning(update)} onClick={() => void actions.check()}>
-            {t.system.updates.checkNow}
-          </Button>
-        }
-      >
-        <div className="space-y-4">
-          {!update.checksEnabled ? (
-            <Notice tone="warn">
-              <p>{t.system.updates.checksDisabled}</p>
-            </Notice>
-          ) : (
-            <Toggle
-              checked={update.autoCheck}
-              onChange={(value) => void actions.setAutoCheck(value)}
-              disabled={actions.busy}
-              label={t.system.updates.autoCheck}
-              description={t.system.updates.autoCheckDescription}
-            />
-          )}
-          {actions.error === null ? null : <ErrorNotice error={new Error(actions.error)} />}
-          {update.lastCheckError === null ? null : (
-            <Notice tone="warn" title={t.system.updates.lastCheckFailed}>
-              <p>{renderOptionalRef(update.lastCheckErrorRef, t, update.lastCheckError)}</p>
-            </Notice>
-          )}
+      {update === null ? (
+        <LoadingBlock label={t.system.loadingUpdate} />
+      ) : (
+        <Section
+          title={t.system.updates.title}
+          description={update.lastCheckAt === null ? t.system.updates.notCheckedYet : t.system.updates.lastChecked(formatDateTime(update.lastCheckAt))}
+          action={
+            <Button icon={RefreshCw} loading={update.checking || actions.busy} disabled={!update.checksEnabled || isRunning(update)} onClick={() => void actions.check()}>
+              {t.system.updates.checkNow}
+            </Button>
+          }
+        >
+          <div className="space-y-4">
+            {!update.checksEnabled ? (
+              <Notice tone="warn">
+                <p>{t.system.updates.checksDisabled}</p>
+              </Notice>
+            ) : (
+              <Toggle
+                checked={update.autoCheck}
+                onChange={(value) => void actions.setAutoCheck(value)}
+                disabled={actions.busy}
+                label={t.system.updates.autoCheck}
+                description={t.system.updates.autoCheckDescription}
+              />
+            )}
+            {actions.error === null ? null : <ErrorNotice error={new Error(actions.error)} />}
+            {update.lastCheckError === null ? null : (
+              <Notice tone="warn" title={t.system.updates.lastCheckFailed}>
+                <p>{renderOptionalRef(update.lastCheckErrorRef, t, update.lastCheckError)}</p>
+              </Notice>
+            )}
 
-          {isRunning(update) ? (
-            <div className="rounded-lg border border-line p-3">
-              <UpdateProgress state={update} actions={actions} />
-            </div>
-          ) : latest === null ? (
-            <p className="text-dim">{update.lastCheckAt === null ? t.system.updates.checkFirst : t.system.updates.noRelease}</p>
-          ) : (
-            <div className="space-y-3">
-              <p>
+            {isRunning(update) ? (
+              <div className="rounded-lg border border-line p-3">
+                <UpdateProgress state={update} actions={actions} />
+              </div>
+            ) : latest === null ? (
+              <p className="text-dim">{update.lastCheckAt === null ? t.system.updates.checkFirst : t.system.updates.noRelease}</p>
+            ) : (
+              <div className="space-y-3">
+                <p>
+                  {update.updateAvailable ? (
+                    <>
+                      {t.system.updates.newVersion} <strong>{t.update.versionName(latest.version)}</strong>
+                      {latest.prerelease ? t.system.updates.prerelease : ''}
+                      {latest.publishedAt === null ? '' : t.system.updates.publishedAt(formatDateTime(latest.publishedAt))}
+                      {latest.assetSizeBytes === null ? '' : `, ${formatBytes(latest.assetSizeBytes)}`}
+                    </>
+                  ) : (
+                    t.system.updates.upToDate(latest.version)
+                  )}
+                </p>
                 {update.updateAvailable ? (
                   <>
-                    {t.system.updates.newVersion} <strong>{t.update.versionName(latest.version)}</strong>
-                    {latest.prerelease ? t.system.updates.prerelease : ''}
-                    {latest.publishedAt === null ? '' : t.system.updates.publishedAt(formatDateTime(latest.publishedAt))}
-                    {latest.assetSizeBytes === null ? '' : `, ${formatBytes(latest.assetSizeBytes)}`}
+                    <PlannedUpdate state={update} actions={actions} />
+                    <div className="flex flex-wrap items-center gap-3">
+                      {update.canApply ? <ApplyUpdate state={update} actions={actions} /> : null}
+                      {releaseLink === null ? null : (
+                        <a className="btn" href={releaseLink} target="_blank" rel="noopener noreferrer">
+                          <ExternalLink aria-hidden className="size-4" />
+                          {t.system.updates.releaseOnGitHub}
+                        </a>
+                      )}
+                    </div>
+                    {update.canApply || update.canApplyReason === null ? null : <p className="hint">{renderOptionalRef(update.canApplyReasonRef, t, update.canApplyReason)}</p>}
+                    <div className="rounded-lg border border-line p-3">
+                      <h3 className="mb-2 text-sm font-semibold">{t.system.updates.releaseNotes}</h3>
+                      <SafeMarkdown source={latest.notes} />
+                    </div>
                   </>
-                ) : (
-                  t.system.updates.upToDate(latest.version)
-                )}
-              </p>
-              {update.updateAvailable ? (
-                <>
-                  <PlannedUpdate state={update} actions={actions} />
-                  <div className="flex flex-wrap items-center gap-3">
-                    {update.canApply ? <ApplyUpdate state={update} actions={actions} /> : null}
-                    {releaseLink === null ? null : (
-                      <a className="btn" href={releaseLink} target="_blank" rel="noopener noreferrer">
-                        <ExternalLink aria-hidden className="size-4" />
-                        {t.system.updates.releaseOnGitHub}
-                      </a>
-                    )}
-                  </div>
-                  {update.canApply || update.canApplyReason === null ? null : <p className="hint">{renderOptionalRef(update.canApplyReasonRef, t, update.canApplyReason)}</p>}
-                  <div className="rounded-lg border border-line p-3">
-                    <h3 className="mb-2 text-sm font-semibold">{t.system.updates.releaseNotes}</h3>
-                    <SafeMarkdown source={latest.notes} />
-                  </div>
-                </>
-              ) : null}
-            </div>
-          )}
-        </div>
-      </Section>
+                ) : null}
+              </div>
+            )}
+          </div>
+        </Section>
+      )}
 
       <ActivitySection />
 
-      <Section title={t.system.history.title} description={t.system.history.description}>
-        <History state={update} />
-      </Section>
+      {update === null ? null : (
+        <Section title={t.system.history.title} description={t.system.history.description}>
+          <History state={update} />
+        </Section>
+      )}
     </div>
   );
 }

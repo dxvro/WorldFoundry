@@ -10,6 +10,7 @@ import { useI18n } from '../i18n';
 import { authApi, serversApi } from '../lib/endpoints';
 import type { GuestServerView } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
+import { useVisibleInterval } from '../lib/useVisibleInterval';
 
 const REFRESH_MS = 5000;
 
@@ -72,13 +73,11 @@ export function GuestHome(): ReactNode {
   const { t } = useI18n();
   const g = t.guest;
   const { logout, name } = useAuth();
-  const [tick, setTick] = useState(0);
-  const servers = useQuery((signal) => authApi.guestServers(signal), [tick]);
+  const servers = useQuery((signal) => authApi.guestServers(signal), []);
   useEffect(() => {
     document.title = g.documentTitle;
-    const timer = setInterval(() => setTick((value) => value + 1), REFRESH_MS);
-    return () => clearInterval(timer);
   }, [g.documentTitle]);
+  useVisibleInterval(servers.reload, REFRESH_MS);
 
   const list = servers.data?.servers;
   return (
@@ -107,7 +106,7 @@ export function GuestHome(): ReactNode {
       ) : (
         <ul className="space-y-3">
           {list.map((server) => (
-            <GuestServer key={server.id} server={server} onChanged={() => setTick((value) => value + 1)} />
+            <GuestServer key={server.id} server={server} onChanged={servers.reload} />
           ))}
         </ul>
       )}

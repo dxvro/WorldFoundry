@@ -3,6 +3,26 @@ import { getCurrentDictionary, getCurrentLocale } from '../i18n/current';
 // Locale handling: I18nProvider mirrors the active language into i18n/current.ts, and every helper reads it per call,
 // so call sites stay `formatInt(n)`. A component that formats should also call useI18n() to re-render on a language change.
 const numberFormats = new Map<string, Intl.NumberFormat>();
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+type DateFormatKind = 'dateTime' | 'dayTime' | 'clock';
+
+const DATE_FORMAT_OPTIONS: Record<DateFormatKind, Intl.DateTimeFormatOptions> = {
+  dateTime: { dateStyle: 'short', timeStyle: 'medium' },
+  dayTime: { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false },
+  clock: { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false },
+};
+
+function dateFormat(kind: DateFormatKind): Intl.DateTimeFormat {
+  const locale = getCurrentLocale();
+  const key = `${locale}:${kind}`;
+  let format = dateFormats.get(key);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(locale, DATE_FORMAT_OPTIONS[kind]);
+    dateFormats.set(key, format);
+  }
+  return format;
+}
 
 function numberFormat(maximumFractionDigits: number): Intl.NumberFormat {
   const locale = getCurrentLocale();
@@ -56,16 +76,18 @@ export function formatDuration(ms: number): string {
 export function formatDateTime(value: string | number): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '–';
-  return date.toLocaleString(getCurrentLocale(), { dateStyle: 'short', timeStyle: 'medium' });
+  return dateFormat('dateTime').format(date);
 }
 
 // day and time without seconds, for points of the long usage history
 export function formatDayTime(value: number): string {
-  return new Date(value).toLocaleString(getCurrentLocale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  if (!Number.isFinite(value)) return '–';
+  return dateFormat('dayTime').format(value);
 }
 
 export function formatClock(value: number): string {
-  return new Date(value).toLocaleTimeString(getCurrentLocale(), { hour12: false });
+  if (!Number.isFinite(value)) return '–';
+  return dateFormat('clock').format(value);
 }
 
 // `one` / `many` are already-translated words supplied by the caller

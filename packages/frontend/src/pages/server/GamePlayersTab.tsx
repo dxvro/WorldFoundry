@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section } from '../../components/ui';
 import { useI18n } from '../../i18n';
@@ -12,13 +12,27 @@ const NAME = /^[^"\\\r\n]{1,64}$/;
 export function GamePlayersTab({ server, status }: { server: ServerView; status: RuntimeStatus }): ReactNode {
   const { t } = useI18n();
   const p = t.gamePlayers;
-  const view = useQuery((signal) => gamePlayersApi.get(server.id, signal), [server.id, status.state, status.players.join(','), status.playerCount ?? null]);
+  const view = useQuery((signal) => gamePlayersApi.get(server.id, signal), [server.id]);
   const [name, setName] = useState('');
   const [pending, setPending] = useState<{ action: { id: string; label: string }; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const online = status.state === 'online';
+
+  // reload in place when state or players change so typed names and open dialogs stay intact
+  const statusKey = `${status.state}|${status.players.join(',')}|${status.playerCount ?? ''}`;
+  const seen = useRef({ serverId: server.id, statusKey });
+  const { reload } = view;
+  useEffect(() => {
+    if (seen.current.serverId !== server.id) {
+      seen.current = { serverId: server.id, statusKey };
+      return;
+    }
+    if (seen.current.statusKey === statusKey) return;
+    seen.current.statusKey = statusKey;
+    reload();
+  }, [server.id, statusKey, reload]);
 
   const send = async (action: { id: string; label: string }, target: string): Promise<void> => {
     setBusy(true);
@@ -38,7 +52,7 @@ export function GamePlayersTab({ server, status }: { server: ServerView; status:
     else void send(action, target);
   };
 
-  if (view.error !== null) return <ErrorNotice error={view.error} action={<Button size="sm" onClick={view.reload}>{t.common.retry}</Button>} />;
+  if (view.error !== null && view.data === undefined) return <ErrorNotice error={view.error} action={<Button size="sm" onClick={reload}>{t.common.retry}</Button>} />;
   if (view.data === undefined) return <LoadingBlock />;
   const data = view.data;
 
@@ -47,6 +61,7 @@ export function GamePlayersTab({ server, status }: { server: ServerView; status:
   return (
     <div className="space-y-4">
       {online ? null : <Notice tone="info">{p.offline}</Notice>}
+      {view.error === null ? null : <ErrorNotice error={view.error} />}
       {error === null ? null : <ErrorNotice error={error} />}
       {notice === null ? null : <Notice tone="success">{notice}</Notice>}
       <Section title={p.online} description={data.online.length === 0 && data.count !== null ? p.countOnly(data.count) : undefined}>
