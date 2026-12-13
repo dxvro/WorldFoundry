@@ -1,5 +1,6 @@
 // Stand-in for TerrariaServer: reads -config, prints the ready line, a join and a leave, and saves on "exit".
-import { appendFileSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { appendFileSync, mkdirSync, readFileSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 
@@ -15,27 +16,33 @@ setTimeout(() => {
 }, 30);
 // "busy" makes every later "save" keep writing the world, like an autosave that never ends (backup retry tests)
 let busy = false;
+let growing = false;
+// The world is large and cannot be compressed, so a copy takes far longer than this process can go without computing
+// time on a busy CI machine. With a small file a copy fitted between two writes now and then, and was rightly "ok".
+const BASE = 12 * 1024 * 1024;
+const keepWriting = () => {
+  if (growing) return;
+  growing = true;
+  writeFileSync(config.world, randomBytes(BASE));
+  const chunk = Buffer.alloc(64 * 1024, 7);
+  // the time of every write moves on by itself, ahead of the clock: file systems with a coarse clock (a few ms on
+  // Linux runners) would otherwise give two writes the same time
+  let tick = Date.now() + 60_000;
+  const grow = () => {
+    if (statSync(config.world).size > BASE + 4 * 1024 * 1024) truncateSync(config.world, BASE);
+    appendFileSync(config.world, chunk);
+    tick += 10;
+    utimesSync(config.world, new Date(tick), new Date(tick));
+    setImmediate(grow);
+  };
+  setImmediate(grow);
+};
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (line.trim() === 'busy') busy = true;
   if (line.trim() === 'save') {
     mkdirSync(path.dirname(config.world), { recursive: true });
-    writeFileSync(config.world, 'saved');
-    if (busy) {
-      // a few MB that grow without a pause: no copy of them can finish between two writes. A timer of a few
-      // milliseconds was not enough on a slow CI machine, whose timers fired late enough for a copy to slip through.
-      const chunk = Buffer.alloc(64 * 1024, 7);
-      // the time of every write moves on by itself: file systems with a coarse clock (a few ms on Linux runners)
-      // would otherwise give two writes the same time, and a quick copy between them would look unchanged
-      let tick = Date.now();
-      const grow = () => {
-        if (statSync(config.world).size > 4 * 1024 * 1024) writeFileSync(config.world, 'saved');
-        appendFileSync(config.world, chunk);
-        tick += 10;
-        utimesSync(config.world, new Date(tick), new Date(tick));
-        setImmediate(grow);
-      };
-      setImmediate(grow);
-    }
+    if (busy) keepWriting();
+    else writeFileSync(config.world, 'saved');
     console.log('Saving world data: 100%');
   }
   if (line.trim() === 'exit') {
