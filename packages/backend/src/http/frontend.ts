@@ -55,14 +55,21 @@ export function contentSecurityPolicy(host: string | undefined): string {
   ].join('; ');
 }
 
-function applySecurityHeaders(app: FastifyInstance): void {
+export const API_CSP = "default-src 'none'; frame-ancestors 'none'";
+
+export function applySecurityHeaders(app: FastifyInstance): void {
   app.addHook('onSend', async (request, reply, payload) => {
     void reply.header('X-Content-Type-Options', 'nosniff');
+    void reply.header('Referrer-Policy', 'no-referrer');
+    void reply.header('X-Frame-Options', 'DENY');
+    if (targetsApi(request.url)) {
+      if (reply.getHeader('cache-control') === undefined) void reply.header('Cache-Control', 'no-store');
+      void reply.header('Content-Security-Policy', API_CSP);
+      return payload;
+    }
     const type = reply.getHeader('content-type');
     if (typeof type === 'string' && type.toLowerCase().startsWith('text/html')) {
-      void reply.header('X-Frame-Options', 'DENY');
       void reply.header('Content-Security-Policy', contentSecurityPolicy(request.headers.host));
-      void reply.header('Referrer-Policy', 'no-referrer');
     }
     return payload;
   });
@@ -75,7 +82,6 @@ export interface FrontendRegistration {
 // Serves the built frontend. The catch-all route is public (see PUBLIC_ROUTES) but the auth hook still
 // treats anything that decodes to /api/... as protected, so only real files and page routes are open.
 export function registerFrontend(app: FastifyInstance, dir: string): FrontendRegistration {
-  applySecurityHeaders(app);
   if (!isFrontendBuilt(dir)) {
     app.log.warn(`The web interface was not found (${dir}). Please run "npm run build".`);
     const hint = (_request: FastifyRequest, reply: FastifyReply): FastifyReply =>

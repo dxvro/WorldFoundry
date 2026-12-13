@@ -5,6 +5,7 @@ import { extractTarGz } from '../../archive/tar.js';
 import { AppError } from '../../http/errors.js';
 import { msg } from '../../messages.js';
 import { downloadToTmp, fetchAllowed } from '../../mods/downloader.js';
+import { childEnv } from '../../process/child-env.js';
 import { exists } from '../steam-game.js';
 import type { InstallContext } from '../types.js';
 
@@ -101,7 +102,7 @@ export type WineRunner = (command: string, args: string[], env: Record<string, s
 
 const runWineTool: WineRunner = (command, args, env, timeoutMs) =>
   new Promise((resolve, reject) => {
-    execFile(command, args, { env: { ...process.env, ...env }, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, _stdout, stderr) => {
+    execFile(command, args, { env: childEnv(env), timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, _stdout, stderr) => {
       if (error === null) resolve();
       else reject(new AppError(500, 'PROTON_PREFIX_FAILED', `Wine could not prepare the Windows environment of the server (${path.basename(command)} ${args[0] ?? ''}): ${String(stderr).trim().split('\n').slice(-3).join(' ') || error.message}`));
     });

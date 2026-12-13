@@ -11,6 +11,7 @@ import { effectiveNetwork, readStoredNetwork } from './network/settings.js';
 import { SettingsStore } from './settings/store.js';
 import { readVersion } from './lib/version.js';
 import { ModrinthClient } from './modrinth/client.js';
+import { stripSecretEnv } from './process/child-env.js';
 import { realSpawner } from './process/spawner.js';
 
 const SHUTDOWN_EXTRA_WAIT_MS = 15_000;
@@ -20,8 +21,14 @@ function isAddrInUse(error: unknown): boolean {
 }
 
 async function main(): Promise<void> {
+  // Outside systemd (where UMask=0027 applies), keep new databases, backups and game configs unreadable to other users
+  // and unwritable to the group, without loosening a stricter mask the caller already set.
+  if (process.platform !== 'win32') process.umask(process.umask() | 0o027);
+
   const configFile = loadDotEnv();
   const envConfig = loadConfig();
+  // AUTH_TOKEN lives in config only; drop it from process.env so no child process inherits it
+  stripSecretEnv();
   const config = { ...envConfig };
 
   await mkdir(config.dataDir, { recursive: true });

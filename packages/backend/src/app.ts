@@ -4,7 +4,7 @@ import type { AppConfig } from './config/env.js';
 import type { Db } from './db/client.js';
 import { registerAuth } from './http/auth.js';
 import { errorHandler, notFoundHandler } from './http/errors.js';
-import { registerFrontend } from './http/frontend.js';
+import { applySecurityHeaders, registerFrontend } from './http/frontend.js';
 import { registerHostGuard } from './http/host.js';
 import { registerOriginGuard } from './http/origin.js';
 import { registerBackupRoutes } from './http/routes/backups.js';
@@ -32,6 +32,7 @@ import { registerActivityRoutes } from './http/routes/activity.js';
 import { registerBackupTargetRoutes } from './http/routes/backup-target.js';
 import { registerWorldIoRoutes } from './http/routes/worldio.js';
 import { registerWebSocketRoutes } from './http/ws.js';
+import { serializeError } from './lib/logger.js';
 import { readVersion } from './lib/version.js';
 import { createServices, type ServiceOptions, type Services } from './services.js';
 
@@ -48,12 +49,19 @@ export interface AppContext {
   services: Services;
 }
 
-export type BuildAppOptions = Omit<ServiceOptions, 'logger'>;
+export interface BuildAppOptions extends Omit<ServiceOptions, 'logger'> {
+  // tests: captures serialized pino lines instead of writing to stdout
+  logStream?: { write(chunk: string): void };
+}
 
 export function buildApp(options: BuildAppOptions): FastifyInstance {
-  const { db, config } = options;
+  const { db, config, logStream, ...serviceOptions } = options;
   const app = Fastify({
-    logger: { level: config.logLevel },
+    logger: {
+      level: config.logLevel,
+      serializers: { err: serializeError },
+      ...(logStream === undefined ? {} : { stream: logStream }),
+    },
     forceCloseConnections: true,
     // behind a reverse proxy (HTTPS): the client address for the login limit and the protocol for the Secure cookie
     ...(config.trustProxy === undefined || config.trustProxy.length === 0 ? {} : { trustProxy: config.trustProxy }),
@@ -62,7 +70,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     requestTimeout: 0,
     connectionTimeout: 0,
   });
-  const services = createServices({ ...options, logger: app.log });
+  const services = createServices({ ...serviceOptions, db, config, logger: app.log });
   const context: AppContext = { db, config, version: readVersion(), services };
 
   // clients send POSTs without a body but with Content-Type: application/json; that must not be a 400
@@ -91,6 +99,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   // every API route registered from here on is listed in /api/openapi.json
   const apiRoutes = collectRoutes(app);
   app.setErrorHandler(errorHandler);
+  applySecurityHeaders(app);
   const frontend = config.frontendDir === undefined ? null : registerFrontend(app, config.frontendDir);
   app.setNotFoundHandler(frontend === null ? notFoundHandler : frontend.notFound);
   registerHostGuard(app, config.allowedHosts);

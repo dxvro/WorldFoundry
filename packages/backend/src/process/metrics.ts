@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import os from 'node:os';
+import { childEnv } from './child-env.js';
 
 export interface RawSample {
   // cumulative CPU time of the process in milliseconds
@@ -21,7 +22,7 @@ export interface ProcessMetrics {
 
 const run = (file: string, args: readonly string[]): Promise<string> =>
   new Promise((resolve, reject) => {
-    execFile(file, [...args], { windowsHide: true, timeout: 20_000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
+    execFile(file, [...args], { windowsHide: true, timeout: 20_000, maxBuffer: 1024 * 1024, env: childEnv() }, (error, stdout) => {
       if (error === null) resolve(stdout);
       else reject(new Error(error.message, { cause: error }));
     });

@@ -3,6 +3,7 @@ import { readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { MessageRef } from '../messages.js';
 import { mapLimit } from '../mods/files.js';
+import { childEnv } from '../process/child-env.js';
 import { parseJavaVersion } from './parse.js';
 import type { JavaRuntime } from './select.js';
 
@@ -10,7 +11,7 @@ export type JavaProbe = (javaPath: string) => Promise<string | null>;
 
 export const probeJava: JavaProbe = (javaPath) =>
   new Promise((resolve) => {
-    execFile(javaPath, ['-version'], { timeout: 15_000, windowsHide: true, maxBuffer: 256 * 1024 }, (error, stdout, stderr) => {
+    execFile(javaPath, ['-version'], { timeout: 15_000, windowsHide: true, maxBuffer: 256 * 1024, env: childEnv() }, (error, stdout, stderr) => {
       resolve(error === null ? `${stderr}\n${stdout}` : null);
     });
   });

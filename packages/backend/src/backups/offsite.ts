@@ -9,6 +9,7 @@ import { backups, type Backup } from '../db/schema.js';
 import type { EventBus } from '../events/bus.js';
 import { AppError } from '../http/errors.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
+import { childEnv } from '../process/child-env.js';
 import type { SettingsStore } from '../settings/store.js';
 import { toBackupDto } from './service.js';
 
@@ -108,7 +109,7 @@ export type RcloneRunner = (args: string[]) => Promise<string>;
 export function realRclone(binary: string): RcloneRunner {
   return (args) =>
     new Promise((resolve, reject) => {
-      execFile(binary, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: 6 * 3600 * 1000 }, (error, stdout, stderr) => {
+      execFile(binary, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: 6 * 3600 * 1000, env: childEnv() }, (error, stdout, stderr) => {
         if (error === null) {
           resolve(stdout);
           return;

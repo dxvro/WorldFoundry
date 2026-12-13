@@ -96,7 +96,8 @@ describe('static frontend without login', () => {
   it('keeps the JSON behaviour of the API, including unknown API paths', async () => {
     const health = await rawRequest(port, '/api/health');
     expect(JSON.parse(health.body)).toMatchObject({ status: 'ok' });
-    expect(health.headers['content-security-policy']).toBeUndefined();
+    expect(health.headers['content-security-policy']).toBe("default-src 'none'; frame-ancestors 'none'");
+    expect(health.headers['cache-control']).toBe('no-store');
     for (const route of ['/api/nope', '/api', '/api/servers/x/nope', '/%61pi/nope', '/API/nope']) {
       const res = await rawRequest(port, route);
       expect([route, res.status]).toEqual([route, 404]);
