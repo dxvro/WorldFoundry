@@ -108,6 +108,7 @@ export interface VRisingAdapterOptions {
 
 export class VRisingAdapter implements GameAdapter {
   readonly definition = gameDefinition('vrising');
+  readonly sandbox = { steam: true };
   readonly programUpdate = steamProgramUpdate(VRISING_APP_ID, binaryDir, (dir) => [this.executable(dir)]);
   readonly playerCount = 'poll' as const;
   readonly worldImport = vrisingWorldImport;
@@ -299,9 +300,9 @@ export class VRisingAdapter implements GameAdapter {
         env: wine.env,
         winePrefix: wine.prefix,
         afterKill: wine.kill,
-        beforeSpawn: async () => {
+        beforeSpawn: async (wrap) => {
           await common.beforeSpawn();
-          await wine.prepare();
+          await wine.prepare(wrap);
         },
       },
     };

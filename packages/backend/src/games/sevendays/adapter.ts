@@ -105,6 +105,7 @@ export interface SevenDaysAdapterOptions {
 
 export class SevenDaysAdapter implements GameAdapter {
   readonly definition = gameDefinition('sevendays');
+  readonly sandbox = { steam: true };
   readonly programUpdate = steamProgramUpdate(SEVENDAYS_APP_ID, binaryDir, (dir) => [this.executable(dir)]);
   readonly playerCount = 'poll' as const;
   readonly worldImport = sevenDaysWorldImport;

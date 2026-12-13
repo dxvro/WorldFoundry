@@ -247,6 +247,7 @@ export class ServerService {
           ...(input.idleStopMinutes === undefined ? {} : { idleStopMinutes: input.idleStopMinutes }),
           ...(input.memoryLimitMb === undefined ? {} : { memoryLimitMb }),
           ...(input.cpuLimitPercent === undefined ? {} : { cpuLimitPercent }),
+          ...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }),
           updatedAt: new Date(),
         })
         .where(eq(servers.id, id)),

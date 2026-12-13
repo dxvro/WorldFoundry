@@ -76,6 +76,8 @@ export const UpdateServerSchema = z
     // Linux only; null removes the limit
     memoryLimitMb: z.number().int().min(256).max(4 * 1024 * 1024).nullable(),
     cpuLimitPercent: z.number().int().min(10).max(100 * 1024).nullable(),
+    // isolation on or off for this server; null follows the general setting
+    sandbox: z.boolean().nullable(),
   })
   .partial()
   .strict()

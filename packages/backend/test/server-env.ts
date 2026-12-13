@@ -166,6 +166,7 @@ export interface EnvOptions {
   wsHeartbeatMs?: number;
   config?: Partial<AppConfig>;
   limiter?: ServiceOptions['limiter'];
+  sandbox?: ServiceOptions['sandbox'];
   // network settings (interfaces, host name, config-file defaults), restart handler and password hashing cost
   network?: ServiceOptions['network'];
   restart?: ServiceOptions['restart'];
@@ -231,6 +232,7 @@ export class ServerEnv {
       ...(options.readSamples === undefined ? {} : { readSamples: options.readSamples }),
       ...(options.portProbe === undefined ? {} : { portProbe: options.portProbe }),
       ...(options.limiter === undefined ? {} : { limiter: options.limiter }),
+      ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
       ...(options.idleNow === undefined ? {} : { idleNow: options.idleNow }),
       totalMemoryMb: () => options.totalMemoryMb ?? 16_384,
       timings: {

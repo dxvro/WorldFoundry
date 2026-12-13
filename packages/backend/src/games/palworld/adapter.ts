@@ -150,6 +150,7 @@ export interface PalworldAdapterOptions {
 
 export class PalworldAdapter implements GameAdapter {
   readonly definition = gameDefinition('palworld');
+  readonly sandbox = { steam: true };
   readonly programUpdate = steamProgramUpdate(PALWORLD_APP_ID, binaryDir, (dir) => [this.executable(dir)]);
   readonly playerCount = 'poll' as const;
   readonly worldImport: WorldImportSupport;

@@ -149,6 +149,18 @@ export interface HealthInfo {
 
 export type { LimitsUnavailableReason, ResourceLimitsStatus } from './process/limits.js';
 
+export type SandboxUnavailableReason = 'platform' | 'perl-missing' | 'kernel';
+
+// Isolation of the game servers (Linux, Landlock)
+export interface SandboxStatus {
+  // the general setting; a server can have its own (ServerDto.sandbox)
+  enabled: boolean;
+  available: boolean;
+  reason: SandboxUnavailableReason | null;
+  // whether the kernel also keeps a server from ending processes outside its sandbox
+  signals: boolean;
+}
+
 export interface SystemInfo {
   totalMemoryMb: number;
   freeMemoryMb: number;
@@ -162,6 +174,7 @@ export interface SystemInfo {
   javaInstalls: JavaInstallState[];
   // per-server memory and CPU limits (Linux cgroup v2); reason says why they cannot be used
   resourceLimits: ResourceLimitsStatus;
+  sandbox: SandboxStatus;
 }
 
 // GET /api/system/usage: the load of the machine and of every running server over the last minutes

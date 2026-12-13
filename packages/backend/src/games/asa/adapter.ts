@@ -105,6 +105,7 @@ export interface AsaAdapterOptions {
 
 export class AsaAdapter implements GameAdapter {
   readonly definition = gameDefinition('asa');
+  readonly sandbox = { steam: true };
   readonly programUpdate = steamProgramUpdate(ASA_APP_ID, binaryDir, (dir) => [this.windowsExecutable(dir), this.linuxExecutable(dir)]);
   readonly playerCount = 'poll' as const;
   readonly worldImport = asaWorldImport;
@@ -267,9 +268,9 @@ export class AsaAdapter implements GameAdapter {
         env: wine.env,
         winePrefix: wine.prefix,
         afterKill: wine.kill,
-        beforeSpawn: async () => {
+        beforeSpawn: async (wrap) => {
           await common.beforeSpawn();
-          await wine.prepare();
+          await wine.prepare(wrap);
         },
       },
     };

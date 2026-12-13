@@ -6,6 +6,7 @@ import { AppError } from '../../http/errors.js';
 import { msg } from '../../messages.js';
 import { downloadToTmp, fetchAllowed } from '../../mods/downloader.js';
 import { childEnv } from '../../process/child-env.js';
+import type { CommandWrap } from '../../process/sandbox.js';
 import { exists } from '../steam-game.js';
 import type { InstallContext } from '../types.js';
 
@@ -115,7 +116,8 @@ export interface WineLaunch {
   env: Record<string, string>;
   prefix: string;
   // creates the prefix and the Steam link; runs right before the start
-  prepare: () => Promise<void>;
+  // (through `wrap`: Wine runs programs of the prefix, which the game can change)
+  prepare: (wrap?: CommandWrap) => Promise<void>;
   // ends every process of the prefix (after the started start.exe was killed, the game itself still runs)
   kill: () => Promise<void>;
 }
@@ -126,7 +128,11 @@ export function wineLaunch(protonScript: string, serverDir: string, steamcmdDir:
   const home = path.join(serverDir, 'proton-home');
   // fixme lines are Wine's notes about unfinished functions: thousands of them, none useful in the console
   const env = { WINEPREFIX: prefix, HOME: home, WINEDEBUG: 'fixme-all' };
-  const prepare = async (): Promise<void> => {
+  const prepare = async (wrap: CommandWrap = (line) => line): Promise<void> => {
+    const runIn = (command: string, args: string[], timeoutMs: number): Promise<void> => {
+      const line = wrap({ command, args, env });
+      return run(line.command, line.args, line.env ?? {}, timeoutMs);
+    };
     const steamclient = path.join(steamcmdDir, 'linux64', 'steamclient.so');
     if (!(await exists(steamclient))) {
       throw new AppError(409, 'PROTON_STEAMCLIENT_MISSING', `The server needs steamclient.so from SteamCMD (${steamclient}). Please start the installation again.`);
@@ -139,11 +145,11 @@ export function wineLaunch(protonScript: string, serverDir: string, steamcmdDir:
       await symlink(steamclient, link);
     }
     await mkdir(prefix, { recursive: true });
-    if (!(await exists(path.join(prefix, 'system.reg')))) await run(wine, ['wineboot', '--init'], env, 5 * 60_000);
+    if (!(await exists(path.join(prefix, 'system.reg')))) await runIn(wine, ['wineboot', '--init'], 5 * 60_000);
     const userReg = await readFile(path.join(prefix, 'user.reg'), 'utf8').catch(() => '');
-    if (!NULL_DRIVER.test(userReg)) await run(wine, ['reg', 'add', 'HKCU\\Software\\Wine\\Drivers', '/v', 'Graphics', '/d', 'null', '/f'], env, 2 * 60_000);
+    if (!NULL_DRIVER.test(userReg)) await runIn(wine, ['reg', 'add', 'HKCU\\Software\\Wine\\Drivers', '/v', 'Graphics', '/d', 'null', '/f'], 2 * 60_000);
     // the registry is written to disk once the Wine server of the prefix has ended
-    await run(wineserver, ['-w'], env, 60_000);
+    await runIn(wineserver, ['-w'], 60_000);
   };
   const kill = (): Promise<void> => run(wineserver, ['-k'], env, 30_000).catch(() => undefined);
   return { command: wine, env, prefix, prepare, kill };

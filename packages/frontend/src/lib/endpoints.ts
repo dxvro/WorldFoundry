@@ -14,6 +14,7 @@ import type {
   VersionChangeMode,
   VersionChangePreview,
   CloneJob,
+  SandboxStatus,
   ClonePreview,
   VersionJob,
   AuthStatus,
@@ -164,6 +165,7 @@ export const notificationsApi = {
 };
 
 export const systemApi = {
+  setSandbox: async (enabled: boolean): Promise<SandboxStatus> => (await request<{ sandbox: SandboxStatus }>('/api/system/sandbox', { method: 'PUT', body: { enabled } })).sandbox,
   health: (): Promise<HealthInfo> => request('/api/health'),
   system: (rescan = false, signal?: AbortSignal): Promise<SystemInfo> =>
     request('/api/system', { query: rescan ? { rescan: true } : {}, ...(signal === undefined ? {} : { signal }) }),

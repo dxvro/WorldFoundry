@@ -5,6 +5,9 @@ import { I18nProvider } from '../i18n';
 import type { ServerView } from '../lib/types';
 import { baseRoutes, mockApi, serverFixture } from './mockApi';
 
+// the section is rendered on its own, without the login around it
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ isOwner: true }) }));
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });

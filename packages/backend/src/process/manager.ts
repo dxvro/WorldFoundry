@@ -16,6 +16,7 @@ import { normalizeExitCode } from './exit-code.js';
 import { LineAssembler, RingBuffer, stripColors } from './lines.js';
 import { MetricsSampler, type ProcessMetrics, type SampleReader } from './metrics.js';
 import { probePort, type PortProbe } from './ports.js';
+import type { CommandWrap, SandboxService } from './sandbox.js';
 import type { ProcessSpawner, ServerProcess } from './spawner.js';
 import { offlineStatus, type ConsoleLine, type ConsoleStream, type RuntimeStatus, type ServerState } from './types.js';
 
@@ -54,6 +55,7 @@ export interface ProcessManagerOptions {
   crashRestartDelaysMs?: readonly number[];
   // memory and CPU limits per server (Linux cgroup v2); without one servers run unlimited
   limiter?: ResourceLimiter;
+  sandbox?: SandboxService;
 }
 
 // Restart after a crash: at most CRASH_RESTART_DELAYS_MS.length times within CRASH_WINDOW_MS, then the server stays down
@@ -416,9 +418,13 @@ export class ProcessManager implements ServerRuntimeGuard {
     const instance = this.instanceOf(serverId);
     // reserved until the process runs, so two starts racing for one port cannot both pass the check
     instance.reservedPort = port;
+    let notes = plan.notes;
     try {
       await this.assertPortFree(serverId, port);
-      await plan.beforeSpawn();
+      const sandbox = await this.options.sandbox?.prepare(server, adapter, serverDir, plan);
+      const wrap: CommandWrap = sandbox?.wrap ?? ((line) => line);
+      if (sandbox != null && sandbox.note !== null) notes = [...notes, sandbox.note];
+      await plan.beforeSpawn(wrap);
       if (resume !== null && (resume.controller.signal.aborted || instance.preparation !== resume)) throw this.cancelled();
       instance.preparation = null;
       this.resetInstance(instance, port);
@@ -430,8 +436,9 @@ export class ProcessManager implements ServerRuntimeGuard {
       instance.winePrefix = plan.winePrefix ?? null;
       instance.afterKill = plan.afterKill ?? null;
       this.pushSystem(instance, plan.startLine);
-      for (const warning of plan.notes) this.pushSystem(instance, msg('START_NOTE', { note: warning }));
-      await this.spawnServer(instance, plan.command, plan.args, plan.cwd ?? serverDir, port, plan.env);
+      for (const warning of notes) this.pushSystem(instance, msg('START_NOTE', { note: warning }));
+      const line = wrap({ command: plan.command, args: plan.args, ...(plan.env === undefined ? {} : { env: plan.env }) });
+      await this.spawnServer(instance, line.command, line.args, plan.cwd ?? serverDir, port, line.env);
       if (plan.readiness !== undefined) this.pollReadiness(instance, plan.readiness);
     } finally {
       instance.reservedPort = null;
@@ -447,7 +454,7 @@ export class ProcessManager implements ServerRuntimeGuard {
     } catch (error) {
       this.logger.error({ err: error, serverId }, 'Post-start processing after the server start failed');
     }
-    return { status: this.snapshot(instance), warnings: textsOf(plan.notes), warningRefs: refsOf(plan.notes) };
+    return { status: this.snapshot(instance), warnings: textsOf(notes), warningRefs: refsOf(notes) };
   }
 
   private async spawnServer(instance: Instance, command: string, args: string[], cwd: string, port: number, env?: Record<string, string>): Promise<void> {

@@ -127,6 +127,7 @@ export const activity = {
     'POST /api/servers/:serverId/players/banned-players': 'Banned a player',
     'DELETE /api/servers/:serverId/players/banned-players/:name': 'Lifted a ban',
     'PUT /api/system/network': 'Changed the network settings',
+    'PUT /api/system/sandbox': 'Changed the isolation of the game servers',
     'PUT /api/system/curseforge': 'Set the CurseForge key',
     'DELETE /api/system/curseforge': 'Removed the CurseForge key',
     'PUT /api/system/notifications': 'Changed the notifications',

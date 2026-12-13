@@ -10,6 +10,7 @@ import { SessionsSection } from '../components/SessionsSettings';
 import { GuestSection } from '../components/GuestSettings';
 import { AccountsSection } from '../components/AccountSettings';
 import { ActivitySection } from '../components/ActivityLog';
+import { SandboxSection } from '../components/SandboxSettings';
 import { BackupTargetSection } from '../components/BackupTargetSettings';
 import { ApplyUpdate, PlannedUpdate, UpdateProgress, useUpdateActions } from '../components/UpdateControls';
 import { Button, ErrorNotice, LoadingBlock, Notice, Section, Toggle } from '../components/ui';
@@ -232,6 +233,8 @@ export function SystemPage({ tab }: { tab: SystemTab }): ReactNode {
         <GuestSection />
 
         <AccountsSection />
+
+        <SandboxSection />
       </Panel>
 
       <Panel id="backups" tab={tab}>

@@ -61,6 +61,7 @@ import { RestartService } from './system/restart.js';
 import { ProcessManager } from './process/manager.js';
 import type { SampleReader } from './process/metrics.js';
 import { probePort as realProbePort, type PortProbe } from './process/ports.js';
+import { SandboxService, type SandboxOptions } from './process/sandbox.js';
 import { realSpawner, type ProcessSpawner } from './process/spawner.js';
 import { PlayersService, type PlayersOverrides } from './players/service.js';
 import { PropertiesService } from './properties/service.js';
@@ -128,6 +129,8 @@ export interface ServiceOptions {
   portProbe?: PortProbe;
   readSamples?: SampleReader;
   limiter?: ResourceLimiter;
+  // replaces the check whether servers can be isolated here
+  sandbox?: Pick<SandboxOptions, 'probe' | 'platform' | 'now'>;
   platform?: NodeJS.Platform;
   // tests: replaces the Mojang lookup (fetch), the wait for a live change and the clock of the player lists
   players?: PlayersOverrides;
@@ -189,6 +192,7 @@ export interface Services {
   arkMods: ArkModsService;
   java: JavaService;
   manager: ProcessManager;
+  sandbox: SandboxService;
   install: InstallService;
   servers: ServerService;
   versions: VersionChangeService;
@@ -311,6 +315,14 @@ export function createServices(options: ServiceOptions): Services {
 
   // the hook is wired after the mod service exists; the manager only calls it once a server has started
   const hooks: { modService?: ModService } = {};
+  const backupsDir = config.backupsDir ?? path.join(config.dataDir, 'backups');
+  const sandbox = new SandboxService({
+    settings: new SettingsStore(db),
+    forbidden: [config.dataDir, config.serversDir, backupsDir, '/etc/worldfoundry', ...(config.configFile === undefined ? [] : [config.configFile])],
+    steamDir: steam.directory,
+    protonRoot: path.join(config.dataDir, 'runtimes', 'proton'),
+    ...options.sandbox,
+  });
   const manager = new ProcessManager({
     db,
     serversDir: config.serversDir,
@@ -320,6 +332,7 @@ export function createServices(options: ServiceOptions): Services {
     bus,
     logger,
     stopTimeoutMs: config.stopTimeoutMs,
+    sandbox,
     limiter: options.limiter ?? (config.resourceLimits ? new CgroupLimiter() : new NoLimiter()),
     ...(options.readinessIntervalMs === undefined ? {} : { readinessIntervalMs: options.readinessIntervalMs }),
     ...(options.platform === undefined ? {} : { platform: options.platform }),
@@ -398,7 +411,6 @@ export function createServices(options: ServiceOptions): Services {
     safetyBackup: (serverId, note) => backups.safetyBackupLocked(serverId, note, true),
     logger,
   });
-  const backupsDir = config.backupsDir ?? path.join(config.dataDir, 'backups');
   const offsite = new OffsiteService({
     db,
     settings: new SettingsStore(db),
@@ -657,5 +669,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, restart, auth, users, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, customMods };
+  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, restart, auth, users, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, customMods };
 }

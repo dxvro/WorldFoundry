@@ -68,6 +68,7 @@ const TEMPLATES = {
   SERVER_STOPPED: (p: { code?: number; signal?: string }) => `Server stopped (${exitText(p)}).`,
   LIMITS_APPLIED: (p: { memory: string; cpu: string }) => `Resource limits: memory ${p.memory}, CPU ${p.cpu}.`,
   LIMITS_UNAVAILABLE: () => 'Resource limits are set but not available on this computer; the server runs without them.',
+  SANDBOX_UNAVAILABLE: () => 'This server should run isolated, but that is not possible on this computer. It runs without isolation.',
   LIMITS_FAILED: () => 'The resource limits could not be applied; the server runs without them.',
   LIMITS_MEMORY_KILLED: (p: { mb: number }) =>
     `The system ended the server, most likely because it reached its memory limit of ${p.mb} MB. Raise the limit or lower the Java memory (-Xmx).`,

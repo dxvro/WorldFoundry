@@ -129,6 +129,7 @@ export interface SatisfactoryAdapterOptions {
 
 export class SatisfactoryAdapter implements GameAdapter {
   readonly definition = gameDefinition('satisfactory');
+  readonly sandbox = { steam: true };
   readonly programUpdate = steamProgramUpdate(SATISFACTORY_APP_ID, binaryDir, (dir) => [this.executable(dir)]);
   readonly playerCount = 'poll' as const;
   // the server reads no console input; SIGINT makes it save and quit on Linux

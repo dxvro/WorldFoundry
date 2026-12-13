@@ -20,6 +20,7 @@ import { silentLogger, type Logger } from '../lib/logger.js';
 import { msg, type Msg, type MessageRef } from '../messages.js';
 import { getLoaderProfile } from '../mods/profile.js';
 import type { ModService } from '../mods/service.js';
+import { SANDBOX_DIR } from '../process/sandbox.js';
 import type { ProcessManager } from '../process/manager.js';
 import { moveProperties } from '../properties/move-ports.js';
 import { compareWorldToTarget } from '../worldio/data-versions.js';
@@ -46,7 +47,7 @@ export type VersionChangeInput = z.infer<typeof VersionChangeSchema>;
 
 // Folders and files in the server folder that belong to the installed version, not to the server: the copy leaves
 // them out, and the installation of the new version writes its own.
-const VERSION_BOUND_DIRS: ReadonlySet<string> = new Set(['libraries', 'versions', '.fabric', '.mixin.out', 'logs', 'crash-reports', 'cache', 'bundler', '.tmp', 'mods_backup', 'plugins_backup']);
+const VERSION_BOUND_DIRS: ReadonlySet<string> = new Set(['libraries', 'versions', '.fabric', '.mixin.out', 'logs', 'crash-reports', 'cache', 'bundler', '.tmp', 'mods_backup', 'plugins_backup', SANDBOX_DIR]);
 const VERSION_BOUND_FILES: ReadonlySet<string> = new Set(['install.log', 'run.sh', 'run.bat', 'user_jvm_args.txt', 'session.lock']);
 // the start files of every loader lie directly in the server folder: server.jar, fabric-server-launch.jar, paper-*.jar ...
 const ROOT_JAR = /\.jar$/i;

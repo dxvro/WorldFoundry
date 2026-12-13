@@ -67,6 +67,9 @@ export function registerServerRoutes(app: FastifyInstance, { services, config }:
     if (request.principal !== null && request.principal.role !== 'owner' && (input.javaPath !== undefined || input.extraJvmArgs !== undefined)) {
       throw new AppError(403, 'OWNER_ONLY_SETTING', 'Only the owner of WorldFoundry can change the Java program and its options.');
     }
+    if (request.principal !== null && request.principal.role !== 'owner' && input.sandbox !== undefined) {
+      throw new AppError(403, 'OWNER_ONLY_SANDBOX', 'Only the owner of WorldFoundry can change the isolation of a server.');
+    }
     return servers.update(serverId, input);
   });
 

@@ -101,6 +101,7 @@ export interface ArkAdapterOptions {
 
 export class ArkAdapter implements GameAdapter {
   readonly definition = gameDefinition('ark');
+  readonly sandbox = { steam: true };
   readonly programUpdate = steamProgramUpdate(ARK_APP_ID, binaryDir, (dir) => [this.executable(dir)]);
   readonly playerCount = 'poll' as const;
   // the server reads no console input: commands, players and the clean stop go through RCON

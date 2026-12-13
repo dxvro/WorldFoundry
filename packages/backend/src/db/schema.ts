@@ -40,6 +40,8 @@ export const servers = sqliteTable(
     memoryLimitMb: integer('memory_limit_mb'),
     // 100 = one full CPU core
     cpuLimitPercent: integer('cpu_limit_percent'),
+    // isolation of the server process (process/sandbox.ts); null: as the general setting says
+    sandbox: integer('sandbox', { mode: 'boolean' }),
     backupIntervalHours: integer('backup_interval_hours'),
     backupKeepLast: integer('backup_keep_last').notNull().default(7),
     backupIncludeConfig: integer('backup_include_config', { mode: 'boolean' }).notNull().default(false),

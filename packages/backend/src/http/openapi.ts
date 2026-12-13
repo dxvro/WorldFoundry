@@ -5,6 +5,7 @@ import { ArkModsSaveSchema } from '../games/ark/mods.js';
 import { WorkshopSaveSchema } from '../games/zomboid/workshop.js';
 import { CreateNotificationTargetSchema, UpdateNotificationTargetSchema } from '../notify/service.js';
 import { BanBodySchema, IpBanBodySchema, OpBodySchema, WhitelistBodySchema, WhitelistEnabledBodySchema } from '../players/schemas.js';
+import { SandboxSchema } from '../process/sandbox.js';
 import { PropertiesEntriesPatchSchema } from '../properties/catalog.js';
 import { PropertiesPatchSchema } from '../properties/typed.js';
 import { CreateServerSchema, ProgramUpdateSchema, UpdateServerSchema } from '../servers/schemas.js';
@@ -55,6 +56,7 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'POST /api/auth/totp/setup': TotpSetupSchema,
   'POST /api/auth/totp/enable': TotpEnableSchema,
   'POST /api/auth/totp/disable': TotpDisableSchema,
+  'PUT /api/system/sandbox': SandboxSchema,
   'PUT /api/system/backup-target': BackupTargetSchema,
   'POST /api/system/backup-target/copies/fetch': FetchCopySchema,
   'POST /api/system/backup-target/copies/database': FetchDatabaseSchema,

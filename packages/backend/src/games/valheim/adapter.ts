@@ -114,6 +114,7 @@ export interface ValheimAdapterOptions {
 
 export class ValheimAdapter implements GameAdapter {
   readonly definition = gameDefinition('valheim');
+  readonly sandbox = { steam: true };
   readonly programUpdate = steamProgramUpdate(VALHEIM_APP_ID, binaryDir, (dir) => [this.executable(dir)]);
   readonly playerCount = 'poll' as const;
   readonly worldImport = valheimWorldImport;

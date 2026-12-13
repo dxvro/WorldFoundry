@@ -21,6 +21,7 @@ import type { KeyedLock } from '../lib/keyed-lock.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import { msg, type Msg } from '../messages.js';
 import { lockedFileError } from '../mods/fs-errors.js';
+import { SANDBOX_DIR } from '../process/sandbox.js';
 import type { ProcessManager } from '../process/manager.js';
 import { ServerNameSchema } from './schemas.js';
 
@@ -42,6 +43,7 @@ const LEFT_OUT_AT_ROOT: ReadonlySet<string> = new Set([
   'proton-prefix',
   'proton-home',
   'server.new',
+  SANDBOX_DIR,
   INSTALL_LOG_FILE,
   MARKER,
 ]);

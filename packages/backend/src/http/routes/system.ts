@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { count, sum } from 'drizzle-orm';
 import { z } from 'zod';
+import { SandboxSchema } from '../../process/sandbox.js';
 import type { AppContext } from '../../app.js';
 import type { DiskInfo, ManagedJavaDto, SystemInfo, UsageHistoryResponse, UsageResponse } from '../../contract.js';
 import { backups } from '../../db/schema.js';
@@ -52,8 +53,11 @@ export function registerSystemRoutes(app: FastifyInstance, { services, db, confi
       managedJava: await managedJava(request.principal),
       javaInstalls: java.activeInstalls(),
       resourceLimits: await services.manager.limitsStatus(),
+      sandbox: await services.sandbox.status(),
     };
   });
+
+  app.put('/api/system/sandbox', async (request) => ({ sandbox: await services.sandbox.setEnabled(SandboxSchema.parse(request.body).enabled) }));
 
   app.get('/api/system/usage', async (): Promise<UsageResponse> => services.usage.snapshot());
 

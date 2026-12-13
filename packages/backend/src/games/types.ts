@@ -1,3 +1,4 @@
+import type { CommandWrap } from '../process/sandbox.js';
 import type { BackupLayout } from '../backups/world.js';
 import type { Server } from '../db/schema.js';
 import type { AppError } from '../http/errors.js';
@@ -112,7 +113,8 @@ export interface LaunchPlan {
   // console notes shown after it, and returned as warnings of the start request
   notes: Msg[];
   // runs after the port check, right before the process is spawned (Minecraft: eula.txt)
-  beforeSpawn: () => Promise<void>;
+  // `wrap` puts a command into the sandbox of this server; programs that run code or files of the server go through it
+  beforeSpawn: (wrap: CommandWrap) => Promise<void>;
   // remembered while the process runs, for the Java runtime list
   javaPath: string | null;
   // working folder of the process; the server folder when absent
@@ -181,6 +183,9 @@ export interface GameAdapter {
 
   // Columns of a new server row from the create request. Minecraft keeps its own create path (loader catalog) and has none.
   createColumns?(input: unknown, others: Server[]): Promise<Partial<Server>>;
+  // What the game needs when its servers are isolated (process/sandbox.ts): the Steam client library of SteamCMD, and
+  // Java options through JAVA_TOOL_OPTIONS for a game that starts Java itself
+  readonly sandbox?: { steam?: boolean; javaEnv?: boolean };
   // Checks a new server name on rename; throws AppError when the game does not allow it.
   checkName?(server: Server, name: string): void;
 

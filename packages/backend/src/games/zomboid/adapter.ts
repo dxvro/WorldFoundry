@@ -108,6 +108,7 @@ export interface ZomboidAdapterOptions {
 
 export class ZomboidAdapter implements GameAdapter {
   readonly definition = gameDefinition('zomboid');
+  readonly sandbox = { steam: true, javaEnv: true };
   readonly programUpdate = steamProgramUpdate(ZOMBOID_APP_ID, binaryDir, (dir) => [this.startFile(dir)]);
   readonly playerCount = 'console' as const;
   readonly countQuery = { command: 'players', parse: parseZomboidPlayerCount };

@@ -103,6 +103,6 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
 
 export function useAuth(): AuthContextValue {
   const value = useContext(AuthContext);
-  if (value === null) throw new Error('useAuth muss innerhalb von AuthProvider verwendet werden.');
+  if (value === null) throw new Error('useAuth must be used inside AuthProvider.');
   return value;
 }

@@ -225,3 +225,27 @@ ALLOWED_HOSTS=worldfoundry.example.org
 On Linux each server can get a hard memory limit and a CPU limit (Settings of the server). WorldFoundry uses cgroup v2 for this: the systemd service of the Linux package hands its control group to WorldFoundry (`Delegate=cpu memory`), WorldFoundry moves itself into the child group `app` and puts every running server with limits into its own group `server-<id>` with `memory.max`, `memory.swap.max` and `cpu.max`. A server that reaches its memory limit is ended by the kernel; the console then says so.
 
 The limits do not work on Windows and macOS, on systems without cgroup v2, and when WorldFoundry is started by hand instead of as the service; the settings show why, and servers then run without limits. An installation older than 0.6.0 gets the new service file with the next update or a new run of `install.sh`.
+
+## Isolating game servers
+
+All game servers run as the same system user as WorldFoundry. Without isolation, a harmful mod or plugin can therefore read what WorldFoundry can read: the database, `secret.key`, the configuration, the backups and the other servers. **System > Access > Isolate game servers** (Linux, owner only, off by default) puts every server into a sandbox of the Linux kernel (Landlock). It needs no root rights and no separate system users, and applies to each server at its next start.
+
+An isolated server sees:
+
+- its own folder, where it may change everything;
+- the files of the operating system (`/usr`, `/etc`, `/proc`, `/sys`, ...) for reading, without the configuration of WorldFoundry;
+- the programs it needs for reading: its Java, the Steam client library, Proton. Games that run through Proton (ARK: Survival Ascended, V Rising) also get `/tmp`, because Wine needs it.
+
+Its home and temporary folder is `.sandbox/` in the server folder. Links that lead out of the server folder stop working, for example a `world` that lies on another disk.
+
+What it does not protect from:
+
+- The network stays open, including the web interface of WorldFoundry on this computer. Set a password.
+- The server can still destroy or change its own world and settings. Backups help against that.
+- The command line of other processes stays visible (`/proc/<pid>/cmdline`). Some games get passwords that way.
+- Linux before 6.12 does not keep an isolated server from ending other processes of the same user.
+- It does not limit memory or CPU, see above.
+
+Requirements: Linux 5.19 or later with Landlock (Ubuntu 24.04, Debian 12 and later have it), an x86-64 or ARM64 processor and `/usr/bin/perl`, which is part of Debian and Ubuntu. Windows and macOS have no isolation. Where it is switched on but not possible, servers start without it, and the console says so.
+
+If a server does not start isolated, choose **Never isolated** under **Isolation** in its settings (section with the restarts and limits). The other way round, **Always isolated** isolates a single server.

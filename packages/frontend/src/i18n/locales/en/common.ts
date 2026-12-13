@@ -28,6 +28,30 @@ export const common = {
       'controllers-missing': 'The memory or CPU controller is not handed to WorldFoundry. Check Delegate= in the systemd service.',
     },
   },
+  sandbox: {
+    title: 'Isolate game servers',
+    description:
+      'All game servers run as the same user as WorldFoundry. Isolated, a server only sees its own folder and the files of the operating system: a harmful mod can then not read passwords, backups or the other servers.',
+    toggle: 'Isolate all game servers',
+    toggleHint: 'Applies to each server at its next start. A server that does not start isolated can be exempted in its settings.',
+    saved: 'Saved. Each server follows at its next start.',
+    network: 'The network stays open to an isolated server, and it can still change everything in its own folder.',
+    noSignals: 'The Linux version of this computer cannot keep an isolated server from ending other programs of the same user. Linux 6.12 and later can.',
+    unavailable: {
+      title: 'Isolation is not available on this computer',
+      platform: 'It works only on Linux with an x86-64 or ARM64 processor.',
+      'perl-missing': 'It needs Perl (/usr/bin/perl), which is missing here. On Debian and Ubuntu: sudo apt install perl-base.',
+      kernel: 'It needs Linux 5.19 or later with Landlock switched on.',
+      on: 'It is switched on, but the servers run without it.',
+    },
+    server: {
+      label: 'Isolation',
+      hint: 'Whether this server only sees its own folder and the files of the operating system. Applies at the next start.',
+      inherit: (on: boolean) => `As set on the System page (${on ? 'on' : 'off'})`,
+      on: 'Always isolated',
+      off: 'Never isolated',
+    },
+  },
   restartSchedule: {
     label: 'Restart at set times',
     hint: 'A running server restarts at these times of day; players are warned in the game where the game has a chat command for it.',

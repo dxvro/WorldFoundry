@@ -134,6 +134,13 @@
       "when": 1797171565714,
       "tag": "0018_idle_stop",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1797176137768,
+      "tag": "0019_sandbox",
+      "breakpoints": true
     }
   ]
 }

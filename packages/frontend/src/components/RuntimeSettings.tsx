@@ -1,5 +1,6 @@
 import { Save } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n';
 import { serversApi, systemApi } from '../lib/endpoints';
 import { formatDateTime } from '../lib/format';
@@ -58,6 +59,7 @@ interface Draft {
   idleMinutes: string;
   memory: string;
   cpu: string;
+  sandbox: 'inherit' | 'on' | 'off';
 }
 
 const draftOf = (server: ServerView): Draft => ({
@@ -69,6 +71,7 @@ const draftOf = (server: ServerView): Draft => ({
   idleMinutes: String(server.idleStopMinutes ?? 30),
   memory: limitText(server.memoryLimitMb),
   cpu: limitText(server.cpuLimitPercent),
+  sandbox: server.sandbox === null ? 'inherit' : server.sandbox ? 'on' : 'off',
 });
 
 // Restarts after a crash, planned restarts, idle auto-stop and the memory and CPU limits: one form, saved with one
@@ -78,6 +81,8 @@ export function RuntimeSettingsSection({ server }: { server: ServerView }): Reac
   const r = t.common.restartSchedule;
   const i = t.common.idleStop;
   const l = t.common.resourceLimits;
+  const s = t.common.sandbox.server;
+  const { isOwner } = useAuth();
   const system = useQuery((signal) => systemApi.system(false, signal), []);
   const [draft, setDraft] = useState<Draft>(() => draftOf(server));
   const [busy, setBusy] = useState(false);
@@ -114,6 +119,8 @@ export function RuntimeSettingsSection({ server }: { server: ServerView }): Reac
   if (!idleInvalid && idleStopMinutes !== server.idleStopMinutes) patch.idleStopMinutes = idleStopMinutes;
   if (memoryLimitMb !== undefined && memoryLimitMb !== server.memoryLimitMb) patch.memoryLimitMb = memoryLimitMb;
   if (cpuLimitPercent !== undefined && cpuLimitPercent !== server.cpuLimitPercent) patch.cpuLimitPercent = cpuLimitPercent;
+  const sandbox = draft.sandbox === 'inherit' ? null : draft.sandbox === 'on';
+  if (isOwner && sandbox !== server.sandbox) patch.sandbox = sandbox;
   const invalid = timesInvalid || idleInvalid || limitsInvalid;
   const dirty = Object.keys(patch).length > 0;
   const status = system.data?.resourceLimits;
@@ -227,6 +234,18 @@ export function RuntimeSettingsSection({ server }: { server: ServerView }): Reac
           </div>
           {limitsInvalid ? <p className="hint text-bad">{l.invalid}</p> : null}
         </div>
+
+        {isOwner && (system.data?.sandbox.available === true || server.sandbox !== null) ? (
+          <Field label={s.label} hint={s.hint}>
+            {(props) => (
+              <select {...props} className="input w-72" value={draft.sandbox} onChange={(event) => set({ sandbox: event.target.value as Draft['sandbox'] })}>
+                <option value="inherit">{s.inherit(system.data?.sandbox.enabled === true)}</option>
+                <option value="on">{s.on}</option>
+                <option value="off">{s.off}</option>
+              </select>
+            )}
+          </Field>
+        ) : null}
 
         {error === null ? null : <ErrorNotice error={error} title={t.common.saveFailed} />}
         {done && !dirty ? <Notice tone="success">{t.common.runtime.saved}</Notice> : null}

@@ -172,6 +172,6 @@ export function LiveProvider({ children }: { children: ReactNode }): ReactNode {
 
 export function useLive(): LiveContextValue {
   const value = useContext(LiveContext);
-  if (value === null) throw new Error('useLive muss innerhalb von LiveProvider verwendet werden.');
+  if (value === null) throw new Error('useLive must be used inside LiveProvider.');
   return value;
 }

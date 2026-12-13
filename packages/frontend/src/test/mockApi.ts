@@ -44,6 +44,7 @@ export const serverFixture = (overrides: Record<string, unknown> = {}): Record<s
   restartSchedule: null,
   nextRestartAt: null,
   idleStopMinutes: null,
+  sandbox: null,
   idleStopAvailable: true,
   modpack: null,
   modUpdates: null,
@@ -70,6 +71,7 @@ export const systemFixture = (overrides: Record<string, unknown> = {}): Record<s
   managedJava: [],
   javaInstalls: [],
   resourceLimits: { available: true, reason: null },
+  sandbox: { enabled: false, available: true, reason: null, signals: true },
   ...overrides,
 });
 
