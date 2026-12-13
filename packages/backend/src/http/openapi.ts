@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { BackupScheduleSchema, CreateBackupSchema, UpdateBackupNoteSchema } from '../backups/service.js';
 import { ArkModsSaveSchema } from '../games/ark/mods.js';
 import { WorkshopSaveSchema } from '../games/zomboid/workshop.js';
-import { NotificationSettingsSchema } from '../notify/service.js';
+import { CreateNotificationTargetSchema, UpdateNotificationTargetSchema } from '../notify/service.js';
 import { BanBodySchema, IpBanBodySchema, OpBodySchema, WhitelistBodySchema, WhitelistEnabledBodySchema } from '../players/schemas.js';
 import { PropertiesEntriesPatchSchema } from '../properties/catalog.js';
 import { PropertiesPatchSchema } from '../properties/typed.js';
@@ -35,7 +35,8 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'POST /api/servers/:serverId/players/ops': OpBodySchema,
   'POST /api/servers/:serverId/players/banned-players': BanBodySchema,
   'POST /api/servers/:serverId/players/banned-ips': IpBanBodySchema,
-  'PUT /api/system/notifications': NotificationSettingsSchema,
+  'POST /api/system/notifications/targets': CreateNotificationTargetSchema,
+  'PATCH /api/system/notifications/targets/:targetId': UpdateNotificationTargetSchema,
   'PUT /api/servers/:serverId/workshop': WorkshopSaveSchema,
   'PUT /api/servers/:serverId/ark-mods': ArkModsSaveSchema,
   'POST /api/auth/login': LoginSchema,

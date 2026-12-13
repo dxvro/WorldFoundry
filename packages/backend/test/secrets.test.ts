@@ -78,7 +78,7 @@ describe('a lost key file', () => {
   it('keeps two-step login on without any code fitting, and forgets the webhook address', async () => {
     env = await ServerEnv.create({ authToken: 'machine-token-123' });
     const owner = { authorization: 'Bearer machine-token-123' };
-    await env.call('PUT', '/api/system/notifications', { url: 'https://discord.com/api/webhooks/1/secret-token' }, owner);
+    await env.call('POST', '/api/system/notifications/targets', { name: 'Discord', url: 'https://discord.com/api/webhooks/1/secret-token' }, owner);
     const { secret } = (await env.call<{ secret: string }>('POST', '/api/auth/totp/setup', { currentPassword: 'machine-token-123' }, owner)).body;
     await env.call('POST', '/api/auth/totp/enable', { code: totpCode(secret, stepAt(Date.now())) }, owner);
     const rows = await env.t.db.select().from(appSettings);
@@ -92,8 +92,12 @@ describe('a lost key file', () => {
     const record = await new TotpStore(env.t.db, elsewhere).load();
     expect(record).toEqual({ secret: '', usedStep: null, enabledAt: 0 });
     expect(matchTotp(record?.secret ?? '', totpCode(secret, stepAt(Date.now())), Date.now(), null)).toBeNull();
+    const sealedWebhook = rows.find((row) => row.key === 'notify.webhook')?.value;
     const notify = new NotifyService({ db: env.t.db, bus: env.services.bus, secrets: elsewhere });
-    expect((await notify.get()).url).toBeNull();
+    expect(await notify.list()).toEqual([]);
+    // stored value stays untouched when the key file is missing/wrong
+    const afterRead = await env.t.db.select().from(appSettings).where(eq(appSettings.key, 'notify.webhook'));
+    expect(afterRead[0]?.value).toBe(sealedWebhook);
   });
 });
 

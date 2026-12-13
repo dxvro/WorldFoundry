@@ -8,6 +8,8 @@ export type AppEvent =
   | { type: 'server.metrics'; serverId: string; cpuPercent: number | null; rssBytes: number | null }
   | { type: 'server.changed'; serverId: string; reason: 'created' | 'updated' | 'deleted' }
   | { type: 'server.crashed'; serverId: string; exitCode: number | null; lastLines: string[]; lastLinesRefs: Array<MessageRef | null> }
+  // the server stopped normally (by a person, a schedule or an idle stop; not during application shutdown)
+  | { type: 'server.stopped'; serverId: string; exitCode: number | null }
   // after a crash: a restart is due in delaySeconds (attempt 1, 2, ...), or, with attempt null, the server crashed too
   // often and stays down
   | { type: 'server.crash-restart'; serverId: string; attempt: number | null; max: number; delaySeconds: number | null }

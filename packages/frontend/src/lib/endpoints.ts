@@ -35,7 +35,10 @@ import type {
   ModpackVersionDto,
   NetworkInput,
   NetworkState,
-  NotificationSettings,
+  NotificationLastResult,
+  NotificationTargetInput,
+  NotificationTargetUpdate,
+  NotificationTargetView,
   OpInput,
   PlayersView,
   PropertiesEntriesPatch,
@@ -139,10 +142,15 @@ export const gamesApi = {
 };
 
 export const notificationsApi = {
-  get: async (signal?: AbortSignal): Promise<NotificationSettings> => (await request<{ settings: NotificationSettings }>('/api/system/notifications', signal === undefined ? {} : { signal })).settings,
-  save: async (input: Partial<NotificationSettings>): Promise<NotificationSettings> =>
-    (await request<{ settings: NotificationSettings }>('/api/system/notifications', { method: 'PUT', body: input })).settings,
-  test: (): Promise<{ sent: true }> => request('/api/system/notifications/test', { method: 'POST' }),
+  list: async (signal?: AbortSignal): Promise<NotificationTargetView[]> =>
+    (await request<{ targets: NotificationTargetView[] }>('/api/system/notifications', signal === undefined ? {} : { signal })).targets,
+  create: async (input: NotificationTargetInput): Promise<NotificationTargetView> =>
+    (await request<{ target: NotificationTargetView }>('/api/system/notifications/targets', { method: 'POST', body: input })).target,
+  update: async (id: string, input: NotificationTargetUpdate): Promise<NotificationTargetView> =>
+    (await request<{ target: NotificationTargetView }>(`/api/system/notifications/targets/${enc(id)}`, { method: 'PATCH', body: input })).target,
+  remove: (id: string): Promise<void> => request(`/api/system/notifications/targets/${enc(id)}`, { method: 'DELETE' }),
+  test: (id: string): Promise<{ sent: true; lastResult: NotificationLastResult }> =>
+    request(`/api/system/notifications/targets/${enc(id)}/test`, { method: 'POST' }),
 };
 
 export const systemApi = {

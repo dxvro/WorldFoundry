@@ -688,6 +688,8 @@ export class ProcessManager implements ServerRuntimeGuard {
     });
     if (crashed) {
       this.options.bus.emit({ type: 'server.crashed', serverId: instance.serverId, exitCode: code, lastLines, lastLinesRefs });
+    } else if (!this.shuttingDown) {
+      this.options.bus.emit({ type: 'server.stopped', serverId: instance.serverId, exitCode: code });
     }
     const serverId = instance.serverId;
     void this.options.db

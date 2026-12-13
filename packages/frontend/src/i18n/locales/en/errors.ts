@@ -59,7 +59,15 @@ export const errors = {
     BACKUP_NEEDS_STOP: 'This game has no save command: the server has to restart for a backup. Stop it first, or allow the short restart.',
     BACKUP_SAVE_COMMAND_FAILED: 'The server did not take the save command, so no backup was made.',
     NOTIFY_NOT_CONFIGURED: 'Please save a webhook address first.',
-    NOTIFY_FAILED: (p: Details) => (typeof p.status === 'number' ? `The webhook answered with status ${p.status}.` : 'The webhook address could not be reached.'),
+    NOTIFY_TARGET_NOT_FOUND: 'The notification target was not found.',
+    NOTIFY_TARGET_LIMIT: (p: Details) =>
+      num(p.max) === undefined ? 'The maximum number of notification targets has been reached.' : `At most ${p.max} notification targets can be configured.`,
+    NOTIFY_FAILED: (p: Details) =>
+      typeof p.status === 'number'
+        ? `The webhook answered with status ${p.status}.`
+        : p.reason === 'timeout'
+          ? 'The webhook timed out.'
+          : 'The webhook address could not be reached.',
     PROTON_VULKAN_MISSING: 'Proton needs the Vulkan loader (libvulkan.so.1). On Debian or Ubuntu install it with: sudo apt install libvulkan1',
     PROTON_STEAMCLIENT_MISSING: 'The server needs steamclient.so from SteamCMD. Please start the installation again.',
     PROTON_PREFIX_FAILED: 'Wine could not prepare the Windows environment of the server. Please try the start again.',

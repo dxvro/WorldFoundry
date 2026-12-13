@@ -747,14 +747,62 @@ export interface PlayersView {
 
 // ---- notifications (System > Notifications) ----
 
-export type NotificationEvent = 'crash' | 'crashGaveUp' | 'backupFailed' | 'backupCopyFailed' | 'diskLow' | 'loginBlocked' | 'update' | 'modUpdates';
+export type NotificationEvent =
+  | 'crash'
+  | 'crashGaveUp'
+  | 'backupFailed'
+  | 'backupCopyFailed'
+  | 'diskLow'
+  | 'loginBlocked'
+  | 'update'
+  | 'modUpdates'
+  | 'serverStarted'
+  | 'serverStopped'
+  | 'playerJoined'
+  | 'playerLeft';
 
-export interface NotificationSettings {
-  // the webhook; null: notifications are off
-  url: string | null;
-  // discord: a Discord webhook; ntfy: a ntfy topic address (plain text); json: any address that takes a JSON POST
-  format: 'discord' | 'ntfy' | 'json';
+// discord: a Discord webhook; ntfy: a ntfy topic address (plain text); json: any address that takes a JSON POST
+export type NotificationFormat = 'discord' | 'ntfy' | 'json';
+
+export interface NotificationLastResult {
+  at: number;
+  ok: boolean;
+  // short reason without the webhook address; null on success
+  error: string | null;
+}
+
+export interface NotificationTargetView {
+  id: string;
+  name: string;
+  format: NotificationFormat;
+  // host and masked hint of the stored webhook address; the full URL is never returned
+  urlHost: string;
+  urlHint: string;
+  enabled: boolean;
   events: Record<NotificationEvent, boolean>;
+  // server ids this target watches; null: all servers (an empty list watches no server)
+  servers: string[] | null;
+  // last delivery attempt since WorldFoundry started; null: none yet
+  lastResult: NotificationLastResult | null;
+}
+
+export interface NotificationTargetInput {
+  name: string;
+  format?: NotificationFormat;
+  url: string;
+  enabled?: boolean;
+  events?: Partial<Record<NotificationEvent, boolean>>;
+  servers?: string[] | null;
+}
+
+export interface NotificationTargetUpdate {
+  name?: string;
+  format?: NotificationFormat;
+  // omit to keep the stored address
+  url?: string;
+  enabled?: boolean;
+  events?: Partial<Record<NotificationEvent, boolean>>;
+  servers?: string[] | null;
 }
 
 // CurseForge (Minecraft): the API key is write-only, the interface only learns whether one is set
