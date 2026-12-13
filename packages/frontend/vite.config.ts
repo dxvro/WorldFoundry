@@ -9,7 +9,19 @@ const target = `http://127.0.0.1:${backendPort}`;
 // and pass the backend's Host and Origin guards without extra configuration.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  build: { outDir: 'dist', emptyOutDir: true, assetsInlineLimit: 0, sourcemap: false },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    assetsInlineLimit: 0,
+    sourcemap: false,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'vendor', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ }],
+        },
+      },
+    },
+  },
   server: {
     host: process.env.FRONTEND_HOST ?? 'localhost',
     port: Number(process.env.FRONTEND_PORT ?? 5173),

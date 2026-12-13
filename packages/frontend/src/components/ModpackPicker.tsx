@@ -4,9 +4,10 @@ import { useI18n } from '../i18n';
 import { modpacksApi } from '../lib/endpoints';
 import { formatCompact } from '../lib/format';
 import type { ModpackVersionDto } from '../lib/types';
+import { useDebounced } from '../lib/useDebounced';
 import { useQuery } from '../lib/useQuery';
 import type { SelectedPack, SelectedPackVersion } from '../lib/wizard';
-import { ProjectIcon, useDebounced } from '../pages/server/StoreTab';
+import { ProjectIcon } from './ProjectIcon';
 import { ErrorNotice, Field, LoadingBlock, cx } from './ui';
 
 const LOADER_NAMES: Record<string, string> = { fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' };

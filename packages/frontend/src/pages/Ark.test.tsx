@@ -55,7 +55,7 @@ describe('ARK server page', () => {
     expect(await screen.findByRole('heading', { name: 'Dino Land' })).toBeInTheDocument();
     expect(screen.getByText('Map Ragnarok')).toBeInTheDocument();
     expect(screen.getByText('Join localhost:7777')).toHaveAttribute('title', 'Port 7777/7778 (UDP), query 27015');
-    expect(screen.getByText('game 7777 UDP, peer 7778 UDP, query 27015 UDP, RCON 27020 TCP')).toBeInTheDocument();
+    expect(await screen.findByText('game 7777 UDP, peer 7778 UDP, query 27015 UDP, RCON 27020 TCP')).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: /sections/i });
     expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Overview', 'Console', 'Players', 'Mods', 'World & backups', 'Settings']);
     expect(screen.queryByText('ark-admin-pw')).not.toBeInTheDocument();

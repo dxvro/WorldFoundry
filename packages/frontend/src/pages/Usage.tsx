@@ -12,6 +12,7 @@ import { formatBytes, formatDuration, formatPercent } from '../lib/format';
 import { Link, serverPath } from '../lib/router';
 import type { ServerView, UsageResponse } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
+import { preloadOnHover, preloadServer } from './preload';
 
 const HIGH = 85;
 const MB = 1024 * 1024;
@@ -110,7 +111,7 @@ function ServerRow({ server, data }: { server: ServerView; data: UsageResponse }
   return (
     <li className="grid gap-x-6 gap-y-3 rounded-xl border border-line p-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,1.3fr)_minmax(0,1.3fr)]">
       <div className="min-w-0 space-y-1">
-        <Link to={serverPath(server.id)} className="block truncate font-semibold">
+        <Link to={serverPath(server.id)} {...preloadOnHover(() => preloadServer('overview', server.game))} className="block truncate font-semibold">
           {server.name}
         </Link>
         <p className="hint">{nameOf(server.game)}</p>

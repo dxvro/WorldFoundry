@@ -190,7 +190,7 @@ describe('Project Zomboid server page', () => {
     expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Overview', 'Console', 'Players', 'Mods', 'World & backups', 'Settings']);
     expect(within(screen.getByRole('navigation', { name: 'Parts of Settings' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['General', 'Settings files']);
 
-    expect(screen.getByText('data/Server/knox.ini')).toBeInTheDocument();
+    expect(await screen.findByText('data/Server/knox.ini')).toBeInTheDocument();
     expect(screen.queryByText('secret-admin-pw')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Show' }));
     expect(screen.getByText('secret-admin-pw')).toBeInTheDocument();

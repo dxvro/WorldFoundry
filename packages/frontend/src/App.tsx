@@ -1,21 +1,23 @@
-import { lazy, Suspense, useEffect, type ReactNode } from 'react';
+import { lazy, useEffect, type ReactNode } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import { AppShell } from './components/AppShell';
+import { LazyBoundary } from './components/ErrorBoundary';
 import { Button, EmptyState, ErrorNotice, LoadingBlock } from './components/ui';
 import { I18nProvider, useI18n } from './i18n';
 import { LiveProvider } from './live/LiveProvider';
 import { RouterProvider, useRouter } from './lib/router';
 import { GamesProvider } from './games/GamesProvider';
-import { NewServer } from './pages/NewServer';
 import { Login } from './pages/Login';
-import { GuestHome } from './pages/GuestHome';
-import { AccountPage } from './pages/Account';
 import { Overview } from './pages/Overview';
-import { ServerPage } from './pages/ServerPage';
+import { loadServerPage } from './pages/preload';
 import { SearchX } from 'lucide-react';
 import { isHosted } from './games/hosted';
 
-// pages that are opened now and then load on first use; the overview and the server page are in the main bundle
+// Only Overview and Login stay in the main bundle; every other page loads on first use.
+const ServerPage = lazy(() => loadServerPage().then((module) => ({ default: module.ServerPage })));
+const NewServer = lazy(() => import('./pages/NewServer').then((module) => ({ default: module.NewServer })));
+const GuestHome = lazy(() => import('./pages/GuestHome').then((module) => ({ default: module.GuestHome })));
+const AccountPage = lazy(() => import('./pages/Account').then((module) => ({ default: module.AccountPage })));
 const CreateWizard = lazy(() => import('./pages/CreateWizard').then((module) => ({ default: module.CreateWizard })));
 const GamesPage = lazy(() => import('./pages/Games').then((module) => ({ default: module.GamesPage })));
 const ZomboidWizard = lazy(() => import('./pages/ZomboidWizard').then((module) => ({ default: module.ZomboidWizard })));
@@ -27,11 +29,11 @@ const UsagePage = lazy(() => import('./pages/Usage').then((module) => ({ default
 const HostedWizard = lazy(() => import('./pages/HostedWizard').then((module) => ({ default: module.HostedWizard })));
 
 function Routes(): ReactNode {
-  const { t } = useI18n();
+  const { visit } = useRouter();
   return (
-    <Suspense fallback={<LoadingBlock label={t.common.loading} />}>
+    <LazyBoundary resetKey={visit}>
       <Route />
-    </Suspense>
+    </LazyBoundary>
   );
 }
 
@@ -108,7 +110,13 @@ function Gate(): ReactNode {
     );
   }
   if (phase === 'login') return <Login />;
-  if (role === 'guest') return <GuestHome />;
+  if (role === 'guest') {
+    return (
+      <LazyBoundary loadingClassName="justify-center">
+        <GuestHome />
+      </LazyBoundary>
+    );
+  }
   return (
     <LiveProvider>
       <GamesProvider>

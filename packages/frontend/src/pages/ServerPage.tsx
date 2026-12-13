@@ -1,7 +1,8 @@
 import { useGames } from '../games/GamesProvider';
 import { GameDisclaimer } from '../games/GameDisclaimer';
 import { ArrowLeft, RotateCcw, ServerOff, Users } from 'lucide-react';
-import { useEffect, type ReactNode } from 'react';
+import { lazy, useEffect, type ReactNode } from 'react';
+import { LazyBoundary } from '../components/ErrorBoundary';
 import { InstallPanel } from '../components/InstallPanel';
 import { JavaProgress } from '../components/JavaProgress';
 import { ActionBar, ActionFeedback, useServerActions } from '../components/ServerActions';
@@ -11,31 +12,46 @@ import { renderOptionalRef, useI18n } from '../i18n';
 import { preparingMajor } from '../lib/java';
 import { Link, serverPath, useRouter, type ServerTab } from '../lib/router';
 import { useLive } from '../live/LiveProvider';
-import { BackupsTab } from './server/BackupsTab';
-import { ConfigTab } from './server/ConfigTab';
-import { ConsoleTab } from './server/ConsoleTab';
-import { contentNames, ModsTab } from './server/ModsTab';
-import { PlayersTab } from './server/PlayersTab';
-import { StoreTab } from './server/StoreTab';
-import { ZomboidSettingsTab } from './server/ZomboidSettingsTab';
-import { FilesTab } from './server/FilesTab';
-import { WorkshopTab } from './server/WorkshopTab';
-import { FicsitTab } from './server/FicsitTab';
-import { ThunderstoreTab } from './server/ThunderstoreTab';
-import { GamePlayersTab } from './server/GamePlayersTab';
-import { ArkModsTab } from './server/ArkModsTab';
-import { ArkSettingsTab } from './server/ArkSettingsTab';
 import { ARK_MAPS, arkSettings } from '../games/ark';
-import { SatisfactorySettingsTab } from './server/SatisfactorySettingsTab';
 import { satisfactorySettings } from '../games/satisfactory';
 import { zomboidSettings } from '../games/zomboid';
-import { WorldTab } from './server/WorldTab';
-import { AsaModsTab, HostedSettingsTab } from './server/HostedSettingsTab';
-import { CustomModsSection } from './server/CustomModsSection';
 import { isHosted } from '../games/hosted';
-import { OverviewTab } from './server/OverviewTab';
 import { GameTile } from '../games/GameTile';
 import { useLanHost } from '../lib/lan';
+import { preloadOnHover } from './preload';
+import { contentNames } from './server/contentNames';
+import {
+  loadBackupsTabs,
+  loadGameModsTabs,
+  loadGameSettingsTabs,
+  loadMinecraftModsTabs,
+  loadMinecraftSettingsTabs,
+  loadOverviewTabs,
+  loadPlayersTabs,
+  preloadServerTab,
+} from './server/tabLoaders';
+
+// Tabs load on demand in a few grouped bundles so the server shell opens quickly without dozens of tiny requests.
+const OverviewTab = lazy(() => loadOverviewTabs().then((module) => ({ default: module.OverviewTab })));
+const ConsoleTab = lazy(() => loadOverviewTabs().then((module) => ({ default: module.ConsoleTab })));
+const PlayersTab = lazy(() => loadPlayersTabs().then((module) => ({ default: module.PlayersTab })));
+const GamePlayersTab = lazy(() => loadPlayersTabs().then((module) => ({ default: module.GamePlayersTab })));
+const ModsTab = lazy(() => loadMinecraftModsTabs().then((module) => ({ default: module.ModsTab })));
+const StoreTab = lazy(() => loadMinecraftModsTabs().then((module) => ({ default: module.StoreTab })));
+const WorkshopTab = lazy(() => loadGameModsTabs().then((module) => ({ default: module.WorkshopTab })));
+const FicsitTab = lazy(() => loadGameModsTabs().then((module) => ({ default: module.FicsitTab })));
+const ThunderstoreTab = lazy(() => loadGameModsTabs().then((module) => ({ default: module.ThunderstoreTab })));
+const ArkModsTab = lazy(() => loadGameModsTabs().then((module) => ({ default: module.ArkModsTab })));
+const AsaModsTab = lazy(() => loadGameModsTabs().then((module) => ({ default: module.AsaModsTab })));
+const CustomModsSection = lazy(() => loadGameModsTabs().then((module) => ({ default: module.CustomModsSection })));
+const BackupsTab = lazy(() => loadBackupsTabs().then((module) => ({ default: module.BackupsTab })));
+const ConfigTab = lazy(() => loadMinecraftSettingsTabs().then((module) => ({ default: module.ConfigTab })));
+const WorldTab = lazy(() => loadMinecraftSettingsTabs().then((module) => ({ default: module.WorldTab })));
+const ZomboidSettingsTab = lazy(() => loadGameSettingsTabs().then((module) => ({ default: module.ZomboidSettingsTab })));
+const ArkSettingsTab = lazy(() => loadGameSettingsTabs().then((module) => ({ default: module.ArkSettingsTab })));
+const SatisfactorySettingsTab = lazy(() => loadGameSettingsTabs().then((module) => ({ default: module.SatisfactorySettingsTab })));
+const HostedSettingsTab = lazy(() => loadGameSettingsTabs().then((module) => ({ default: module.HostedSettingsTab })));
+const FilesTab = lazy(() => loadGameSettingsTabs().then((module) => ({ default: module.FilesTab })));
 
 type Group = 'overview' | 'console' | 'players' | 'mods' | 'backups' | 'settings';
 const GROUPS: readonly Group[] = ['overview', 'console', 'players', 'mods', 'backups', 'settings'];
@@ -213,6 +229,7 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
                   to={serverPath(server.id, group.first)}
                   aria-current={active ? 'page' : undefined}
                   className="tab"
+                  {...preloadOnHover(() => preloadServerTab(group.first, server.game))}
                 >
                   {group.label}
                 </Link>
@@ -230,6 +247,7 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
                   to={serverPath(server.id, part)}
                   aria-current={part === tab ? 'page' : undefined}
                   className="tab"
+                  {...preloadOnHover(() => preloadServerTab(part, server.game))}
                 >
                   {partLabel[part]}
                 </Link>
@@ -240,32 +258,34 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
       ) : null}
 
       <div role="region" aria-label={partLabel[tab]}>
-        {tab === 'overview' ? <OverviewTab key={server.id} server={server} status={status} modsTab={modsTab} /> : null}
-        {tab === 'console' ? <ConsoleTab key={server.id} server={server} status={status} /> : null}
-        {tab !== 'config' ? null : minecraft ? (
-          <ConfigTab key={server.id} server={server} status={status} />
-        ) : server.game === 'satisfactory' ? (
-          <SatisfactorySettingsTab key={server.id} server={server} status={status} />
-        ) : server.game === 'ark' ? (
-          <ArkSettingsTab key={server.id} server={server} status={status} />
-        ) : isHosted(server.game) ? (
-          <HostedSettingsTab key={server.id} server={server} status={status} game={server.game} />
-        ) : (
-          <ZomboidSettingsTab key={server.id} server={server} status={status} />
-        )}
-        {!minecraft ? null : tab === 'world' ? <WorldTab key={server.id} server={server} status={status} /> : null}
-        {tab === 'players' && !minecraft ? <GamePlayersTab key={server.id} server={server} status={status} /> : null}
-        {!minecraft ? null : tab === 'players' ? <PlayersTab key={server.id} server={server} status={status} /> : null}
-        {!minecraft ? null : tab === 'mods' ? <ModsTab key={server.id} server={server} status={status} /> : null}
-        {!minecraft ? null : tab === 'store' ? <StoreTab key={server.id} server={server} status={status} /> : null}
-        {tab === 'files' && !minecraft ? <FilesTab key={server.id} server={server} status={status} /> : null}
-        {tab === 'ficsit' && server.game === 'satisfactory' ? <FicsitTab key={server.id} server={server} status={status} /> : null}
-        {tab === 'thunderstore' && server.game === 'valheim' ? <ThunderstoreTab key={server.id} server={server} status={status} /> : null}
-        {tab === 'workshop' && server.game === 'ark' ? <ArkModsTab key={server.id} server={server} status={status} /> : null}
-        {tab === 'workshop' && server.game === 'zomboid' ? <WorkshopTab key={server.id} server={server} status={status} /> : null}
-        {tab === 'workshop' && server.game === 'asa' ? <AsaModsTab key={server.id} server={server} status={status} /> : null}
-        {tab === 'workshop' && (server.game === 'sevendays' || server.game === 'palworld') ? <CustomModsSection key={server.id} server={server} status={status} /> : null}
-        {tab === 'backups' ? <BackupsTab key={server.id} server={server} status={status} /> : null}
+        <LazyBoundary resetKey={`${server.id}:${tab}`}>
+          {tab === 'overview' ? <OverviewTab key={server.id} server={server} status={status} modsTab={modsTab} /> : null}
+          {tab === 'console' ? <ConsoleTab key={server.id} server={server} status={status} /> : null}
+          {tab !== 'config' ? null : minecraft ? (
+            <ConfigTab key={server.id} server={server} status={status} />
+          ) : server.game === 'satisfactory' ? (
+            <SatisfactorySettingsTab key={server.id} server={server} status={status} />
+          ) : server.game === 'ark' ? (
+            <ArkSettingsTab key={server.id} server={server} status={status} />
+          ) : isHosted(server.game) ? (
+            <HostedSettingsTab key={server.id} server={server} status={status} game={server.game} />
+          ) : (
+            <ZomboidSettingsTab key={server.id} server={server} status={status} />
+          )}
+          {!minecraft ? null : tab === 'world' ? <WorldTab key={server.id} server={server} status={status} /> : null}
+          {tab === 'players' && !minecraft ? <GamePlayersTab key={server.id} server={server} status={status} /> : null}
+          {!minecraft ? null : tab === 'players' ? <PlayersTab key={server.id} server={server} status={status} /> : null}
+          {!minecraft ? null : tab === 'mods' ? <ModsTab key={server.id} server={server} status={status} /> : null}
+          {!minecraft ? null : tab === 'store' ? <StoreTab key={server.id} server={server} status={status} /> : null}
+          {tab === 'files' && !minecraft ? <FilesTab key={server.id} server={server} status={status} /> : null}
+          {tab === 'ficsit' && server.game === 'satisfactory' ? <FicsitTab key={server.id} server={server} status={status} /> : null}
+          {tab === 'thunderstore' && server.game === 'valheim' ? <ThunderstoreTab key={server.id} server={server} status={status} /> : null}
+          {tab === 'workshop' && server.game === 'ark' ? <ArkModsTab key={server.id} server={server} status={status} /> : null}
+          {tab === 'workshop' && server.game === 'zomboid' ? <WorkshopTab key={server.id} server={server} status={status} /> : null}
+          {tab === 'workshop' && server.game === 'asa' ? <AsaModsTab key={server.id} server={server} status={status} /> : null}
+          {tab === 'workshop' && (server.game === 'sevendays' || server.game === 'palworld') ? <CustomModsSection key={server.id} server={server} status={status} /> : null}
+          {tab === 'backups' ? <BackupsTab key={server.id} server={server} status={status} /> : null}
+        </LazyBoundary>
       </div>
       <GameDisclaimer game={server.game} />
     </div>

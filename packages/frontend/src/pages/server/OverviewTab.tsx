@@ -8,7 +8,9 @@ import { Link, serverPath, type ServerTab } from '../../lib/router';
 import type { RuntimeStatus, ServerView } from '../../lib/types';
 import { useQuery } from '../../lib/useQuery';
 import { useLive } from '../../live/LiveProvider';
-import { CrashPanel } from './ConsoleTab';
+import { preloadOnHover } from '../preload';
+import { CrashPanel } from './CrashPanel';
+import { preloadServerTab } from './tabLoaders';
 
 const RECENT_LINES = 8;
 
@@ -46,7 +48,7 @@ export function OverviewTab({ server, status, modsTab }: { server: ServerView; s
           tone="error"
           title={s.backupFailed(formatDateTime(failed.createdAt))}
           action={
-            <Link to={serverPath(server.id, 'backups')} className="text-sm">
+            <Link to={serverPath(server.id, 'backups')} {...preloadOnHover(() => preloadServerTab('backups', server.game))} className="text-sm">
               {s.openBackups}
             </Link>
           }
@@ -66,7 +68,7 @@ export function OverviewTab({ server, status, modsTab }: { server: ServerView; s
           <h2 id="recent-lines" className="text-base">
             {s.recent}
           </h2>
-          <Link to={serverPath(server.id, 'console')} className="text-sm no-underline">
+          <Link to={serverPath(server.id, 'console')} {...preloadOnHover(() => preloadServerTab('console', server.game))} className="text-sm no-underline">
             {s.openConsole}
           </Link>
         </div>
@@ -90,7 +92,7 @@ export function OverviewTab({ server, status, modsTab }: { server: ServerView; s
               [s.quickSettings, 'config'],
             ] as const
           ).map(([label, tab]) => (
-            <Link key={label} to={serverPath(server.id, tab)} className="btn no-underline">
+            <Link key={label} to={serverPath(server.id, tab)} {...preloadOnHover(() => preloadServerTab(tab, server.game))} className="btn no-underline">
               {label}
               <ArrowRight aria-hidden className="size-4" />
             </Link>

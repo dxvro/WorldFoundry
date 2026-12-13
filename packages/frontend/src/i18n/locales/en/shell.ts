@@ -42,6 +42,7 @@ export const shell = {
   connectionLost: 'Connection to the server lost. The data shown may be out of date; reconnecting automatically.',
   starting: 'Starting WorldFoundry …',
   noConnection: 'No connection to WorldFoundry',
+  loadFailed: 'This section could not be loaded',
   rootMissing: 'The #root element is missing.',
   notFoundTitle: 'Page not found',
   notFoundText: 'This address does not belong to any page of WorldFoundry.',

@@ -5,7 +5,6 @@ import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice, Section, Switch,
 import type { MessageRef } from '@worldfoundry/backend/contract';
 import { modsApi } from '../../lib/endpoints';
 import { renderOptionalRef, useI18n } from '../../i18n';
-import { getCurrentDictionary } from '../../i18n/current';
 import { formatBytes, formatDateTime, plural } from '../../lib/format';
 import { Link, serverPath } from '../../lib/router';
 import type { ModLogEntry, ModView, RuntimeStatus, ScanAndUpdates, ServerView, UpdateResult } from '../../lib/types';
@@ -15,16 +14,11 @@ import { ModBackups } from './ModBackups';
 import { useModRemoval } from './useModRemoval';
 import { useModToggle } from './useModToggle';
 import { CustomModsSection } from './CustomModsSection';
+import { contentNames } from './contentNames';
+import { isLocked, NoModsSupport, RunningLock } from './modShared';
 
-// Wording of the content type (Mods or Plugins) in the active language; call from a component that uses useI18n()
-export const contentNames = (server: Pick<ServerView, 'loader'>): { singular: string; plural: string; store: string } => {
-  const { content } = getCurrentDictionary().mods;
-  return server.loader === 'paper' ? content.plugin : content.mod;
-};
-
-export function isLocked(status: Pick<RuntimeStatus, 'state'>): boolean {
-  return status.state === 'preparing' || status.state === 'starting' || status.state === 'online' || status.state === 'stopping';
-}
+export { contentNames } from './contentNames';
+export { isLocked, NoModsSupport, RunningLock } from './modShared';
 
 // The backend's warning for a dependency that was switched on together with a mod (mods/toggle.ts). Those dependencies are listed on their own, so the warning is not repeated.
 const DEPENDENCY_WARNING = /as a required dependency/i;
@@ -37,25 +31,6 @@ export type ModFilter = 'all' | 'enabled' | 'disabled';
 export const FILTER_KEYS: readonly ModFilter[] = ['all', 'enabled', 'disabled'];
 
 export const matchesFilter = (mod: Pick<ModView, 'enabled'>, filter: ModFilter): boolean => filter === 'all' || (filter === 'enabled') === mod.enabled;
-
-export function NoModsSupport({ server }: { server: ServerView }): ReactNode {
-  const { t } = useI18n();
-  return (
-    <EmptyState icon={PackageX} title={t.mods.noSupport.title}>
-      <p>{t.mods.noSupport.body(server.name)}</p>
-    </EmptyState>
-  );
-}
-
-export function RunningLock({ server, what }: { server: ServerView; what: string }): ReactNode {
-  const { t } = useI18n();
-  return (
-    <Notice tone="warn" title={t.mods.runningLock.title(what)}>
-      {t.mods.runningLock.before(server.name)}{' '}
-      <Link to={serverPath(server.id)}>{t.mods.runningLock.stopLink}</Link>.
-    </Notice>
-  );
-}
 
 const STATUS_CHIP: Record<UpdateResult['status'], string> = { success: 'chip-ok', failed: 'chip-bad', rolled_back: 'chip-warn' };
 

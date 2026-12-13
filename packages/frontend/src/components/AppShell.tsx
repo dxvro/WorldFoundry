@@ -7,12 +7,13 @@ import { GAME_LOOK, GAME_ORDER } from '../games/look';
 import { useI18n } from '../i18n';
 import { systemApi } from '../lib/endpoints';
 import { formatBytes } from '../lib/format';
-import { Link, SCROLL_ID, serverPath, useRouter } from '../lib/router';
+import { Link, SCROLL_ID, parseRoute, serverPath, useRouter } from '../lib/router';
 import { readFlag, writeFlag } from '../lib/storage';
 import { useTheme } from '../lib/theme';
 import type { DiskInfo } from '../lib/types';
 import { bannerKind } from '../lib/update';
 import { useLive } from '../live/LiveProvider';
+import { preloadOnHover, preloadServer } from '../pages/preload';
 import { BrandMark } from './Brand';
 import { Dialog } from './Dialog';
 import { Disclaimer } from './Disclaimer';
@@ -258,7 +259,15 @@ function NotificationBell({ items }: { items: Attention[] }): ReactNode {
             <ul className="flex flex-col">
               {items.map((item) => (
                 <li key={item.key}>
-                  <Link to={item.to} onClick={() => setOpen(false)} className="flex items-start gap-2 rounded-lg p-2 text-sm font-medium text-dim no-underline hover:bg-hover hover:text-ink">
+                  <Link
+                    to={item.to}
+                    onClick={() => setOpen(false)}
+                    {...preloadOnHover(() => {
+                      const target = parseRoute(item.to);
+                      if (target.name === 'server') preloadServer(target.tab);
+                    })}
+                    className="flex items-start gap-2 rounded-lg p-2 text-sm font-medium text-dim no-underline hover:bg-hover hover:text-ink"
+                  >
                     <span aria-hidden className={cx('led mt-1.5', item.tone === 'bad' ? 'text-bad' : 'text-accent')} />
                     <span className="min-w-0">{item.text}</span>
                   </Link>
@@ -341,7 +350,12 @@ function StorageBlock(): ReactNode {
           <ul className="flex flex-col gap-1">
             {rows.map(({ server, bytes, count }) => (
               <li key={server.id}>
-                <Link to={serverPath(server.id, 'backups')} onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-lg p-2 text-ink no-underline hover:bg-hover">
+                <Link
+                  to={serverPath(server.id, 'backups')}
+                  onClick={() => setOpen(false)}
+                  {...preloadOnHover(() => preloadServer('backups', server.game))}
+                  className="flex items-center gap-3 rounded-lg p-2 text-ink no-underline hover:bg-hover"
+                >
                   <GameTile game={server.game} size="sm" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{server.name}</span>
@@ -392,6 +406,7 @@ function ServerList(): ReactNode {
                     <Link
                       to={serverPath(server.id)}
                       aria-current={active ? 'page' : undefined}
+                      {...preloadOnHover(() => preloadServer('overview', server.game))}
                       className={cx('flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-1.5 no-underline hover:bg-hover hover:text-ink', active ? 'bg-raised text-ink' : 'text-dim')}
                     >
                       <StatusLed server={server} status={statusFor(server)} />

@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { ActivitySection } from '../components/ActivityLog';
-import { OwnPasswordSection } from '../components/AccountSettings';
+import { OwnPasswordSection } from '../components/OwnPasswordSection';
 import { Section } from '../components/ui';
 import { useI18n } from '../i18n';
 

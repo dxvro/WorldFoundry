@@ -14,6 +14,7 @@ import { Link, serverPath, useRouter } from '../lib/router';
 import type { RuntimeStatus, ServerState, ServerView } from '../lib/types';
 import { useLive } from '../live/LiveProvider';
 import type { CrashInfo, InstallProgress } from '../live/reducer';
+import { preloadOnHover, preloadServer } from './preload';
 
 function firstLine(text: string): string {
   return text.split(/\r?\n/).find((line) => line.trim() !== '') ?? text;
@@ -59,7 +60,9 @@ function StatusDetail({ server, status, install, crash }: Omit<RowProps, 'host'>
       return (
         <p className="text-xs text-dim">
           <span className="line-clamp-2">{installErrorText === undefined ? t.common.unknownError : firstLine(installErrorText)}</span>
-          <Link to={serverPath(server.id)}>{t.overview.detailsAgain}</Link>
+          <Link to={serverPath(server.id)} {...preloadOnHover(() => preloadServer('overview', server.game))}>
+            {t.overview.detailsAgain}
+          </Link>
         </p>
       );
     }
@@ -82,7 +85,9 @@ function StatusDetail({ server, status, install, crash }: Omit<RowProps, 'host'>
     return (
       <p className="text-xs text-bad">
         {status.exitCode === null ? (renderOptionalRef(status.messageRef, t, status.message) ?? t.overview.unexpectedStop) : t.overview.exitCode(status.exitCode)}{' '}
-        <Link to={serverPath(server.id)}>{crash === undefined ? t.overview.details : t.overview.detailsWithLog}</Link>
+        <Link to={serverPath(server.id)} {...preloadOnHover(() => preloadServer('overview', server.game))}>
+          {crash === undefined ? t.overview.details : t.overview.detailsWithLog}
+        </Link>
       </p>
     );
   }
@@ -104,7 +109,11 @@ function ServerCard({ server, status, install, crash, host, delay }: RowProps & 
   return (
     <li data-testid="server-card" className={cx('panel server-card flex min-w-0 flex-col gap-4 p-5', online && 'server-card-online')} style={{ animationDelay: `${delay}ms` }}>
       <div className="flex items-start gap-3">
-        <Link to={serverPath(server.id)} className="flex min-w-0 flex-1 items-center gap-3 text-ink no-underline hover:text-accent">
+        <Link
+          to={serverPath(server.id)}
+          {...preloadOnHover(() => preloadServer('overview', server.game))}
+          className="flex min-w-0 flex-1 items-center gap-3 text-ink no-underline hover:text-accent"
+        >
           <GameTile game={server.game} />
           <span className="min-w-0">
             <span className="block truncate text-base font-extrabold">{server.name}</span>

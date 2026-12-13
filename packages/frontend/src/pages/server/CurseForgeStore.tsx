@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Download, ExternalLink, Filter, Search } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
+import { ProjectIcon } from '../../components/ProjectIcon';
 import { LOADER_LABEL } from '../../components/status';
 import { Button, EmptyState, ErrorNotice, Field, LoadingBlock, Notice, cx } from '../../components/ui';
 import { useI18n } from '../../i18n';
@@ -8,9 +9,10 @@ import { formatCompact, plural } from '../../lib/format';
 import { safeHref } from '../../lib/markdown';
 import { Link } from '../../lib/router';
 import type { ModView, ServerView } from '../../lib/types';
+import { useDebounced } from '../../lib/useDebounced';
 import { useQuery } from '../../lib/useQuery';
-import { contentNames } from './ModsTab';
-import { PAGE_SIZE, ProjectIcon, useDebounced } from './StoreTab';
+import { contentNames } from './contentNames';
+import { PAGE_SIZE } from './modShared';
 
 // CurseForge search and install for Minecraft. Needs the user's own API key (System > CurseForge).
 export function CurseForgeStore({ server, locked }: { server: ServerView; locked: boolean }): ReactNode {

@@ -1,7 +1,7 @@
 import { LogOut, Play, RotateCw, Server, Square } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
-import { OwnPasswordSection } from '../components/AccountSettings';
+import { OwnPasswordSection } from '../components/OwnPasswordSection';
 import { BrandMark } from '../components/Brand';
 import { Disclaimer } from '../components/Disclaimer';
 import { stateLabel } from '../components/status';

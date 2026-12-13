@@ -6,7 +6,7 @@ import { thunderstoreApi, type ThunderstoreOrdering } from '../../lib/endpoints'
 import { formatCompact } from '../../lib/format';
 import type { RuntimeStatus, ServerView } from '../../lib/types';
 import { useQuery } from '../../lib/useQuery';
-import { ProjectIcon } from './StoreTab';
+import { ProjectIcon } from '../../components/ProjectIcon';
 
 const ORDERINGS: readonly ThunderstoreOrdering[] = ['most-downloaded', 'last-updated', 'newest', 'top-rated'];
 const isActive = (status: RuntimeStatus): boolean => status.state === 'preparing' || status.state === 'starting' || status.state === 'online' || status.state === 'stopping';
