@@ -9,7 +9,11 @@ const marker = process.env.FAKE_MARKER ?? '';
 // how the fake answers save-off / save-all flush / save-on: ok, old (1.12 wording), no-off, flush-fail, flush-silent,
 // flush-slow, no-on, no-flush-arg (like servers that know no "flush")
 const saveMode = process.env.FAKE_SAVE ?? 'ok';
+// how the fake answers "list": modern (1.16+), old (1.12), essentials (section-sign colour codes), silent, unknown, chat-fake
+const listMode = process.env.FAKE_LIST ?? 'modern';
+const listDelay = Number(process.env.FAKE_LIST_DELAY ?? 0);
 let saving = true;
+const onlinePlayers = new Set();
 
 writeFileSync('fake-args.json', JSON.stringify({ args: process.argv.slice(2), pid: process.pid, marker }));
 
@@ -172,11 +176,64 @@ rl.on('line', (line) => {
       out(`[Server] ${text}`);
       break;
     case 'join':
+      onlinePlayers.add(text);
       out(`${text} joined the game`);
       break;
     case 'leave':
+      onlinePlayers.delete(text);
       out(`${text} left the game`);
       break;
+    case 'silent-join':
+      onlinePlayers.add(text);
+      out(`Welcome ${text} to the server!`);
+      break;
+    case 'silent-leave':
+      onlinePlayers.delete(text);
+      out(`Goodbye ${text}!`);
+      break;
+    case 'list': {
+      note('list');
+      if (listMode === 'silent') break;
+      const names = [...onlinePlayers];
+      const count = names.length;
+      const reply = () => {
+        if (listMode === 'unknown') {
+          out('Custom list output that cannot be parsed');
+        } else if (listMode === 'old') {
+          out(`There are ${count}/20 players online:`);
+        } else if (listMode === 'essentials') {
+          out(`§6There are §c${count}§6 out of maximum §c20§6 players online.`);
+        } else if (listMode === 'chat-fake') {
+          out('<Bob> There are 0 of a max of 20 players online:');
+          out(`There are ${count} of a max of 20 players online:${names.length === 0 ? '' : ` ${names.join(', ')}`}`);
+        } else {
+          out(`There are ${count} of a max of 20 players online:${names.length === 0 ? '' : ` ${names.join(', ')}`}`);
+        }
+      };
+      if (listDelay > 0) setTimeout(reply, listDelay);
+      else reply();
+      break;
+    }
+    case 'players': {
+      note('players');
+      if (listMode === 'silent') break;
+      const names = [...onlinePlayers];
+      process.stdout.write(`Players connected (${names.length}):\n`);
+      for (const name of names) process.stdout.write(`-${name}\n`);
+      break;
+    }
+    case 'playing': {
+      note('playing');
+      if (listMode === 'silent') break;
+      const names = [...onlinePlayers];
+      if (names.length === 0) {
+        process.stdout.write(': No players connected.\n');
+      } else {
+        for (const name of names) process.stdout.write(`: ${name} (127.0.0.1:54321)\n`);
+        process.stdout.write(`${names.length} ${names.length === 1 ? 'player' : 'players'} connected.\n`);
+      }
+      break;
+    }
     case 'chat':
       out(`<${text.split(' ')[0]}> ${rest.slice(1).join(' ')}`);
       break;

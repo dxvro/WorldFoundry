@@ -52,6 +52,7 @@ SteamCMD is downloaded from Valve on first use and always logs in anonymously. O
 3. **Start** checks in this order: installed, EULA, matching Java version (`422 JAVA_NOT_FOUND` / `JAVA_VERSION_INCOMPATIBLE`), port, port conflict with other running servers, and a real bind test on `0.0.0.0` and `127.0.0.1` (`409 PORT_IN_USE`). The port in `server.properties` is authoritative; the database is adjusted to it. States (`offline`, `starting`, `online`, `stopping`, `crashed`) exist only in memory. A crash is not restarted automatically.
 4. At start, a mod update check is triggered in the background (not for Vanilla). The result arrives as the event `mods.updates` and never blocks the start.
 5. On Linux, a server with a memory or CPU limit (Settings, "Memory and CPU limits") runs in its own control group; the console names the limits at start, and Usage and the server's Overview tab reflect active limits alongside Java heap maximums. See [Configuration](CONFIGURATION.md#memory-and-cpu-limits-per-server).
+6. **Stop when empty** (Settings, "Restarts and limits"): optionally stops a server cleanly once it has been online with zero players for 5 to 1440 minutes. For console-counted games (Minecraft, Project Zomboid, Terraria), WorldFoundry confirms the count with the server itself before stopping; unknown player counts never stop a server, and running backups, planned restart countdowns or imports finish first.
 
 ### Supported loaders
 

@@ -149,6 +149,7 @@ export interface PalworldAdapterOptions {
 
 export class PalworldAdapter implements GameAdapter {
   readonly definition = gameDefinition('palworld');
+  readonly playerCount = 'poll' as const;
   readonly worldImport: WorldImportSupport;
   readonly customMods = palworldCustomMods;
   // no console input: save and shutdown go through the REST API, SIGINT is the fallback

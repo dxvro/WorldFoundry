@@ -43,6 +43,8 @@ export const serverFixture = (overrides: Record<string, unknown> = {}): Record<s
   cpuLimitPercent: null,
   restartSchedule: null,
   nextRestartAt: null,
+  idleStopMinutes: null,
+  idleStopAvailable: true,
   modpack: null,
   modUpdates: null,
   backupIntervalHours: null,

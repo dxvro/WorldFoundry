@@ -128,6 +128,7 @@ export interface SatisfactoryAdapterOptions {
 
 export class SatisfactoryAdapter implements GameAdapter {
   readonly definition = gameDefinition('satisfactory');
+  readonly playerCount = 'poll' as const;
   // the server reads no console input; SIGINT makes it save and quit on Linux
   readonly worldImport = satisfactoryWorldImport;
   readonly customMods = satisfactoryCustomMods;

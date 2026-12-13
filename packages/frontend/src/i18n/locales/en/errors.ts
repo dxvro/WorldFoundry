@@ -146,6 +146,7 @@ export const errors = {
       num(p.maxRamMb) === undefined
         ? 'The memory limit is lower than the maximum Java memory.'
         : `The memory limit is lower than the maximum Java memory (${sizeMb(num(p.maxRamMb) ?? 0)}). Please allow at least ${sizeMb((num(p.maxRamMb) ?? 0) + 512)}.`,
+    IDLE_STOP_UNSUPPORTED: 'Automatic stop when empty is not available for this server because its player count cannot be determined.',
     RAM_INVALID: 'The minimum memory must not be greater than the maximum.',
     RAM_EXCEEDS_SYSTEM: (details: Details) =>
       num(opt(details, 'maxRamMb')) === undefined || num(opt(details, 'totalRamMb')) === undefined

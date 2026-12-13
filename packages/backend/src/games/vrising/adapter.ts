@@ -107,6 +107,7 @@ export interface VRisingAdapterOptions {
 
 export class VRisingAdapter implements GameAdapter {
   readonly definition = gameDefinition('vrising');
+  readonly playerCount = 'poll' as const;
   readonly worldImport = vrisingWorldImport;
   // the server reads no console input; it saves on its own every two minutes (AutoSaveInterval)
   readonly stopCommand = null;

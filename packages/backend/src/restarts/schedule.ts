@@ -40,6 +40,8 @@ interface Plan {
   due: number;
   // the schedule it was computed from, to notice a change
   key: string;
+  // lead time of the first warning, in minutes
+  warnMinutes: number;
   // minutes before `due` for which a warning was already sent
   warned: Set<number>;
 }
@@ -75,6 +77,13 @@ export class RestartScheduler {
     this.timer = null;
   }
 
+  // true while a planned restart of this server is in its warning countdown
+  isCountingDown(serverId: string, now = this.now()): boolean {
+    const plan = this.plans.get(serverId);
+    if (plan === undefined) return false;
+    return plan.warned.size > 0 || (plan.warnMinutes > 0 && plan.due - now <= plan.warnMinutes * 60_000);
+  }
+
   private now(): number {
     return (this.options.now ?? Date.now)();
   }
@@ -107,13 +116,13 @@ export class RestartScheduler {
       if (plan === undefined || plan.key !== key) {
         const due = nextSlot(calendarOf(schedule), now);
         if (due === null) continue;
-        plan = { due, key, warned: new Set() };
+        plan = { due, key, warnMinutes: schedule.warnMinutes, warned: new Set() };
         this.plans.set(server.id, plan);
       }
       const online = this.options.manager.status(server.id).state === 'online';
       if (now >= plan.due) {
         const next = nextSlot(calendarOf(schedule), now);
-        if (next !== null) this.plans.set(server.id, { due: next, key, warned: new Set() });
+        if (next !== null) this.plans.set(server.id, { due: next, key, warnMinutes: schedule.warnMinutes, warned: new Set() });
         else this.plans.delete(server.id);
         if (!online) continue;
         if (await this.restart(server)) restarted++;

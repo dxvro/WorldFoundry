@@ -134,8 +134,26 @@ export type StartPlan =
   | { kind: 'prepare'; task: PreparationTask; port: number; notes: Msg[] }
   | { kind: 'launch'; plan: LaunchPlan };
 
+// How a game adapter determines the number of online players (used for "stop when empty"):
+// - 'console': classifyLine emits both 'join' and 'leave', and countQuery confirms the count before stopping
+// - 'poll': playerList() reports the count (null or a failed poll means unknown)
+// - 'none': the adapter cannot reliably tell when the server is empty
+export type PlayerCountMode = 'console' | 'poll' | 'none';
+
+// Console command used to confirm the number of online players before an idle auto-stop.
+export interface PlayerCountQuery {
+  command: string;
+  parse(line: string): number | null;
+}
+
 export interface GameAdapter {
   readonly definition: GameDefinition;
+  // How this game reports the number of online players; absent falls back to 'poll' if playerList exists, else 'none'.
+  readonly playerCount?: PlayerCountMode;
+  // For playerCount: 'console', the command and line parser used to confirm the count before stopping.
+  readonly countQuery?: PlayerCountQuery;
+  // Optional per-server check when a game setting prevents reading the player count (e.g. Valheim crossplay disables A2S).
+  canCountPlayers?(server: Server): boolean;
 
   // Columns of a new server row from the create request. Minecraft keeps its own create path (loader catalog) and has none.
   createColumns?(input: unknown, others: Server[]): Promise<Partial<Server>>;
@@ -186,6 +204,21 @@ export interface GameAdapter {
   configFiles?(server: Server, dir: string): ConfigFile[];
   // Checks a new text of a file before it is written; returns columns of the server row that change with it
   checkConfig?(server: Server, file: ConfigFile, text: string, others: Server[]): Promise<Partial<Server>>;
+}
+
+export function playerCountMode(adapter: Pick<GameAdapter, 'playerCount' | 'playerList'>): PlayerCountMode {
+  if (adapter.playerCount !== undefined) return adapter.playerCount;
+  return adapter.playerList !== undefined ? 'poll' : 'none';
+}
+
+export function supportsPlayerCount(
+  adapter: Pick<GameAdapter, 'playerCount' | 'playerList' | 'countQuery' | 'canCountPlayers'>,
+  server: Server,
+): boolean {
+  const mode = playerCountMode(adapter);
+  if (mode === 'none') return false;
+  if (mode === 'console' && adapter.countQuery === undefined) return false;
+  return adapter.canCountPlayers?.(server) ?? true;
 }
 
 export interface ConfigFile {

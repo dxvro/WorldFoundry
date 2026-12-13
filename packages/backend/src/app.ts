@@ -168,6 +168,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     services.backupScheduler.start();
     services.offsite.start();
     services.restartScheduler.start();
+    services.idleStop.start();
     services.modWatch.start();
     services.usage.start();
     services.notify.start();
@@ -189,6 +190,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     services.backupScheduler.stop();
     services.offsite.stop();
     services.restartScheduler.stop();
+    services.idleStop.stop();
     services.modWatch.stop();
     services.usage.stop();
     await services.usage.flush();

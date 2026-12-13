@@ -7,6 +7,7 @@ import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { msg } from '../../messages.js';
 import { downloadToTmp } from '../../mods/downloader.js';
+import { stripColors } from '../../process/lines.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema, stripControlChars } from '../../servers/schemas.js';
 import { takenPorts } from '../ports.js';
@@ -76,6 +77,19 @@ export function classifyTerrariaLine(line: string): LineEvent | null {
   return null;
 }
 
+// Output of the "playing" command: "No players connected." or player lines followed by "N player(s) connected.".
+// Anchored after the optional leading ": " console prompt so player chat ("<Bob> No players connected.") cannot match.
+const NO_PLAYERS = /^No players connected\.$/;
+const PLAYERS_CONNECTED = /^(\d{1,6}) player(?:\(s\)|s)? connected\.$/;
+
+export function parseTerrariaPlayerCount(line: string): number | null {
+  if (line.length > 400) return null;
+  const text = stripColors(line).replace(/^(?::\s*)+/, '').trim();
+  if (NO_PLAYERS.test(text)) return 0;
+  const match = PLAYERS_CONNECTED.exec(text)?.[1];
+  return match === undefined ? null : Number(match);
+}
+
 // serverconfig.txt: key=value lines; the keys WorldFoundry owns are written, everything else the user added stays
 export function writeConfig(current: string, values: Record<string, string>): string {
   const clean = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, stripControlChars(value)]));
@@ -118,6 +132,8 @@ export interface TerrariaAdapterOptions {
 
 export class TerrariaAdapter implements GameAdapter {
   readonly definition = gameDefinition('terraria');
+  readonly playerCount = 'console' as const;
+  readonly countQuery = { command: 'playing', parse: parseTerrariaPlayerCount };
   readonly worldImport = terrariaWorldImport;
   // "exit" saves the world and quits
   readonly stopCommand = 'exit';

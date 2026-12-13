@@ -103,6 +103,8 @@ export interface ServerDto extends Omit<Server, 'launchSpec' | 'installErrorRef'
   restartSchedule: RestartSchedule | null;
   // when the next planned restart happens (ISO time); null without a schedule
   nextRestartAt: Date | null;
+  // whether this server can report its player count for "stop when empty" (derived from the game adapter)
+  idleStopAvailable: boolean;
   // the Modrinth modpack the server was created from
   modpack: ModpackRef | null;
   // key and params for `installError`; null for errors stored before references existed

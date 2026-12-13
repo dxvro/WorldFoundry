@@ -17,7 +17,7 @@ import { removeQuietly } from '../../mods/files.js';
 import { rethrowFsError } from '../../mods/fs-errors.js';
 import { buildJavaArgs } from '../../process/command.js';
 import { EULA_URL, writeEulaFile } from '../../process/eula.js';
-import { classifyLine } from '../../process/patterns.js';
+import { classifyLine, parseMinecraftPlayerCount } from '../../process/patterns.js';
 import { loadProperties, saveProperties } from '../../properties/store.js';
 import { DEFAULT_PORT, readTyped } from '../../properties/typed.js';
 import { gameDefinition } from '../registry.js';
@@ -53,6 +53,8 @@ const aborted = (): AppError => new AppError(500, 'INSTALL_ABORTED', 'The instal
 // (Forge, NeoForge) runs it with Java. The process is Java with the start file of the loader.
 export class MinecraftAdapter implements GameAdapter {
   readonly definition = gameDefinition('minecraft');
+  readonly playerCount = 'console' as const;
+  readonly countQuery = { command: 'list', parse: parseMinecraftPlayerCount };
   readonly stopCommand = 'stop';
   announce(text: string): string {
     return `say ${text}`;

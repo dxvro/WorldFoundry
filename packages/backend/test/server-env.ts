@@ -160,6 +160,9 @@ export interface EnvOptions {
   notifyFetch?: typeof fetch;
   backupCheckMs?: number;
   restartCheckMs?: number;
+  idleCheckMs?: number;
+  idleNow?: () => number;
+  countQueryTimeoutMs?: number;
   wsHeartbeatMs?: number;
   config?: Partial<AppConfig>;
   limiter?: ServiceOptions['limiter'];
@@ -228,6 +231,7 @@ export class ServerEnv {
       ...(options.readSamples === undefined ? {} : { readSamples: options.readSamples }),
       ...(options.portProbe === undefined ? {} : { portProbe: options.portProbe }),
       ...(options.limiter === undefined ? {} : { limiter: options.limiter }),
+      ...(options.idleNow === undefined ? {} : { idleNow: options.idleNow }),
       totalMemoryMb: () => options.totalMemoryMb ?? 16_384,
       timings: {
         closeGraceMs: 300,
@@ -236,6 +240,8 @@ export class ServerEnv {
         backupCheckMs: options.backupCheckMs ?? 0,
         offsiteCheckMs: 0,
         restartCheckMs: options.restartCheckMs ?? 0,
+        idleCheckMs: options.idleCheckMs ?? 0,
+        ...(options.countQueryTimeoutMs === undefined ? {} : { countQueryTimeoutMs: options.countQueryTimeoutMs }),
         modUpdateCheckMs: 0,
         ...(options.installerTimeoutMs === undefined ? {} : { installerTimeoutMs: options.installerTimeoutMs }),
         ...(options.startWarningMs === undefined ? {} : { startWarningMs: options.startWarningMs }),

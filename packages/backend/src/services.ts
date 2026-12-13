@@ -2,6 +2,7 @@ import { CgroupLimiter, NoLimiter, type ResourceLimiter } from './process/limits
 import path from 'node:path';
 import { AutostartService } from './autostart/service.js';
 import { BackupScheduler } from './backups/scheduler.js';
+import { IdleStopService } from './restarts/idle-stop.js';
 import { RestartScheduler } from './restarts/schedule.js';
 import { BackupService } from './backups/service.js';
 import type { SaveTimings } from './backups/save.js';
@@ -136,6 +137,8 @@ export interface ServiceOptions {
   authOptions?: { cost?: ScryptCost; refreshMs?: number; now?: () => number; limiter?: LoginLimiter };
   // tests: a fake backup target, rclone or secret box
   offsite?: Pick<OffsiteOptions, 'driverFor' | 'runRclone' | 'now' | 'secrets'>;
+  // tests: clock for the idle-stop service
+  idleNow?: () => number;
   totalMemoryMb?: () => number;
   timings?: {
     startWarningMs?: number;
@@ -153,6 +156,10 @@ export interface ServiceOptions {
     offsiteCheckMs?: number;
     // how often planned restarts are checked; 0: never (tests call tick())
     restartCheckMs?: number;
+    // how often empty servers are checked for auto-stop; 0: never (tests call tick())
+    idleCheckMs?: number;
+    // how long a console player-count query waits for an answer before giving up
+    countQueryTimeoutMs?: number;
     // time between two automatic searches for mod updates; 0: never (tests call checkAll())
     modUpdateCheckMs?: number;
     // WebSocket heartbeat interval (tests use a shorter interval to check session expiry)
@@ -192,6 +199,7 @@ export interface Services {
   offsite: OffsiteService;
   backupScheduler: BackupScheduler;
   restartScheduler: RestartScheduler;
+  idleStop: IdleStopService;
   autostart: AutostartService;
   update: UpdateService;
   network: NetworkService;
@@ -313,6 +321,7 @@ export function createServices(options: ServiceOptions): Services {
     ...(options.readSamples === undefined ? {} : { readSamples: options.readSamples }),
     ...(timings.startWarningMs === undefined ? {} : { startWarningMs: timings.startWarningMs }),
     ...(timings.closeGraceMs === undefined ? {} : { closeGraceMs: timings.closeGraceMs }),
+    ...(timings.countQueryTimeoutMs === undefined ? {} : { countQueryTimeoutMs: timings.countQueryTimeoutMs }),
     ...(timings.metricsIntervalMs === undefined ? {} : { metricsIntervalMs: timings.metricsIntervalMs }),
     ...(timings.crashRestartDelaysMs === undefined ? {} : { crashRestartDelaysMs: timings.crashRestartDelaysMs }),
     onStarted: (server) => {
@@ -531,6 +540,16 @@ export function createServices(options: ServiceOptions): Services {
     maxUploadBytes: (config.importMaxMb ?? DEFAULT_IMPORT_MAX_MB) * 1024 * 1024,
     ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
   });
+  const idleStop = new IdleStopService({
+    db,
+    manager,
+    bus,
+    isBlocked: (serverId, now) =>
+      backups.isBusy(serverId) || restartScheduler.isCountingDown(serverId, now) || imports.isBusy(serverId) || gameWorlds.isBusy(serverId),
+    ...(timings.idleCheckMs === undefined ? {} : { checkMs: timings.idleCheckMs }),
+    ...(options.idleNow === undefined ? {} : { now: options.idleNow }),
+    logger,
+  });
   const update = new UpdateService({
     db,
     config,
@@ -616,5 +635,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, secrets, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, autostart, update, network, restart, auth, users, activity, offsite, exports: exportsService, imports, gameWorlds, customMods };
+  return { lock, bus, secrets, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, restart, auth, users, activity, offsite, exports: exportsService, imports, gameWorlds, customMods };
 }

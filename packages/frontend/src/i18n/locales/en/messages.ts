@@ -36,6 +36,11 @@ export const messages: MessageTexts = {
   SERVER_CRASH_RESTART_CANCELLED: 'The restart after the crash was cancelled.',
   SCHEDULED_RESTART_WARNING: (p) => (p.minutes === 1 ? 'Planned restart in 1 minute.' : `Planned restart in ${p.minutes} minutes.`),
   SCHEDULED_RESTART: 'Planned restart: the server restarts now.',
+  IDLE_STOP: (p) =>
+    p.minutes === 1
+      ? 'Stopping automatically: no players online for 1 minute.'
+      : `Stopping automatically: no players online for ${p.minutes} minutes.`,
+  IDLE_STOP_UNCONFIRMED: 'Automatic stop skipped: the server did not confirm the player count.',
   SERVER_STOPPED: (p) => `Server stopped (${exitOf(p)}).`,
   LIMITS_APPLIED: (p) => `Resource limits: memory ${p.memory}, CPU ${p.cpu}.`,
   LIMITS_UNAVAILABLE: 'Resource limits are set but not available on this computer; the server runs without them.',

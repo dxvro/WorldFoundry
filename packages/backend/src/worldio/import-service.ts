@@ -123,6 +123,12 @@ export class ImportService {
     return [...this.jobs.values()].some((job) => job.dto.status === 'uploading' || job.dto.status === 'analyzing' || job.dto.status === 'applying');
   }
 
+  isBusy(serverId: string): boolean {
+    return [...this.jobs.values()].some(
+      (job) => job.dto.serverId === serverId && (job.dto.status === 'uploading' || job.dto.status === 'analyzing' || job.dto.status === 'applying'),
+    );
+  }
+
   async idle(): Promise<void> {
     while (this.background.size > 0) await Promise.allSettled([...this.background]);
   }

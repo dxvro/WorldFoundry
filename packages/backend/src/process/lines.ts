@@ -5,8 +5,11 @@ export const TRUNCATION_MARK = ' [...]';
 
 // CSI (colours, cursor) and OSC (titles, links) sequences, plus one cut off at the end of a line
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*)?$/g;
+// Minecraft section-sign formatting codes (§a, §l, §r, Spigot hex §x§r§r§g§g§b§b)
+const SECTION_CODE = /§[0-9a-fk-orx]/gi;
 
 export const stripAnsi = (text: string): string => text.replace(ANSI, '');
+export const stripColors = (text: string): string => stripAnsi(text).replace(SECTION_CODE, '');
 
 // Turns arbitrary byte chunks into complete lines: UTF-8 sequences and lines may be split anywhere.
 export class LineAssembler {

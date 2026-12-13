@@ -41,11 +41,21 @@ export function parseLimit(text: string, min: number, max: number): number | nul
 
 const limitText = (value: number | null): string => (value === null ? '' : String(value));
 
+// a whole number from 5 to 1440, or null when invalid
+export function parseIdleMinutes(text: string): number | null {
+  const value = text.trim();
+  if (!/^\d+$/.test(value)) return null;
+  const number = Number(value);
+  return number >= 5 && number <= 1440 ? number : null;
+}
+
 interface Draft {
   restartOnCrash: boolean;
   scheduled: boolean;
   timesText: string;
   warn: number;
+  idleStop: boolean;
+  idleMinutes: string;
   memory: string;
   cpu: string;
 }
@@ -55,15 +65,18 @@ const draftOf = (server: ServerView): Draft => ({
   scheduled: server.restartSchedule !== null,
   timesText: (server.restartSchedule?.times ?? ['04:00']).join(', '),
   warn: server.restartSchedule?.warnMinutes ?? 5,
+  idleStop: server.idleStopMinutes !== null,
+  idleMinutes: String(server.idleStopMinutes ?? 30),
   memory: limitText(server.memoryLimitMb),
   cpu: limitText(server.cpuLimitPercent),
 });
 
-// Restarts after a crash, planned restarts and the memory and CPU limits: one form, saved with one button, like every
-// other section of the settings. The same for every game.
+// Restarts after a crash, planned restarts, idle auto-stop and the memory and CPU limits: one form, saved with one
+// button, like every other section of the settings. The same for every game.
 export function RuntimeSettingsSection({ server }: { server: ServerView }): ReactNode {
   const { t } = useI18n();
   const r = t.common.restartSchedule;
+  const i = t.common.idleStop;
   const l = t.common.resourceLimits;
   const system = useQuery((signal) => systemApi.system(false, signal), []);
   const [draft, setDraft] = useState<Draft>(() => draftOf(server));
@@ -85,6 +98,10 @@ export function RuntimeSettingsSection({ server }: { server: ServerView }): Reac
   const times = parseTimes(draft.timesText);
   const timeZone = server.restartSchedule?.timeZone ?? browserTimeZone();
   const timesInvalid = draft.scheduled && times === null;
+  const idleStopAvailable = server.idleStopAvailable;
+  const parsedIdle = parseIdleMinutes(draft.idleMinutes);
+  const idleInvalid = draft.idleStop && parsedIdle === null;
+  const idleStopMinutes: number | null = draft.idleStop ? parsedIdle : null;
   const memoryLimitMb = parseLimit(draft.memory, 256, 4 * 1024 * 1024);
   const cpuLimitPercent = parseLimit(draft.cpu, 10, 100 * 1024);
   const limitsInvalid = memoryLimitMb === undefined || cpuLimitPercent === undefined;
@@ -94,9 +111,10 @@ export function RuntimeSettingsSection({ server }: { server: ServerView }): Reac
   const schedule = draft.scheduled && times !== null ? { times, timeZone, warnMinutes: draft.warn } : null;
   const storedSchedule = server.restartSchedule === null ? null : { times: server.restartSchedule.times, timeZone: server.restartSchedule.timeZone, warnMinutes: server.restartSchedule.warnMinutes };
   if (!timesInvalid && JSON.stringify(schedule) !== JSON.stringify(storedSchedule)) patch.restartSchedule = schedule;
+  if (!idleInvalid && idleStopMinutes !== server.idleStopMinutes) patch.idleStopMinutes = idleStopMinutes;
   if (memoryLimitMb !== undefined && memoryLimitMb !== server.memoryLimitMb) patch.memoryLimitMb = memoryLimitMb;
   if (cpuLimitPercent !== undefined && cpuLimitPercent !== server.cpuLimitPercent) patch.cpuLimitPercent = cpuLimitPercent;
-  const invalid = timesInvalid || limitsInvalid;
+  const invalid = timesInvalid || idleInvalid || limitsInvalid;
   const dirty = Object.keys(patch).length > 0;
   const status = system.data?.resourceLimits;
   const warnOptions = WARN_OPTIONS.includes(draft.warn) ? WARN_OPTIONS : [...WARN_OPTIONS, draft.warn].sort((a, b) => a - b);
@@ -154,6 +172,39 @@ export function RuntimeSettingsSection({ server }: { server: ServerView }): Reac
             </>
           ) : null}
           {server.nextRestartAt !== null && patch.restartSchedule === undefined ? <p className="hint">{r.next(formatDateTime(server.nextRestartAt))}</p> : null}
+        </div>
+
+        <div className="space-y-3">
+          <Toggle
+            checked={draft.idleStop}
+            onChange={(value) => set({ idleStop: value })}
+            label={i.label}
+            description={i.hint}
+            disabled={!idleStopAvailable && !draft.idleStop}
+          />
+          {idleStopAvailable ? null : (
+            <Notice tone="info" title={i.unavailable.title}>
+              {i.unavailable.body}
+            </Notice>
+          )}
+          {draft.idleStop && idleStopAvailable ? (
+            <>
+              <label className="block space-y-1.5">
+                <span className="label block">{i.minutes}</span>
+                <input
+                  inputMode="numeric"
+                  className="input num w-32"
+                  value={draft.idleMinutes}
+                  aria-invalid={idleInvalid || undefined}
+                  aria-describedby={`idle-stop-hint-${server.id}`}
+                  onChange={(event) => set({ idleMinutes: event.target.value })}
+                />
+              </label>
+              <p id={`idle-stop-hint-${server.id}`} className={idleInvalid ? 'text-sm text-bad' : 'hint'}>
+                {idleInvalid ? i.minutesInvalid : i.minutesHint}
+              </p>
+            </>
+          ) : null}
         </div>
 
         <div className="space-y-3">

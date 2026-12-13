@@ -10,6 +10,7 @@ import type { BackupDisposal, BackupService } from '../backups/service.js';
 import type { EventBus } from '../events/bus.js';
 import type { GameAdapters } from '../games/adapters.js';
 import { assertGameAvailable, isGameId } from '../games/registry.js';
+import { supportsPlayerCount } from '../games/types.js';
 import { AppError } from '../http/errors.js';
 import type { LoaderCatalog } from '../installer/catalog.js';
 import { parseLaunchSpec } from '../installer/launch-spec.js';
@@ -55,6 +56,14 @@ const notFound = (): AppError => new AppError(404, 'SERVER_NOT_FOUND', 'The serv
 export class ServerService {
   constructor(private readonly options: ServerServiceOptions) {}
 
+  private idleStopAvailable(row: Server): boolean {
+    try {
+      return supportsPlayerCount(this.options.games.forServer(row), row);
+    } catch {
+      return false;
+    }
+  }
+
   private toDto(row: Server): ServerDto {
     const { installErrorRef, ...rest } = row;
     return {
@@ -64,6 +73,7 @@ export class ServerService {
       modpack: parseModpackRef(row.modpack),
       restartSchedule: parseRestartSchedule(row.restartSchedule),
       nextRestartAt: nextRestartOf(row),
+      idleStopAvailable: this.idleStopAvailable(row),
       status: this.options.manager.status(row.id),
       modUpdates: this.options.modUpdates?.(row.id) ?? null,
     };
@@ -215,6 +225,14 @@ export class ServerService {
       );
     }
 
+    if (input.idleStopMinutes !== undefined && input.idleStopMinutes !== null && !this.idleStopAvailable(current)) {
+      throw new AppError(
+        422,
+        'IDLE_STOP_UNSUPPORTED',
+        'Automatic stop when empty is not available for this server because its player count cannot be determined.',
+      );
+    }
+
     const changed = (key: keyof UpdateServerInput): boolean => input[key] !== undefined && input[key] !== current[key];
     const jvmChanged = (['minRamMb', 'maxRamMb', 'javaPath', 'useAikarFlags', 'extraJvmArgs'] as const).some(changed);
     const restartRequired = jvmChanged && this.options.manager.isRunning(id);
@@ -233,6 +251,7 @@ export class ServerService {
           ...(input.autoStart === undefined ? {} : { autoStart: input.autoStart }),
           ...(input.restartOnCrash === undefined ? {} : { restartOnCrash: input.restartOnCrash }),
           ...(input.restartSchedule === undefined ? {} : { restartSchedule: serializeRestartSchedule(input.restartSchedule) }),
+          ...(input.idleStopMinutes === undefined ? {} : { idleStopMinutes: input.idleStopMinutes }),
           ...(input.memoryLimitMb === undefined ? {} : { memoryLimitMb }),
           ...(input.cpuLimitPercent === undefined ? {} : { cpuLimitPercent }),
           updatedAt: new Date(),
@@ -263,10 +282,21 @@ export class ServerService {
       const others = (await this.options.db.select().from(servers)).filter((other) => other.id !== id);
       const patch = await adapter.applySettings?.(row, input, others);
       if (patch === undefined) return;
+      const nextRow: Server = {
+        ...row,
+        ...(patch.gameSettings === undefined ? {} : { gameSettings: patch.gameSettings }),
+        ...(patch.port === undefined ? {} : { port: patch.port }),
+      };
+      const clearIdleStop = row.idleStopMinutes !== null && !supportsPlayerCount(adapter, nextRow);
       await this.options.db.transaction((tx) =>
         tx
           .update(servers)
-          .set({ ...(patch.gameSettings === undefined ? {} : { gameSettings: patch.gameSettings }), ...(patch.port === undefined ? {} : { port: patch.port }), updatedAt: new Date() })
+          .set({
+            ...(patch.gameSettings === undefined ? {} : { gameSettings: patch.gameSettings }),
+            ...(patch.port === undefined ? {} : { port: patch.port }),
+            ...(clearIdleStop ? { idleStopMinutes: null } : {}),
+            updatedAt: new Date(),
+          })
           .where(eq(servers.id, id)),
       );
     });

@@ -1,3 +1,5 @@
+import { stripColors } from './lines.js';
+
 // Server log lines look like
 //   vanilla/Fabric  [12:00:00] [Server thread/INFO]: message
 //   Forge/NeoForge  [12:00:00] [Server thread/INFO] [net.minecraft.server.dedicated.DedicatedServer/]: message
@@ -54,4 +56,22 @@ export function classifySaveLine(line: string): SaveEvent | null {
   if (SAVE_FAILED.test(line)) return 'failed';
   if (SAVE_UNSUPPORTED.test(line)) return 'unsupported';
   return null;
+}
+
+// ---- player count query ("list") ----------------------------------------------------------------
+// 1.16+       There are 0 of a max of 20 players online:
+// 1.13 - 1.15 There are 0 of a max 20 players online:
+// 1.7 - 1.12  There are 0/20 players online:
+// EssentialsX There are 0 out of maximum 20 players online.
+// Anchored at the log prefix so player chat ("<Bob> There are 0 ...") cannot match.
+const PLAYER_LIST = new RegExp(
+  String.raw`^${PREFIX}${SYSTEM}There (?:are|is) (\d{1,6})(?: (?:of a max(?: of)?|out of(?: a)? max(?:imum)?(?: of)?) \d{1,6}|/\d{1,6}) players? online(?:[:.]|\s*$)`,
+  'i',
+);
+
+export function parseMinecraftPlayerCount(line: string): number | null {
+  // Slice after stripping colour codes: long player name lists after ":" can exceed 400 characters
+  const clean = stripColors(line).slice(0, 500);
+  const match = PLAYER_LIST.exec(clean)?.[1];
+  return match === undefined ? null : Number(match);
 }

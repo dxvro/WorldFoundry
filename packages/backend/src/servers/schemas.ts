@@ -4,6 +4,8 @@ import { GAME_IDS } from '../games/types.js';
 import { RestartScheduleSchema } from '../restarts/types.js';
 
 export const MIN_RAM_MB = 256;
+export const MIN_IDLE_STOP_MINUTES = 5;
+export const MAX_IDLE_STOP_MINUTES = 1440;
 
 // Control characters (U+0000-U+001F, U+007F) are never allowed in server names, which travel into launch options and configs
 export const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
@@ -66,6 +68,8 @@ export const UpdateServerSchema = z
     autoStart: z.boolean(),
     restartOnCrash: z.boolean(),
     restartSchedule: RestartScheduleSchema.nullable(),
+    // minutes online with zero players before auto-stop; null turns it off
+    idleStopMinutes: z.number().int().min(MIN_IDLE_STOP_MINUTES).max(MAX_IDLE_STOP_MINUTES).nullable(),
     // Linux only; null removes the limit
     memoryLimitMb: z.number().int().min(256).max(4 * 1024 * 1024).nullable(),
     cpuLimitPercent: z.number().int().min(10).max(100 * 1024).nullable(),

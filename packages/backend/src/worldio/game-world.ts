@@ -131,6 +131,10 @@ export class GameWorldService {
     return this.running.size > 0;
   }
 
+  isBusy(serverId: string): boolean {
+    return this.running.has(serverId);
+  }
+
   // leftovers of imports that a shutdown interrupted
   async recoverInterrupted(): Promise<void> {
     await rm(this.options.tmpDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);

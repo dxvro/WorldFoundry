@@ -113,6 +113,7 @@ export interface ValheimAdapterOptions {
 
 export class ValheimAdapter implements GameAdapter {
   readonly definition = gameDefinition('valheim');
+  readonly playerCount = 'poll' as const;
   readonly worldImport = valheimWorldImport;
   // the server reads no console input; SIGINT makes it save the world and quit
   readonly stopCommand = null;
@@ -135,6 +136,15 @@ export class ValheimAdapter implements GameAdapter {
     const settings = parseValheimSettings(server);
     const count = this.options.playerCount === undefined ? ((await a2sInfo(settings.queryPort))?.players ?? null) : await this.options.playerCount(settings.queryPort);
     return { names: null, count };
+  }
+
+  // Crossplay uses the PlayFab relay instead of Steam sockets, so Steam A2S cannot read the player count.
+  canCountPlayers(server: Server): boolean {
+    try {
+      return !parseValheimSettings(server).crossplay;
+    } catch {
+      return false;
+    }
   }
 
   checkName(server: Server, name: string): void {

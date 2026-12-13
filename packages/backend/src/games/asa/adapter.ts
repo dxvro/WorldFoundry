@@ -104,6 +104,7 @@ export interface AsaAdapterOptions {
 
 export class AsaAdapter implements GameAdapter {
   readonly definition = gameDefinition('asa');
+  readonly playerCount = 'poll' as const;
   readonly worldImport = asaWorldImport;
   // no console input: RCON for commands and players, SaveWorld + DoExit for a clean stop
   readonly stopCommand = null;

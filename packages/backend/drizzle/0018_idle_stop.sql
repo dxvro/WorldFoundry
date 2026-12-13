@@ -1,0 +1,1 @@
+ALTER TABLE `servers` ADD `idle_stop_minutes` integer;

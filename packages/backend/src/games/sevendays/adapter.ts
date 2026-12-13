@@ -104,6 +104,7 @@ export interface SevenDaysAdapterOptions {
 
 export class SevenDaysAdapter implements GameAdapter {
   readonly definition = gameDefinition('sevendays');
+  readonly playerCount = 'poll' as const;
   readonly worldImport = sevenDaysWorldImport;
   readonly customMods = sevenDaysCustomMods;
   // the server reads no console input: commands, the player list and the clean stop go through telnet

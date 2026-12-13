@@ -7,6 +7,7 @@ import type { BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { msg } from '../../messages.js';
+import { stripColors } from '../../process/lines.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
@@ -86,6 +87,18 @@ export function classifyZomboidLine(line: string): LineEvent | null {
   return null;
 }
 
+// Output of the "players" command: "Players connected (0):" (plain or after a PZ General log prefix).
+// Anchored so player chat ("<Bob> Players connected (0):" or Chat log lines) cannot match.
+const ZOMBOID_GENERAL_PREFIX = String.raw`(?:\[[^\]\r\n]{1,40}\]\s+)?LOG\s*:\s*General\s*,\s*\d+>(?:\s*[\d,]+>)?\s*`;
+const ZOMBOID_PLAYERS = new RegExp(`^(?:${ZOMBOID_GENERAL_PREFIX})?Players connected \\((\\d{1,6})\\):\\s*$`);
+
+export function parseZomboidPlayerCount(line: string): number | null {
+  const clean = stripColors(line).trim();
+  if (clean.length > 400) return null;
+  const match = ZOMBOID_PLAYERS.exec(clean)?.[1];
+  return match === undefined ? null : Number(match);
+}
+
 export interface ZomboidAdapterOptions {
   steam: SteamCmd;
   platform?: NodeJS.Platform;
@@ -94,6 +107,8 @@ export interface ZomboidAdapterOptions {
 
 export class ZomboidAdapter implements GameAdapter {
   readonly definition = gameDefinition('zomboid');
+  readonly playerCount = 'console' as const;
+  readonly countQuery = { command: 'players', parse: parseZomboidPlayerCount };
   readonly worldImport = zomboidWorldImport;
   readonly customMods = zomboidCustomMods;
   readonly stopCommand = 'quit';

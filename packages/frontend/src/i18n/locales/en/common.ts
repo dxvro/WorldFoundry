@@ -39,6 +39,17 @@ export const common = {
     warnMinutes: (minutes: number) => (minutes === 1 ? '1 minute before' : `${minutes} minutes before`),
     next: (time: string) => `Next restart: ${time}`,
   },
+  idleStop: {
+    label: 'Stop when empty',
+    hint: 'Stops the server cleanly once it has been online with no players for this long. Only runs when the player count is known; waits during backups, planned restart countdowns and imports.',
+    minutes: 'Minutes without players',
+    minutesHint: '5 to 1440 minutes (24 hours). Changes apply at once, also while the server runs.',
+    minutesInvalid: 'Please enter a whole number between 5 and 1440.',
+    unavailable: {
+      title: 'Not available for this server',
+      body: 'This server cannot report how many players are online, so WorldFoundry cannot tell when it is empty.',
+    },
+  },
   moreActions: 'More actions',
   copy: {
     label: 'Copy',

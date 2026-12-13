@@ -8,12 +8,12 @@ import type { EventBus } from '../events/bus.js';
 import { AppError, errorMsg } from '../http/errors.js';
 import { msg, refOf, refsOf, textOf, textsOf, type MessageRef, type Msg, type Text } from '../messages.js';
 import type { GameAdapters } from '../games/adapters.js';
-import type { GameAdapter, PreparationTask } from '../games/types.js';
+import { playerCountMode, supportsPlayerCount, type GameAdapter, type PreparationTask } from '../games/types.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import type { ServerRuntimeGuard } from '../mods/runtime-guard.js';
 import { normalizeExitCode } from './exit-code.js';
-import { LineAssembler, RingBuffer } from './lines.js';
+import { LineAssembler, RingBuffer, stripColors } from './lines.js';
 import { MetricsSampler, type ProcessMetrics, type SampleReader } from './metrics.js';
 import { probePort, type PortProbe } from './ports.js';
 import type { ProcessSpawner, ServerProcess } from './spawner.js';
@@ -44,6 +44,8 @@ export interface ProcessManagerOptions {
   readinessIntervalMs?: number;
   startWarningMs?: number;
   closeGraceMs?: number;
+  // how long a console player-count query waits for a parsable reply before treating the count as unknown
+  countQueryTimeoutMs?: number;
   metricsIntervalMs?: number;
   readSamples?: SampleReader;
   logger?: Logger;
@@ -132,6 +134,7 @@ export class ProcessManager implements ServerRuntimeGuard {
   private readonly playerIntervalMs: number;
   private readonly startWarningMs: number;
   private readonly closeGraceMs: number;
+  private readonly countQueryTimeoutMs: number;
   private readonly probe: PortProbe;
   private shuttingDown = false;
   private startGuard: (() => AppError | null) | null = null;
@@ -144,6 +147,7 @@ export class ProcessManager implements ServerRuntimeGuard {
     this.playerIntervalMs = options.readinessIntervalMs === undefined ? 15_000 : options.readinessIntervalMs * 4;
     this.startWarningMs = options.startWarningMs ?? 5 * 60_000;
     this.closeGraceMs = options.closeGraceMs ?? 1500;
+    this.countQueryTimeoutMs = options.countQueryTimeoutMs ?? 10_000;
     this.probe = options.probePort ?? probePort;
     this.sampler = new MetricsSampler(
       () => this.activePids(),
@@ -175,6 +179,64 @@ export class ProcessManager implements ServerRuntimeGuard {
 
   statuses(): Array<{ serverId: string; status: RuntimeStatus }> {
     return [...this.instances].map(([serverId, instance]) => ({ serverId, status: this.snapshot(instance) }));
+  }
+
+  // Known player count of an online server, or null when offline/starting or the count cannot be determined right now.
+  knownPlayerCount(serverId: string): number | null {
+    const instance = this.instances.get(serverId);
+    if (instance === undefined || instance.status.state !== 'online' || instance.game === null || instance.server === null) return null;
+    if (!supportsPlayerCount(instance.game, instance.server)) return null;
+    const mode = playerCountMode(instance.game);
+    if (mode === 'console') return instance.players.size;
+    if (mode === 'poll') return instance.playerCount === null ? null : Math.max(instance.playerCount, instance.players.size);
+    return null;
+  }
+
+  // Confirms the current player count before an idle auto-stop. Polling games already read the server
+  // directly; console-counted games send the adapter's countQuery command and wait for a parsable reply.
+  async confirmPlayerCount(serverId: string): Promise<number | null> {
+    const instance = this.instances.get(serverId);
+    if (instance === undefined || instance.status.state !== 'online' || instance.game === null || instance.server === null) return null;
+    if (!supportsPlayerCount(instance.game, instance.server)) return null;
+    const mode = playerCountMode(instance.game);
+    if (mode === 'poll') return this.knownPlayerCount(serverId);
+    if (mode !== 'console') return null;
+    const query = instance.game.countQuery;
+    if (query === undefined) return null;
+
+    const child = instance.child;
+    let finish: (value: number | null) => void = () => undefined;
+    const reply = new Promise<number | null>((resolve) => {
+      let settled = false;
+      finish = (value: number | null): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        unsubscribe();
+        resolve(value);
+      };
+      const timer = setTimeout(() => finish(null), this.countQueryTimeoutMs);
+      timer.unref();
+      // subscribed before the command is sent, so that a fast reply is never missed; listeners are only called later
+      const unsubscribe = this.subscribe(serverId, {
+        onLine: (line) => {
+          if (line.stream !== 'stdout' && line.stream !== 'stderr') return;
+          const count = query.parse(stripColors(line.text));
+          if (count !== null && Number.isInteger(count) && count >= 0) finish(count);
+        },
+        onStatus: (status) => {
+          if (status.state !== 'online' || instance.child !== child) finish(null);
+        },
+      });
+    });
+
+    try {
+      await this.sendCommand(serverId, query.command);
+    } catch {
+      finish(null);
+      return null;
+    }
+    return reply;
   }
 
   history(serverId: string, limit = HISTORY_SIZE): ConsoleLine[] {
@@ -874,7 +936,7 @@ export class ProcessManager implements ServerRuntimeGuard {
       adapter
         .playerList?.(server, instance.dir)
         .then((result) => {
-          if (instance.child !== child) return;
+          if (instance.child !== child || instance.status.state !== 'online') return;
           let changed = instance.playerCount !== result.count;
           if (result.names !== null) {
             const next = new Set(result.names);
@@ -883,13 +945,27 @@ export class ProcessManager implements ServerRuntimeGuard {
               instance.players.clear();
               for (const name of next) instance.players.add(name);
             }
+          } else if (result.count === 0 && instance.players.size > 0) {
+            // Polling confirmed nobody is online (games like Valheim log joins without a leave line)
+            changed = true;
+            instance.players.clear();
           }
           instance.playerCount = result.count;
           if (changed) this.update(instance, {});
         })
-        .catch(() => undefined)
+        .catch(() => {
+          if (instance.child !== child || instance.status.state !== 'online') return;
+          // Failed polling (e.g. RCON down) means the player count is unknown
+          if (instance.playerCount !== null) {
+            instance.playerCount = null;
+            this.update(instance, {});
+          }
+        })
         .finally(() => {
-          if (instance.child === child && instance.status.state === 'online') instance.playerTimer = setTimeout(tick, this.playerIntervalMs);
+          if (instance.child === child && instance.status.state === 'online') {
+            instance.playerTimer = setTimeout(tick, this.playerIntervalMs);
+            instance.playerTimer.unref?.();
+          }
         });
     };
     tick();
