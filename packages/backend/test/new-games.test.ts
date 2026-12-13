@@ -1,4 +1,5 @@
-import { mkdir, readFile, readdir, readlink, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
@@ -13,8 +14,10 @@ import type { WorldImportContext } from '../src/games/types.js';
 import { classifySevenDaysLine, setProperties, SevenDaysAdapter } from '../src/games/sevendays/adapter.js';
 import { classifyTerrariaLine, TERRARIA_LIST_URL, terrariaDownloadUrl, writeConfig } from '../src/games/terraria/adapter.js';
 import { classifyValheimLine } from '../src/games/valheim/adapter.js';
+import { VRisingAdapter, type VRisingTimings } from '../src/games/vrising/adapter.js';
 import { allocatePorts } from '../src/games/steam-game.js';
 import { parseInfo } from '../src/lib/a2s.js';
+import { rconCommand } from '../src/lib/rcon.js';
 import { cleanAnswer } from '../src/lib/telnet.js';
 import { createInstallerRunner } from '../src/installer/runner.js';
 import { realSpawner } from '../src/process/spawner.js';
@@ -25,6 +28,107 @@ import { createTestDb, testConfig, type TestDb } from './helpers.js';
 import { freePort, scratchDir, waitFor } from './server-env.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+describe('V Rising: loading the world', () => {
+  const STARTED = '[Server] Startup Completed - Disabling Scene Loading Systems\n';
+  const server = {
+    id: 'vr',
+    name: 'Castle',
+    port: 9876,
+    gameSettings: JSON.stringify({ saveName: 'world1', maxPlayers: 40, password: '', mode: 'StandardPvP', difficulty: 'Difficulty_Normal', public: false, queryPort: 9877, rconPort: 9900, rconPassword: 'secret-secret-12' }),
+  } as Server;
+
+  const setup = async (timings: Partial<VRisingTimings> = {}) => {
+    const dir = await scratchDir('wf-vrising-');
+    await mkdir(path.join(dir, 'server'), { recursive: true });
+    await mkdir(path.join(dir, 'data'), { recursive: true });
+    await writeFile(path.join(dir, 'server', 'VRisingServer.exe'), 'exe');
+    const sent: string[] = [];
+    const adapter = new VRisingAdapter({
+      steam: {} as SteamCmd,
+      protonRoot: dir,
+      platform: 'win32',
+      rcon: (_target, command) => {
+        sent.push(command);
+        return Promise.resolve('ok');
+      },
+      timings: { readyWithoutLineMs: 60_000, stopWaitMs: 60_000, pollMs: 5, ...timings },
+    });
+    const plan = async () => {
+      const start = await adapter.planStart(server, dir);
+      if (start.kind !== 'launch') throw new Error(start.kind);
+      return start.plan;
+    };
+    return { dir, log: path.join(dir, 'data', 'VRisingServer.log'), sent, adapter, plan };
+  };
+  const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 60));
+
+  it('is ready with the line of this start, not with the one of the last', async () => {
+    const { log, plan } = await setup();
+    await writeFile(log, STARTED);
+    const current = await plan();
+    await current.beforeSpawn((line) => line);
+    expect(await current.readiness?.()).toBe(false);
+    await writeFile(log, `${'x'.repeat(65_525)}${STARTED}`); // the line lies across two blocks of the file
+    expect(await current.readiness?.()).toBe(true);
+  });
+
+  it('is ready some time after the first answer when the line never comes', async () => {
+    const { plan } = await setup({ readyWithoutLineMs: 30 });
+    const current = await plan();
+    expect(await current.readiness?.()).toBe(false);
+    await settle();
+    expect(await current.readiness?.()).toBe(true);
+  });
+
+  it('sends the shutdown only when the world is loaded', async () => {
+    const { dir, log, sent, adapter } = await setup();
+    const stopped = adapter.stop(server, dir);
+    await settle();
+    expect(sent).toEqual([]);
+    await writeFile(log, STARTED);
+    await stopped;
+    expect(sent).toEqual(['shutdown 1 The server is shutting down.']);
+  });
+
+  it('sends the shutdown anyway when the wait is over', async () => {
+    const { dir, sent, adapter } = await setup({ stopWaitMs: 30 });
+    await adapter.stop(server, dir);
+    expect(sent).toHaveLength(1);
+  });
+
+  it.skipIf(process.platform === 'win32')('does not follow a link and does not hang at a pipe in place of the log', async () => {
+    const { dir, log, plan } = await setup();
+    const current = await plan();
+    const outside = path.join(dir, 'outside.log');
+    await writeFile(outside, STARTED);
+    await symlink(outside, log);
+    expect(await current.readiness?.()).toBe(false);
+    await rm(log);
+    execFileSync('mkfifo', [log]);
+    expect(await current.readiness?.()).toBe(false);
+  });
+
+  it('drops a waiting shutdown when the server was killed', async () => {
+    const { dir, sent, adapter, plan } = await setup();
+    const current = await plan();
+    const stopped = adapter.stop(server, dir);
+    await settle();
+    await current.afterKill?.();
+    await stopped;
+    expect(sent).toEqual([]);
+  });
+
+  it('drops a waiting shutdown when the server is started anew', async () => {
+    const { dir, log, sent, adapter, plan } = await setup();
+    const stopped = adapter.stop(server, dir);
+    await settle();
+    await (await plan()).beforeSpawn((line) => line);
+    await writeFile(log, STARTED);
+    await stopped;
+    expect(sent).toEqual([]);
+  });
+});
 
 describe('helpers of the newer games', () => {
   it('finds a free block of ports and refuses a taken one', () => {
@@ -196,7 +300,7 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
     await t.cleanup();
   });
 
-  type ServerBody = { id: string; port: number; gameSettings: string; installState: string; status: { state: string; players: string[]; playerCount: number | null } };
+  type ServerBody = { id: string; port: number; gameSettings: string; installState: string; status: { state: string; exitCode: number | null; players: string[]; playerCount: number | null } };
   const call = async <T = Record<string, unknown>>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown) => {
     const res = await app.inject({ method, url, ...(body === undefined ? {} : { payload: body as object }) });
     return { status: res.statusCode, body: res.json<T>() };
@@ -494,6 +598,16 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
     expect(JSON.parse(changed.body.server.gameSettings)).toMatchObject({ mode: 'custom', maxPlayers: 10, password: 'blood123' });
     expect((await call('POST', `/api/servers/${created.id}/backups`, {})).status).toBe(202);
     await waitFor(async () => (await call<{ backups: Array<{ status: string }> }>('GET', `/api/servers/${created.id}/backups`)).body.backups[0]?.status === 'ok' || undefined, 10_000);
+    // stopped while the world still loads: the shutdown waits until the game takes it, and the world is saved
+    await rm(dir(created.id, 'data', 'Saves'), { recursive: true });
+    expect((await call('POST', `/api/servers/${created.id}/start`)).status).toBe(200);
+    // RCON answers already, and the server still counts as starting
+    await waitFor(async () => (await rconCommand({ port: rconPort, password: String(settings['rconPassword']) }, 'version').catch(() => '')) !== '' || undefined, 5000);
+    expect((await server(created.id)).status.state).toBe('starting');
+    expect((await call('POST', `/api/servers/${created.id}/stop`)).status).toBe(200);
+    await waitFor(async () => (await server(created.id)).status.state === 'offline' || undefined, 10_000);
+    expect((await server(created.id)).status.exitCode).toBe(0);
+    expect(await readFile(dir(created.id, 'data', 'Saves', 'v4', 'night1', 'AutoSave_1', 'SaveGame.save'), 'utf8')).toBe('world');
     // killed: start.exe is gone, and every other process of the prefix is ended with it
     expect((await call('POST', `/api/servers/${created.id}/start`)).status).toBe(200);
     await waitFor(async () => (await server(created.id)).status.state === 'online' || undefined, 10_000);

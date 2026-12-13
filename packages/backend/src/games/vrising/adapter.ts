@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { copyFile, mkdir, readdir } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, mkdir, open, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import type { BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
@@ -30,6 +32,46 @@ export const DEFAULT_RCON_PORT = 9900;
 export const binaryDir = (dir: string): string => path.join(dir, 'server');
 // -persistentDataPath: Saves/v4/<save name>/, Settings/ (adminlist.txt, banlist.txt, ServerGameSettings.json)
 export const dataDir = (dir: string): string => path.join(dir, 'data');
+
+const logFile = (dir: string): string => path.join(dataDir(dir), 'VRisingServer.log');
+
+// The game writes this line when its world is loaded. RCON answers about 15 seconds earlier, and a "shutdown" sent in
+// between is confirmed and then lost.
+const STARTED_LINE = '[Server] Startup Completed';
+// the line comes after about 130 KB; a server that has run for weeks is not read to its end
+const MAX_SCAN_BYTES = 16 * 1024 * 1024;
+export interface VRisingTimings {
+  // without the line (a later version of the game may word it differently) the server counts as ready this long after
+  // the first answer over RCON
+  readyWithoutLineMs: number;
+  // how long a stop waits for the line; the game then takes one more minute (stop timeout: 120 seconds)
+  stopWaitMs: number;
+  pollMs: number;
+}
+const TIMINGS: VRisingTimings = { readyWithoutLineMs: 180_000, stopWaitMs: 40_000, pollMs: 1_000 };
+
+async function hasStarted(dir: string): Promise<boolean> {
+  // The server can write here: a link or a pipe in place of the log must not lead out or block. Windows knows neither flag.
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const handle = await open(logFile(dir), flags).catch(() => null);
+  if (handle === null) return false;
+  try {
+    const stats = await handle.stat();
+    if (!stats.isFile() || stats.size === 0) return false;
+    const end = Math.min(stats.size, MAX_SCAN_BYTES) - 1;
+    let tail = '';
+    for await (const chunk of handle.createReadStream({ encoding: 'latin1', start: 0, end, autoClose: false })) {
+      const text = tail + String(chunk);
+      if (text.includes(STARTED_LINE)) return true;
+      tail = text.slice(-STARTED_LINE.length);
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
 
 const SAVE = /^[A-Za-z0-9_-]{1,40}$/;
 export const VRISING_MODES = ['StandardPvP', 'StandardPvE', 'custom'] as const;
@@ -104,6 +146,7 @@ export interface VRisingAdapterOptions {
   rcon?: Rcon;
   playerCount?: (queryPort: number) => Promise<number | null>;
   fetch?: typeof fetch;
+  timings?: VRisingTimings;
 }
 
 export class VRisingAdapter implements GameAdapter {
@@ -117,10 +160,14 @@ export class VRisingAdapter implements GameAdapter {
   readonly stopSignal = 'SIGINT' as const;
   private readonly platform: NodeJS.Platform;
   private readonly rcon: Rcon;
+  private readonly timings: VRisingTimings;
+  // stops that wait for a server to finish loading, per server
+  private readonly waitingStops = new Map<string, AbortController>();
 
   constructor(private readonly options: VRisingAdapterOptions) {
     this.platform = options.platform ?? process.platform;
     this.rcon = options.rcon ?? ((target, command) => rconCommand(target, command));
+    this.timings = options.timings ?? TIMINGS;
   }
 
   executable(dir: string): string {
@@ -138,8 +185,26 @@ export class VRisingAdapter implements GameAdapter {
 
   // "shutdown <minutes> <message>" warns the players, saves and exits; one minute is the shortest it takes. A signal
   // does not reach the game: on Windows it ends the process at once, under Wine it only reaches start.exe.
-  async stop(server: Server): Promise<void> {
+  async stop(server: Server, dir: string): Promise<void> {
+    if (!(await this.loadedForStop(server.id, dir))) return;
     await this.rcon(this.target(server), 'shutdown 1 The server is shutting down.');
+  }
+
+  // Waits until the game takes a shutdown; false when the server was started anew meanwhile: the command would reach the
+  // new process.
+  private async loadedForStop(serverId: string, dir: string): Promise<boolean> {
+    const waiting = new AbortController();
+    this.waitingStops.get(serverId)?.abort();
+    this.waitingStops.set(serverId, waiting);
+    try {
+      const end = Date.now() + this.timings.stopWaitMs;
+      while (!waiting.signal.aborted && !(await hasStarted(dir)) && Date.now() < end) {
+        await delay(this.timings.pollMs, undefined, { signal: waiting.signal }).catch(() => undefined);
+      }
+      return !waiting.signal.aborted;
+    } finally {
+      if (this.waitingStops.get(serverId) === waiting) this.waitingStops.delete(serverId);
+    }
   }
 
   announce(text: string): string {
@@ -231,7 +296,7 @@ export class VRisingAdapter implements GameAdapter {
       '-persistentDataPath',
       dataDir(dir),
       '-logFile',
-      path.join(dataDir(dir), 'VRisingServer.log'),
+      logFile(dir),
       '-serverName',
       serverName,
       '-saveName',
@@ -265,21 +330,29 @@ export class VRisingAdapter implements GameAdapter {
     const executable = this.executable(dir);
     await requireProgram(executable, 'start');
     await mkdir(path.join(dataDir(dir), 'Settings'), { recursive: true });
+    let answeredAt: number | null = null;
+    // a stop that still waits for this server has nothing left to stop
+    const dropWaitingStop = (): void => this.waitingStops.get(server.id)?.abort();
     const common = {
       port: server.port,
       startLine: msg('SERVER_STARTING_GAME', { game: 'V Rising', port: server.port }),
       notes: [msg('VRISING_LOG_FILE', { file: 'data/VRisingServer.log' })],
-      beforeSpawn: async () => undefined,
+      beforeSpawn: async () => {
+        dropWaitingStop();
+        // the line of the last start must not count for this one
+        await rm(logFile(dir), { force: true }).catch(() => undefined);
+      },
       javaPath: null,
       redact: [
         settings.rconPassword,
         ...(password === '' ? [] : [password]),
         ...(settings.password !== '' && settings.password !== password ? [settings.password] : []),
       ],
-      // the server answers RCON once the world is loaded
+      afterKill: async () => dropWaitingStop(),
       readiness: async () => {
         await this.rcon(this.target(server), 'version');
-        return true;
+        answeredAt ??= Date.now();
+        return (await hasStarted(dir)) || Date.now() - answeredAt >= this.timings.readyWithoutLineMs;
       },
     };
     if (this.platform === 'win32') {
@@ -299,7 +372,10 @@ export class VRisingAdapter implements GameAdapter {
         cwd: binaryDir(dir),
         env: wine.env,
         winePrefix: wine.prefix,
-        afterKill: wine.kill,
+        afterKill: async () => {
+          await common.afterKill();
+          await wine.kill();
+        },
         beforeSpawn: async (wrap) => {
           await common.beforeSpawn();
           await wine.prepare(wrap);
