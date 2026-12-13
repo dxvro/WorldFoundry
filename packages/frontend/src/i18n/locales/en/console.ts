@@ -24,6 +24,12 @@ export const console = {
     linesOf: (shown: number, total: number) => `${shown} of ${total} lines`,
     max: ' (maximum)',
   },
+  actions: {
+    copy: 'Copy',
+    copied: 'Copied',
+    copyFailed: 'Copy failed',
+    download: 'Download',
+  },
   log: {
     label: (name: string) => `Console of ${name}`,
     empty: 'No output yet. Lines appear here as soon as the server starts.',

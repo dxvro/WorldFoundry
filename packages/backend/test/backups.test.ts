@@ -952,3 +952,106 @@ describe('recovery after an interrupted run', () => {
     expect((await readdir(backupsDir(server.id))).filter((name) => name.endsWith('.part'))).toEqual([]);
   });
 });
+
+describe('backup notes', () => {
+  const patchNote = (serverId: string, backupId: string, body: Record<string, unknown>, headers?: Record<string, string>) =>
+    env.call<{ backup: BackupDto } & ErrorBody>('PATCH', `/api/servers/${serverId}/backups/${backupId}`, body, headers);
+
+  it('stores a trimmed, sanitized note on manual backup creation and treats empty notes as null', async () => {
+    const server = await env.addServer();
+    await seedWorld(server.id);
+
+    const noted = await backupNow(server.id, { note: '  Before 1.21\u0007\nupgrade  ' });
+    expect(noted.note).toBe('Before 1.21upgrade');
+    expect(noted.noteRef).toBeNull();
+    // fileName stays generated and never embeds user notes
+    expect(noted.fileName).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-manual-[0-9a-f]{8}\.tar\.gz$/);
+
+    const blank = await backupNow(server.id, { note: '  \u0000\u001f  ' });
+    expect(blank.note).toBeNull();
+    expect(blank.noteRef).toBeNull();
+
+    const exact = await backupNow(server.id, { note: `  ${'a'.repeat(200)}  ` });
+    expect(exact.note).toBe('a'.repeat(200));
+
+    const tooLong = await create(server.id, { note: 'a'.repeat(201) });
+    expect(tooLong.status).toBe(400);
+    expect(tooLong.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('edits and clears notes via PATCH and replaces generated noteRef cleanly', async () => {
+    const server = await env.addServer();
+    const other = await env.addServer();
+    await seedWorld(server.id);
+    const first = await backupNow(server.id);
+    const restoreRes = await env.call<RestoreResponse>('POST', `/api/servers/${server.id}/backups/${first.id}/restore`);
+    const safety = restoreRes.body.safety as BackupDto;
+    expect(safety.noteRef).toMatchObject({ key: 'BACKUP_NOTE_BEFORE_RESTORE' });
+
+    // Replacing a safety backup's generated note clears noteRef cleanly
+    const updated = await patchNote(server.id, safety.id, { note: '  Keep\u0000 this\r\n  ' });
+    expect(updated.status).toBe(200);
+    expect(updated.body.backup.note).toBe('Keep this');
+    expect(updated.body.backup.noteRef).toBeNull();
+
+    // Clearing with null and with whitespace
+    const cleared = await patchNote(server.id, safety.id, { note: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.backup.note).toBeNull();
+    expect(cleared.body.backup.noteRef).toBeNull();
+
+    const editedAgain = await patchNote(server.id, safety.id, { note: 'Temporary' });
+    expect(editedAgain.body.backup.note).toBe('Temporary');
+    const clearedBlank = await patchNote(server.id, safety.id, { note: '   ' });
+    expect(clearedBlank.status).toBe(200);
+    expect(clearedBlank.body.backup.note).toBeNull();
+
+    // Validation and isolation
+    expect((await patchNote(server.id, safety.id, { note: 'x'.repeat(201) })).status).toBe(400);
+    expect((await patchNote(server.id, safety.id, {})).status).toBe(400);
+    expect((await patchNote(other.id, safety.id, { note: 'wrong server' })).status).toBe(404);
+    expect((await patchNote(server.id, 'does-not-exist', { note: 'missing' })).status).toBe(404);
+  });
+
+  it('does not re-emit a failed status event when editing a failed backup note', async () => {
+    const server = await env.addServer();
+    await seedWorld(server.id);
+    const dto = await backupNow(server.id);
+    await env.t.db.update(backups).set({ status: 'failed', error: 'Disk full' }).where(eq(backups.id, dto.id));
+    events.length = 0;
+
+    const res = await patchNote(server.id, dto.id, { note: 'Investigated' });
+    expect(res.status).toBe(200);
+    expect(res.body.backup.note).toBe('Investigated');
+    expect(events.some((e) => e.type === 'backup.changed' && e.status === 'failed')).toBe(false);
+    expect(events.some((e) => e.type === 'backup.changed' && e.status === 'updated')).toBe(true);
+  });
+
+  it('enforces the same permissions as creating a backup', async () => {
+    await env.close();
+    const token = 'owner-secret-token-123';
+    await setup({ authToken: token });
+    const ownerHeaders = { authorization: `Bearer ${token}` };
+    const a = await env.addServer({ name: 'Alpha' });
+    const b = await env.addServer({ name: 'Beta' });
+    await seedWorld(a.id);
+    await seedWorld(b.id);
+
+    const createdA = await env.call<{ backup: BackupDto }>('POST', `/api/servers/${a.id}/backups`, {}, ownerHeaders);
+    const createdB = await env.call<{ backup: BackupDto }>('POST', `/api/servers/${b.id}/backups`, {}, ownerHeaders);
+    await env.services.backups.idle();
+
+    const cookieOf = (headers: Record<string, unknown>): string => {
+      const header = headers['set-cookie'];
+      return (Array.isArray(header) ? String(header[0]) : String(header)).split(';')[0] ?? '';
+    };
+    await env.call('POST', '/api/auth/users', { name: 'Op', password: 'operator-password-1', role: 'operator', servers: [a.id] }, ownerHeaders);
+    await env.call('POST', '/api/auth/users', { name: 'Guest', password: 'guest-password-1', role: 'guest', servers: [a.id] }, ownerHeaders);
+    const opCookie = { cookie: cookieOf((await env.call('POST', '/api/auth/login', { username: 'Op', password: 'operator-password-1' })).headers) };
+    const guestCookie = { cookie: cookieOf((await env.call('POST', '/api/auth/login', { username: 'Guest', password: 'guest-password-1' })).headers) };
+
+    expect((await patchNote(a.id, createdA.body.backup.id, { note: 'Operator note' }, opCookie)).status).toBe(200);
+    expect((await patchNote(b.id, createdB.body.backup.id, { note: 'Forbidden server' }, opCookie)).status).toBe(403);
+    expect((await patchNote(a.id, createdA.body.backup.id, { note: 'Guest note' }, guestCookie)).status).toBe(403);
+  });
+});

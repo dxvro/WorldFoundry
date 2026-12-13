@@ -1,12 +1,14 @@
-import { ArrowDownToLine, Send } from 'lucide-react';
+import { ArrowDownToLine, Check, Copy, Download, Send } from 'lucide-react';
 import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Button, Notice, cx } from '../../components/ui';
+import { consoleDownloadFileName, downloadTextFile, formatConsolePlainText } from '../../console/export';
 import { CommandHistory, loadHistory, saveHistory } from '../../console/history';
 import { MAX_CONSOLE_LINES, filterRows, type ConsoleRow } from '../../console/model';
 import { followAfterScroll, unseenCount } from '../../console/scroll';
 import { CommandError } from '../../console/session';
 import { useConsole } from '../../console/useConsole';
 import { errorMessage, renderRef, useI18n } from '../../i18n';
+import { copyText } from '../../lib/clipboard';
 import { formatClock } from '../../lib/format';
 import type { ConsoleStream, RuntimeStatus, ServerView } from '../../lib/types';
 import { useLive } from '../../live/LiveProvider';
@@ -71,9 +73,24 @@ export function ConsoleTab({ server, status }: { server: ServerView; status: Run
   const [command, setCommand] = useState('');
   const [sendError, setSendError] = useState<CommandError | null>(null);
   const [sending, setSending] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const scroller = useRef<HTMLDivElement>(null);
   const previousSeq = useRef(0);
   const history = useRef<CommandHistory>(new CommandHistory());
+  const copyTimer = useRef<number | null>(null);
+  const mounted = useRef(true);
+  const pendingRevokes = useRef<Set<() => void>>(new Set());
+
+  useEffect(() => {
+    mounted.current = true;
+    const revokes = pendingRevokes.current;
+    return () => {
+      mounted.current = false;
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+      for (const revoke of revokes) revoke();
+      revokes.clear();
+    };
+  }, []);
 
   useEffect(() => {
     history.current = new CommandHistory(loadHistory(server.id));
@@ -146,6 +163,30 @@ export function ConsoleTab({ server, status }: { server: ServerView; status: Run
       return next;
     });
 
+  // Plain text is formatted only when requested so 2000 live lines never slow down rendering.
+  const copyShown = async (): Promise<void> => {
+    if (rows.length === 0) return;
+    const text = formatConsolePlainText(rows, (row) => renderRef(row.textRef, t, row.text));
+    const ok = await copyText(text);
+    if (!mounted.current) return;
+    setCopyState(ok ? 'copied' : 'failed');
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => {
+      copyTimer.current = null;
+      if (mounted.current) setCopyState('idle');
+    }, 2000);
+  };
+
+  const downloadShown = (): void => {
+    if (rows.length === 0) return;
+    const text = formatConsolePlainText(rows, (row) => renderRef(row.textRef, t, row.text));
+    let revoke: (() => void) | null = null;
+    revoke = downloadTextFile(text, consoleDownloadFileName(server.name), () => {
+      if (revoke !== null) pendingRevokes.current.delete(revoke);
+    });
+    pendingRevokes.current.add(revoke);
+  };
+
   const crash = status.state === 'crashed' ? state.crashes[server.id] : undefined;
   const crashLines = useMemo(() => {
     if (status.state !== 'crashed') return [];
@@ -187,10 +228,18 @@ export function ConsoleTab({ server, status }: { server: ServerView; status: Run
             </button>
           ))}
         </div>
-        <p className="num hint ml-auto">
-          {rows.length === model.rows.length ? t.console.filter.lines(model.rows.length) : t.console.filter.linesOf(rows.length, model.rows.length)}
-          {model.rows.length >= MAX_CONSOLE_LINES ? t.console.filter.max : ''}
-        </p>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <p className="num hint">
+            {rows.length === model.rows.length ? t.console.filter.lines(model.rows.length) : t.console.filter.linesOf(rows.length, model.rows.length)}
+            {model.rows.length >= MAX_CONSOLE_LINES ? t.console.filter.max : ''}
+          </p>
+          <Button size="sm" icon={copyState === 'copied' ? Check : Copy} disabled={rows.length === 0} onClick={() => void copyShown()}>
+            {copyState === 'copied' ? t.console.actions.copied : copyState === 'failed' ? t.console.actions.copyFailed : t.console.actions.copy}
+          </Button>
+          <Button size="sm" icon={Download} disabled={rows.length === 0} onClick={downloadShown}>
+            {t.console.actions.download}
+          </Button>
+        </div>
       </div>
 
       <div className="relative">

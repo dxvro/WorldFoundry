@@ -340,4 +340,61 @@ describe('backups tab', () => {
     act(() => FakeSocket.last.receive({ type: 'backup.changed', serverId: 'srv-1', backupId: 'b4', kind: 'manual', status: 'running', error: null }));
     await waitFor(() => expect(api.callsTo('GET /api/servers/srv-1/backups')).toHaveLength(before + 1));
   });
+
+  it('sends an optional note when creating a manual backup and clears the field afterwards', async () => {
+    setup();
+    api.set('POST /api/servers/srv-1/backups', () => ({ status: 202, body: { backup: backup('b4', { status: 'running', note: 'Before Nether reset', noteRef: null }) } }));
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findAllByTestId('backup-row');
+
+    const noteInput = screen.getByLabelText('Note (optional)');
+    await user.type(noteInput, '  Before Nether reset  ');
+    await user.click(screen.getByRole('button', { name: 'Create backup' }));
+    await waitFor(() => expect(api.callsTo('POST /api/servers/srv-1/backups')).toHaveLength(1));
+    expect(api.callsTo('POST /api/servers/srv-1/backups')[0]?.body).toEqual({ includeConfig: false, note: 'Before Nether reset' });
+    expect(noteInput).toHaveValue('');
+  });
+
+  it('edits and clears a backup note, replacing any generated noteRef cleanly', async () => {
+    setup();
+    backups = [
+      backup('b1', {
+        kind: 'safety',
+        note: 'Created automatically before the world was replaced by an import.',
+        noteRef: { key: 'BACKUP_NOTE_BEFORE_IMPORT' },
+      }),
+    ];
+    api.set('PATCH /api/servers/srv-1/backups/b1', (call) => {
+      const nextNote = (call.body as { note: string | null }).note;
+      backups[0] = { ...(backups[0] as object), note: nextNote, noteRef: null };
+      return { body: { backup: backups[0] } };
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+    const row = (await screen.findAllByTestId('backup-row'))[0] as HTMLElement;
+    expect(row).toHaveTextContent('Created automatically before the world was replaced by an import.');
+
+    await user.click(within(row).getByRole('button', { name: 'Edit note' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit backup note' });
+    const input = within(dialog).getByLabelText('Note');
+    expect(input).toHaveValue('Created automatically before the world was replaced by an import.');
+    await user.clear(input);
+    await user.type(input, 'Keep this snapshot');
+    await user.click(within(dialog).getByRole('button', { name: 'Save note' }));
+
+    await waitFor(() => expect(api.callsTo('PATCH /api/servers/srv-1/backups/b1')).toHaveLength(1));
+    expect(api.callsTo('PATCH /api/servers/srv-1/backups/b1')[0]?.body).toEqual({ note: 'Keep this snapshot' });
+    await waitFor(() => expect(screen.getAllByTestId('backup-row')[0]).toHaveTextContent('Keep this snapshot'));
+
+    // Clear the note back to null
+    await user.click(within(screen.getAllByTestId('backup-row')[0] as HTMLElement).getByRole('button', { name: 'Edit note' }));
+    const dialog2 = await screen.findByRole('dialog', { name: 'Edit backup note' });
+    await user.clear(within(dialog2).getByLabelText('Note'));
+    await user.click(within(dialog2).getByRole('button', { name: 'Save note' }));
+    await waitFor(() => expect(api.callsTo('PATCH /api/servers/srv-1/backups/b1')).toHaveLength(2));
+    expect(api.callsTo('PATCH /api/servers/srv-1/backups/b1')[1]?.body).toEqual({ note: null });
+    await waitFor(() => expect(screen.getAllByTestId('backup-row')[0]).not.toHaveTextContent('Keep this snapshot'));
+  });
 });

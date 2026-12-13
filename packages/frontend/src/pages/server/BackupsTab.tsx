@@ -1,4 +1,4 @@
-import { Archive, Download, FileDown, HardDrive, History, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
+import { Archive, Download, FileDown, HardDrive, History, Pencil, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section, Spinner, Toggle, cx } from '../../components/ui';
@@ -16,6 +16,7 @@ const KIND_CHIP: Record<BackupKind, string> = { manual: 'chip-accent', auto: '',
 const STATUS_CHIP: Record<BackupStatus, string> = { running: 'chip-busy', ok: 'chip-ok', failed: 'chip-bad' };
 
 const INTERVAL_PRESETS = [1, 2, 3, 4, 6, 8, 12, 24, 48, 72, 168];
+const MAX_NOTE_LENGTH = 200;
 
 // In the active language; call from a component that uses useI18n()
 export const intervalLabel = (hours: number): string => {
@@ -30,7 +31,7 @@ export function parseKeepLast(text: string): number | null {
   return value >= 1 && value <= 100 ? value : null;
 }
 
-function BackupRow({ serverId, backup, locked, onRestore, onDelete, onExport }: { serverId: string; backup: BackupView; locked: boolean; onRestore: () => void; onDelete: () => void; onExport: (() => void) | null }): ReactNode {
+function BackupRow({ serverId, backup, locked, onRestore, onEditNote, onDelete, onExport }: { serverId: string; backup: BackupView; locked: boolean; onRestore: () => void; onEditNote: () => void; onDelete: () => void; onExport: (() => void) | null }): ReactNode {
   const { t } = useI18n();
   const r = t.backups.row;
   return (
@@ -75,6 +76,9 @@ function BackupRow({ serverId, backup, locked, onRestore, onDelete, onExport }: 
             </Button>
           </>
         ) : null}
+        <Button size="sm" icon={Pencil} onClick={onEditNote}>
+          {r.editNote}
+        </Button>
         <Button size="sm" variant="danger" icon={Trash2} disabled={backup.status === 'running'} onClick={onDelete}>
           {r.delete}
         </Button>
@@ -368,6 +372,7 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
     if (!connected.current) reload();
   };
   const [includeConfig, setIncludeConfig] = useState<boolean | null>(null);
+  const [note, setNote] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [restoreTarget, setRestoreTarget] = useState<BackupView | null>(null);
@@ -375,6 +380,10 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
   const [restoreError, setRestoreError] = useState<unknown>(null);
   const [restored, setRestored] = useState<RestoreView | null>(null);
   const [exportTarget, setExportTarget] = useState<BackupView | null>(null);
+  const [noteTarget, setNoteTarget] = useState<BackupView | null>(null);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteError, setNoteError] = useState<unknown>(null);
   const [deleteTarget, setDeleteTarget] = useState<BackupView | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<unknown>(null);
@@ -395,13 +404,32 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
     setCreating(true);
     setError(null);
     try {
-      await backupsApi.create(server.id, withConfig, restart);
+      await backupsApi.create(server.id, withConfig, restart, note);
+      setNote('');
       setConfirmRestart(false);
       reloadIfOffline();
     } catch (cause) {
       setError(cause);
     } finally {
       setCreating(false);
+    }
+  };
+
+  const saveNote = async (): Promise<void> => {
+    if (noteTarget === null || savingNote) return;
+    setSavingNote(true);
+    setNoteError(null);
+    try {
+      const trimmed = noteDraft.trim();
+      const updated = await backupsApi.updateNote(server.id, noteTarget.id, trimmed === '' ? null : trimmed);
+      if (data !== undefined) {
+        list.setData({ ...data, backups: data.backups.map((entry) => (entry.id === updated.id ? updated : entry)) });
+      }
+      setNoteTarget(null);
+    } catch (cause) {
+      setNoteError(cause);
+    } finally {
+      setSavingNote(false);
     }
   };
 
@@ -476,6 +504,19 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
             {m.includeConfig} <span className="hint block">{m.includeConfigHint}</span>
           </span>
         </label>}
+        <Field label={m.noteLabel} className="mb-3 max-w-md">
+          {(props) => (
+            <input
+              {...props}
+              className="input"
+              type="text"
+              maxLength={MAX_NOTE_LENGTH}
+              placeholder={m.notePlaceholder}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          )}
+        </Field>
         {error === null ? null : <ErrorNotice error={error} title={m.createFailed} />}
         {data === undefined ? null : (
           <p className="num hint flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -533,6 +574,11 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
                 onRestore={() => {
                   setRestoreError(null);
                   setRestoreTarget(backup);
+                }}
+                onEditNote={() => {
+                  setNoteError(null);
+                  setNoteDraft(backup.note === null ? '' : renderRef(backup.noteRef, t, backup.note));
+                  setNoteTarget(backup);
                 }}
                 onDelete={() => {
                   setDeleteError(null);
@@ -599,6 +645,43 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
         </Notice>
         {running ? <Notice tone="error">{t.backups.restoreDialog.serverRunning}</Notice> : null}
         {restoreError === null ? null : <ErrorNotice error={restoreError} />}
+      </Dialog>
+
+      <Dialog
+        open={noteTarget !== null}
+        title={t.backups.noteDialog.title}
+        onClose={() => setNoteTarget(null)}
+        footer={
+          <>
+            <Button onClick={() => setNoteTarget(null)}>{t.common.cancel}</Button>
+            <Button variant="primary" icon={Save} loading={savingNote} onClick={() => void saveNote()}>
+              {t.backups.noteDialog.save}
+            </Button>
+          </>
+        }
+      >
+        <form
+          className="space-y-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveNote();
+          }}
+        >
+          <Field label={t.backups.noteDialog.label} hint={t.backups.noteDialog.hint}>
+            {(props) => (
+              <input
+                {...props}
+                className="input"
+                type="text"
+                maxLength={MAX_NOTE_LENGTH}
+                placeholder={t.backups.noteDialog.placeholder}
+                value={noteDraft}
+                onChange={(event) => setNoteDraft(event.target.value)}
+              />
+            )}
+          </Field>
+          {noteError === null ? null : <ErrorNotice error={noteError} />}
+        </form>
       </Dialog>
 
       <Dialog

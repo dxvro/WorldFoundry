@@ -26,7 +26,7 @@ export type AppEvent =
       error: string | null;
       errorRef: MessageRef | null;
     }
-  | { type: 'backup.changed'; serverId: string; backupId: string; kind: BackupKind; status: BackupStatus | 'deleted'; error: string | null; errorRef: MessageRef | null }
+  | { type: 'backup.changed'; serverId: string; backupId: string; kind: BackupKind; status: BackupStatus | 'deleted' | 'updated'; error: string | null; errorRef: MessageRef | null }
   // the application is about to stop for a deliberate restart; urls are the addresses to open afterwards
   | { type: 'system.restarting'; urls: string[] }
   // the free space of the data folder fell below the warning level (once per crossing)

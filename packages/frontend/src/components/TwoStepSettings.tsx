@@ -1,15 +1,53 @@
 import { ShieldCheck, ShieldOff } from 'lucide-react';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentType, type FormEvent, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { authApi } from '../lib/endpoints';
 import { useQuery } from '../lib/useQuery';
+import { ErrorBoundary } from './ErrorBoundary';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section } from './ui';
+
+type QrCodeComponent = ComponentType<{ value: string; label: string; className?: string }>;
+export type QrLoader = () => Promise<QrCodeComponent>;
+
+// Loaded on demand so uqr stays out of the start page bundle.
+const loadQrCode: QrLoader = () => import('./QrCode').then((module) => module.QrCode);
+
+function SetupQrCode({ uri, load }: { uri: string; load: QrLoader }): ReactNode {
+  const { t } = useI18n();
+  const s = t.password.twoStep;
+  const [Qr, setQr] = useState<QrCodeComponent | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setFailed(false);
+    void load().then(
+      (Loaded) => {
+        if (active) setQr(() => Loaded);
+      },
+      () => {
+        if (active) setFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [load]);
+
+  if (failed) return <p className="hint">{s.qrUnavailable}</p>;
+  if (Qr === null) return <LoadingBlock label={s.qrLoading} className="py-2" />;
+  return (
+    <ErrorBoundary resetKey={uri} fallback={() => <p className="hint">{s.qrUnavailable}</p>}>
+      <Qr value={uri} label={s.qrLabel} />
+    </ErrorBoundary>
+  );
+}
 
 // groups of four characters are easier to type into an app
 const grouped = (secret: string): string => secret.replace(/(.{4})/g, '$1 ').trim();
 
 // System > Two-step login: a code of an authenticator app after the owner's password
-export function TwoStepSection(): ReactNode {
+export function TwoStepSection({ loadQr = loadQrCode }: { loadQr?: QrLoader } = {}): ReactNode {
   const { t } = useI18n();
   const s = t.password.twoStep;
   const query = useQuery((signal) => authApi.totp(signal), []);
@@ -118,9 +156,12 @@ export function TwoStepSection(): ReactNode {
           ) : setup !== null ? (
             <form className="space-y-4" onSubmit={enable}>
               <p>{s.step1}</p>
-              <a className="btn" href={setup.uri}>
-                {s.openLink}
-              </a>
+              <SetupQrCode uri={setup.uri} load={loadQr} />
+              <div>
+                <a className="btn" href={setup.uri}>
+                  {s.openLink}
+                </a>
+              </div>
               <div>
                 <p className="label">{s.key}</p>
                 <p className="select-all break-all font-mono text-lg tracking-wider">{grouped(setup.secret)}</p>

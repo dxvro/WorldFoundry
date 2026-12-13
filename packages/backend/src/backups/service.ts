@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { extractTarGz, writeTarGz, type TarSource } from '../archive/tar.js';
 import type { BackupDto, BackupListResponse, BackupSchedule, BackupWhileRunning } from '../contract.js';
 import { errorMsg } from '../http/errors.js';
-import { joinMsgs, msg, parseRef, serializeRef, type MessageRef, type Msg, type Text } from '../messages.js';
+import { joinMsgs, msg, parseRef, refOf, serializeRef, textOf, type MessageRef, type Msg, type Text } from '../messages.js';
 import type { Db } from '../db/client.js';
 import type { BackupKind } from '../db/enums.js';
 import { backups, servers, type Backup, type Server } from '../db/schema.js';
@@ -19,6 +19,7 @@ import type { KeyedLock } from '../lib/keyed-lock.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import { rethrowFsError } from '../mods/fs-errors.js';
 import type { ProcessManager } from '../process/manager.js';
+import { stripControlChars } from '../servers/schemas.js';
 import { MAX_EVERY_DAYS, MAX_TIMES_PER_DAY, TIME_OF_DAY, isTimeZone, localDay, nextSlot, normalizeTimes, parseCalendar, systemTimeZone, type BackupCalendar } from './calendar.js';
 import { DEFAULT_SAVE_TIMINGS, SaveSession, type SaveTimings } from './save.js';
 import { MANIFEST_NAME, collectLayout, hasLayoutData, minecraftLayout, newestChange, snapshotSmallFiles, type BackupLayout, type Collected } from './world.js';
@@ -42,6 +43,34 @@ export const BackupScheduleSchema = z
   .refine((value) => Object.keys(value).length > 0, { message: 'No setting was provided.' });
 
 export type BackupScheduleInput = z.infer<typeof BackupScheduleSchema>;
+
+export const BACKUP_NOTE_MAX = 200;
+
+const BackupNoteSchema = z
+  .string()
+  .max(2000)
+  .transform((value) => {
+    const clean = stripControlChars(value).trim();
+    return clean === '' ? null : clean;
+  })
+  .refine((value) => value === null || value.length <= BACKUP_NOTE_MAX, {
+    message: `The note must be at most ${BACKUP_NOTE_MAX} characters long.`,
+  });
+
+// restart: a running server of a game without a save command may be stopped for the backup and started again
+export const CreateBackupSchema = z
+  .object({
+    includeConfig: z.boolean().optional(),
+    restart: z.boolean().optional(),
+    note: BackupNoteSchema.nullable().optional(),
+  })
+  .strict();
+
+export const UpdateBackupNoteSchema = z
+  .object({
+    note: BackupNoteSchema.nullable(),
+  })
+  .strict();
 
 const ManifestSchema = z.object({
   format: z.literal(1),
@@ -287,7 +316,12 @@ export class BackupService {
 
   // Validates, records the backup as "running" and returns at once; the archive is written in the background.
   // `restart`: a running server of a game without a save command may be stopped for the backup and started again.
-  async start(serverId: string, kind: Exclude<BackupKind, 'safety'>, includeConfig?: boolean, options: { restart?: boolean } = {}): Promise<BackupDto> {
+  async start(
+    serverId: string,
+    kind: Exclude<BackupKind, 'safety'>,
+    includeConfig?: boolean,
+    options: { restart?: boolean; note?: string | null } = {},
+  ): Promise<BackupDto> {
     if (this.abort.signal.aborted) throw new AppError(503, 'SHUTTING_DOWN', 'The application is shutting down.');
     if (this.jobs.has(serverId)) throw new AppError(409, 'BACKUP_IN_PROGRESS', 'A backup is already running for this server.');
     let release: () => void = () => undefined;
@@ -314,7 +348,7 @@ export class BackupService {
           `There is no world data to back up yet (folder "${level}" is missing). The server must have been started once.`,
         );
       }
-      const row = await this.insertRow(server, kind, withConfig, null);
+      const row = await this.insertRow(server, kind, withConfig, options.note ?? null);
       const run = (): Promise<unknown> => this.options.lock.run(serverId, () => this.process(row));
       const job: Promise<void> = (restart ? this.withRestart(row, run) : run())
         .then(
@@ -355,7 +389,7 @@ export class BackupService {
     return toBackupDto(await this.process(await this.insertRow(server, 'safety', includeConfig, note)));
   }
 
-  private async insertRow(server: Server, kind: BackupKind, includeConfig: boolean, note: Msg | null): Promise<Backup> {
+  private async insertRow(server: Server, kind: BackupKind, includeConfig: boolean, note: Text | null): Promise<Backup> {
     const level = (await this.layoutOf(server)).levelName;
     const now = new Date();
     const id = randomUUID();
@@ -370,8 +404,8 @@ export class BackupService {
       includesConfig: includeConfig,
       levelName: level,
       worlds: '[]',
-      note: note === null ? null : note.text,
-      noteRef: note === null ? null : serializeRef(note.ref),
+      note: note === null ? null : textOf(note),
+      noteRef: note === null ? null : serializeRef(refOf(note)),
       error: null,
       errorRef: null,
       createdAt: now,
@@ -461,8 +495,11 @@ export class BackupService {
       }
       await renameWithRetry(part, final);
       const size = (await stat(final)).size;
+      const latestNote = (await this.options.db.select({ note: backups.note, noteRef: backups.noteRef }).from(backups).where(eq(backups.id, row.id)))[0];
+      const baseNote = latestNote !== undefined ? latestNote.note : row.note;
+      const baseNoteRef = parseRef(latestNote !== undefined ? latestNote.noteRef : row.noteRef);
       const notes: Text[] = [];
-      if (row.note !== null) notes.push(row.noteRef === null ? row.note : { text: row.note, ref: parseRef(row.noteRef) as NonNullable<ReturnType<typeof parseRef>> });
+      if (baseNote !== null) notes.push(baseNoteRef === null ? baseNote : { text: baseNote, ref: baseNoteRef });
       if (collected.skipped.length > 0) notes.push(msg('BACKUP_NOTE_SYMLINKS', { count: collected.skipped.length }));
       if (!saveOnConfirmed) notes.push(msg('SAVE_ON_UNCONFIRMED'));
       const joined = joinMsgs(notes);
@@ -681,6 +718,26 @@ export class BackupService {
       if (row.status === 'running') throw new AppError(409, 'BACKUP_IN_PROGRESS', 'This backup is currently being created and cannot be deleted.');
       await this.deleteRow(row);
     });
+  }
+
+  // Replaces or clears the note of an existing backup. Clearing noteRef ensures a user's note
+  // (or removing it) cleanly overrides any generated message reference on automatic or safety backups.
+  async updateNote(serverId: string, backupId: string, note: string | null): Promise<BackupDto> {
+    await this.backupRow(serverId, backupId);
+    await this.options.db.transaction((tx) =>
+      tx.update(backups).set({ note, noteRef: null }).where(and(eq(backups.id, backupId), eq(backups.serverId, serverId))),
+    );
+    const fresh = await this.backupRow(serverId, backupId);
+    this.options.bus.emit({
+      type: 'backup.changed',
+      serverId: fresh.serverId,
+      backupId: fresh.id,
+      kind: fresh.kind,
+      status: 'updated',
+      error: null,
+      errorRef: null,
+    });
+    return toBackupDto(fresh);
   }
 
   // ---- schedule ----------------------------------------------------------------------------

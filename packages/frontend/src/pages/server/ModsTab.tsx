@@ -1,4 +1,4 @@
-import { ArrowUpCircle, History, PackageX, ScanSearch, Trash2 } from 'lucide-react';
+import { ArrowUpCircle, History, PackageX, ScanSearch, SearchX, Trash2 } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice, Section, Switch, cx } from '../../components/ui';
@@ -31,6 +31,14 @@ export type ModFilter = 'all' | 'enabled' | 'disabled';
 export const FILTER_KEYS: readonly ModFilter[] = ['all', 'enabled', 'disabled'];
 
 export const matchesFilter = (mod: Pick<ModView, 'enabled'>, filter: ModFilter): boolean => filter === 'all' || (filter === 'enabled') === mod.enabled;
+
+// Case-insensitive match across name and file name; every whitespace-separated word must match.
+export function matchesSearch(mod: Pick<ModView, 'name' | 'fileName'>, query: string): boolean {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return true;
+  const haystack = `${mod.name}\n${mod.fileName}`.toLowerCase();
+  return terms.every((term) => haystack.includes(term));
+}
 
 const STATUS_CHIP: Record<UpdateResult['status'], string> = { success: 'chip-ok', failed: 'chip-bad', rolled_back: 'chip-warn' };
 
@@ -132,6 +140,7 @@ export function ModsTab({ server, status }: { server: ServerView; status: Runtim
   const removal = useModRemoval(server.id, list.reload);
   const switcher = useModToggle(server.id, list.reload);
   const [filter, setFilter] = useState<ModFilter>('all');
+  const [search, setSearch] = useState('');
   const [backupVersion, setBackupVersion] = useState(0);
 
   const [busy, setBusy] = useState<'scan' | 'check' | 'apply' | null>(null);
@@ -144,8 +153,13 @@ export function ModsTab({ server, status }: { server: ServerView; status: Runtim
 
   const updates = useMemo(() => scanInfo?.updates ?? [], [scanInfo]);
   const updateProjects = useMemo(() => new Set(updates.map((update) => update.projectId)), [updates]);
-  const mods = list.data ?? [];
-  const shown = mods.filter((mod) => matchesFilter(mod, filter));
+  // Only rows currently visible in the updates list can be acted on by bulk update.
+  const visibleSelected = useMemo(
+    () => updates.filter((update) => selected.has(update.projectId)).map((update) => update.projectId),
+    [updates, selected],
+  );
+  const mods = useMemo(() => list.data ?? [], [list.data]);
+  const shown = useMemo(() => mods.filter((mod) => matchesFilter(mod, filter) && matchesSearch(mod, search)), [mods, filter, search]);
   const disabledCount = mods.filter((mod) => !mod.enabled).length;
   const direct = shown.filter((mod) => mod.source === 'modrinth' && !mod.isDependency);
   const dependencies = shown.filter((mod) => mod.source === 'modrinth' && mod.isDependency);
@@ -184,8 +198,13 @@ export function ModsTab({ server, status }: { server: ServerView; status: Runtim
   const apply = (projectIds?: string[]): Promise<void> =>
     run('apply', async () => {
       const applied = await modsApi.applyUpdates(server.id, projectIds);
+      const succeeded = new Set(applied.results.filter((result) => result.status === 'success').map((result) => result.modId));
       setResults(applied.results);
-      setScanInfo((current) => (current === null ? null : { ...current, updates: current.updates.filter((update) => !applied.results.some((result) => result.modId === update.modId && result.status === 'success')) }));
+      setScanInfo((current) => (current === null ? null : { ...current, updates: current.updates.filter((update) => !succeeded.has(update.modId)) }));
+      setSelected((current) => {
+        const remaining = new Set(updates.filter((update) => !succeeded.has(update.modId)).map((update) => update.projectId));
+        return new Set([...current].filter((projectId) => remaining.has(projectId)));
+      });
       setBackupVersion((value) => value + 1);
       list.reload();
     });
@@ -248,8 +267,8 @@ export function ModsTab({ server, status }: { server: ServerView; status: Runtim
           description={t.mods.updates.description}
           action={
             <div className="flex flex-wrap gap-2">
-              <Button variant="primary" icon={ArrowUpCircle} disabled={busy !== null || locked || selected.size === 0} loading={busy === 'apply'} onClick={() => void apply([...selected])}>
-                {t.mods.updates.applySelected(selected.size)}
+              <Button variant="primary" icon={ArrowUpCircle} disabled={busy !== null || locked || visibleSelected.length === 0} loading={busy === 'apply'} onClick={() => void apply(visibleSelected)}>
+                {t.mods.updates.applySelected(visibleSelected.length)}
               </Button>
               <Button disabled={busy !== null || locked} onClick={() => void apply()}>
                 {t.mods.updates.applyAll}
@@ -369,6 +388,14 @@ export function ModsTab({ server, status }: { server: ServerView; status: Runtim
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              aria-label={t.mods.list.searchLabel(names.plural)}
+              placeholder={t.mods.list.searchPlaceholder(names.plural)}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="input min-w-0 flex-1 basis-48 sm:max-w-xs"
+            />
             <div role="group" aria-label={t.mods.list.filterLabel(names.plural)} className="flex flex-wrap gap-1.5">
               {FILTER_KEYS.map((key) => (
                 <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className="chip min-h-9 cursor-pointer px-3 aria-pressed:border-accent aria-pressed:text-ink">
@@ -377,11 +404,18 @@ export function ModsTab({ server, status }: { server: ServerView; status: Runtim
                 </button>
               ))}
             </div>
-            <p className="hint min-w-0 flex-1 basis-64">
-              {t.mods.list.disabledHint}
-            </p>
+            <p className="num hint ml-auto">{t.mods.list.showingOf(shown.length, mods.length)}</p>
           </div>
-          {shown.length === 0 ? <p className="hint">{t.mods.list.noEntries}</p> : null}
+          <p className="hint">{t.mods.list.disabledHint}</p>
+          {shown.length === 0 ? (
+            search.trim() !== '' ? (
+              <EmptyState icon={SearchX} title={t.mods.list.noMatchTitle} action={<Button onClick={() => setSearch('')}>{t.mods.list.clearSearch}</Button>}>
+                <p>{t.mods.list.noMatchBody(search.trim())}</p>
+              </EmptyState>
+            ) : (
+              <p className="hint">{t.mods.list.noEntries}</p>
+            )
+          ) : null}
           <ModGroup title={t.mods.groups.direct(names.plural)} description={t.mods.groups.directDesc(names.plural)} mods={direct} locked={locked} updates={updateProjects} busyId={switcher.busyId} names={names} onDelete={removal.open} onToggle={(mod, enabled) => void switcher.toggle(mod, enabled)} />
           <ModGroup title={t.mods.groups.dependencies} description={t.mods.groups.dependenciesDesc(names.plural)} mods={dependencies} locked={locked} updates={updateProjects} busyId={switcher.busyId} names={names} onDelete={removal.open} onToggle={(mod, enabled) => void switcher.toggle(mod, enabled)} />
           <ModGroup title={t.mods.groups.manual} description={t.mods.groups.manualDesc} mods={manual} locked={locked} updates={updateProjects} busyId={switcher.busyId} names={names} onDelete={removal.open} onToggle={(mod, enabled) => void switcher.toggle(mod, enabled)} />

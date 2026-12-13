@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { en } from '../../i18n';
-import { FILTER_KEYS, isDependencyWarning, matchesFilter } from './ModsTab';
+import { FILTER_KEYS, isDependencyWarning, matchesFilter, matchesSearch } from './ModsTab';
 import { FakeSocket } from '../../test/fakes';
 import { baseRoutes, mockApi, offline, serverFixture, type MockApi } from '../../test/mockApi';
 
@@ -65,6 +65,16 @@ describe('filter helpers', () => {
     expect(matchesFilter({ enabled: false }, 'enabled')).toBe(false);
     expect(matchesFilter({ enabled: false }, 'disabled')).toBe(true);
     expect(matchesFilter({ enabled: true }, 'disabled')).toBe(false);
+  });
+
+  it('matches search terms across name and file name case-insensitively', () => {
+    const item = { name: 'Sodium Extra', fileName: 'sodium-fabric-0.5.jar' };
+    expect(matchesSearch(item, '')).toBe(true);
+    expect(matchesSearch(item, '   ')).toBe(true);
+    expect(matchesSearch(item, 'SODIUM 0.5')).toBe(true);
+    expect(matchesSearch(item, 'extra fabric')).toBe(true);
+    expect(matchesSearch(item, 'sodium lithium')).toBe(false);
+    expect(matchesSearch(item, 'extrasodium')).toBe(false);
   });
 
   it('recognises the dependency warning of the backend', () => {
@@ -195,5 +205,82 @@ describe('mods tab with switches', () => {
     await user.click(screen.getByRole('button', { name: 'Clean up' }));
     expect(await screen.findByText('1 file removed, 1 MB freed.')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Clean up' })).toBeDisabled());
+  });
+
+  it('searches installed mods by name and file name, combines with filters, shows count and clears empty search', async () => {
+    setup();
+    mods = [
+      mod('sodium', 'Sodium', { fileName: 'sodium-fabric-0.5.jar', enabled: true }),
+      mod('lithium', 'Lithium', { fileName: 'lithium-fabric-0.12.jar', enabled: false }),
+      mod('iris', 'Iris Shaders', { fileName: 'iris-mc1.21.jar', enabled: true }),
+    ];
+    const user = userEvent.setup();
+    render(<App />);
+    await row('Sodium');
+    expect(screen.getByText('3 of 3')).toBeInTheDocument();
+
+    const searchBox = screen.getByRole('searchbox', { name: 'Search Mods' });
+    await user.type(searchBox, 'fabric');
+    expect(screen.getByText('2 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Sodium')).toBeInTheDocument();
+    expect(screen.getByText('Lithium')).toBeInTheDocument();
+    expect(screen.queryByText('Iris Shaders')).not.toBeInTheDocument();
+
+    // Combine with Enabled filter
+    await user.click(screen.getByRole('button', { name: /^Enabled\s*2$/ }));
+    expect(screen.getByText('1 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Sodium')).toBeInTheDocument();
+    expect(screen.queryByText('Lithium')).not.toBeInTheDocument();
+
+    // Multi-word search across name and file name
+    await user.click(screen.getByRole('button', { name: /^All\s*3$/ }));
+    await user.clear(searchBox);
+    await user.type(searchBox, 'LITHIUM 0.12');
+    expect(screen.getByText('1 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Lithium')).toBeInTheDocument();
+
+    // Empty state with Clear search button
+    await user.clear(searchBox);
+    await user.type(searchBox, 'nonexistent');
+    expect(screen.getByText('0 of 3')).toBeInTheDocument();
+    expect(screen.getByText('No matching entries')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(searchBox).toHaveValue('');
+    expect(screen.getByText('3 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Iris Shaders')).toBeInTheDocument();
+  });
+
+  it('prunes already-applied updates from bulk update selection', async () => {
+    setup();
+    api.set('POST /api/servers/srv-1/mods/updates/check', () => ({
+      body: {
+        scan: { scanned: 2, added: 0, renamed: 0, toggled: 0, replaced: 0, removed: 0, identified: 0, modrinthAvailable: true, warnings: [], warningRefs: [] },
+        updates: [
+          { modId: 'a', projectId: 'p-a', name: 'Alpha', currentVersionId: 'v1', currentVersionNumber: '1.0', newVersionId: 'v2', newVersionNumber: '2.0', versionType: 'release', newFileName: 'a-2.jar' },
+          { modId: 'b', projectId: 'p-b', name: 'Beta', currentVersionId: 'v1', currentVersionNumber: '1.0', newVersionId: 'v2', newVersionNumber: '2.0', versionType: 'release', newFileName: 'b-2.jar' },
+        ],
+      },
+    }));
+    api.set('POST /api/servers/srv-1/mods/updates/apply', () => ({
+      body: {
+        results: [
+          { modId: 'a', name: 'Alpha', status: 'success' },
+          { modId: 'b', name: 'Beta', status: 'failed', error: 'Download failed' },
+        ],
+      },
+    }));
+    const user = userEvent.setup();
+    render(<App />);
+    await row('Alpha');
+
+    await user.click(screen.getByRole('button', { name: 'Check for updates' }));
+    expect(await screen.findByRole('button', { name: 'Update selected (2)' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Update selected (2)' }));
+    // Alpha succeeded and vanished from the updates list; only Beta remains selectable/selected.
+    expect(await screen.findByRole('button', { name: 'Update selected (1)' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Update selected (1)' }));
+    await waitFor(() => expect(api.callsTo('POST /api/servers/srv-1/mods/updates/apply')).toHaveLength(2));
+    expect(api.callsTo('POST /api/servers/srv-1/mods/updates/apply')[1]?.body).toEqual({ projectIds: ['p-b'] });
   });
 });

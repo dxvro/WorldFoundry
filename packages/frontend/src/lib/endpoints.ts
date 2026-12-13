@@ -428,13 +428,19 @@ export const arkModsApi = {
 export const backupsApi = {
   list: (id: string, signal?: AbortSignal): Promise<BackupListView> => request(`${server(id)}/backups`, signal === undefined ? {} : { signal }),
   // restart: a running server of a game without a save command may be stopped for the backup and started again
-  create: async (id: string, includeConfig?: boolean, restart?: boolean): Promise<BackupView> =>
+  create: async (id: string, includeConfig?: boolean, restart?: boolean, note?: string): Promise<BackupView> =>
     (
       await request<{ backup: BackupView }>(`${server(id)}/backups`, {
         method: 'POST',
-        body: { ...(includeConfig === undefined ? {} : { includeConfig }), ...(restart === true ? { restart } : {}) },
+        body: {
+          ...(includeConfig === undefined ? {} : { includeConfig }),
+          ...(restart === true ? { restart } : {}),
+          ...(note === undefined || note.trim() === '' ? {} : { note: note.trim() }),
+        },
       })
     ).backup,
+  updateNote: async (id: string, backupId: string, note: string | null): Promise<BackupView> =>
+    (await request<{ backup: BackupView }>(`${server(id)}/backups/${enc(backupId)}`, { method: 'PATCH', body: { note } })).backup,
   remove: (id: string, backupId: string): Promise<{ deleted: true }> => request(`${server(id)}/backups/${enc(backupId)}`, { method: 'DELETE' }),
   restore: (id: string, backupId: string): Promise<RestoreView> => request(`${server(id)}/backups/${enc(backupId)}/restore`, { method: 'POST' }),
   setSchedule: async (id: string, schedule: Partial<BackupSchedule>): Promise<BackupSchedule> =>

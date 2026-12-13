@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { BackupScheduleSchema } from '../backups/service.js';
+import { BackupScheduleSchema, CreateBackupSchema, UpdateBackupNoteSchema } from '../backups/service.js';
 import { ArkModsSaveSchema } from '../games/ark/mods.js';
 import { WorkshopSaveSchema } from '../games/zomboid/workshop.js';
 import { NotificationSettingsSchema } from '../notify/service.js';
@@ -27,7 +27,9 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'POST /api/servers/:serverId/version': VersionChangeSchema,
   'PATCH /api/servers/:serverId/properties': PropertiesPatchSchema,
   'PUT /api/servers/:serverId/properties/entries': PropertiesEntriesPatchSchema,
+  'POST /api/servers/:serverId/backups': CreateBackupSchema,
   'PATCH /api/servers/:serverId/backups/schedule': BackupScheduleSchema,
+  'PATCH /api/servers/:serverId/backups/:backupId': UpdateBackupNoteSchema,
   'POST /api/servers/:serverId/players/whitelist': WhitelistBodySchema,
   'POST /api/servers/:serverId/players/whitelist-enabled': WhitelistEnabledBodySchema,
   'POST /api/servers/:serverId/players/ops': OpBodySchema,
