@@ -72,7 +72,7 @@ describe('the overview of a server', () => {
     await user.click(within(header).getByRole('button', { name: 'More actions' }));
     // the list is rendered at the end of the document, not inside the header
     const menu = screen.getByRole('menu', { name: 'More actions' });
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Restart', 'Force stop']);
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Restart', 'Clone server', 'Force stop']);
     await user.click(within(menu).getByRole('menuitem', { name: 'Restart' }));
     await waitFor(() => expect(api.callsTo('POST /api/servers/srv-1/restart')).toHaveLength(1));
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();

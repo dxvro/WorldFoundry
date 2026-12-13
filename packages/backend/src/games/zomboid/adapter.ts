@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import dgram from 'node:dgram';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -129,6 +129,33 @@ export class ZomboidAdapter implements GameAdapter {
 
   constructor(private readonly options: ZomboidAdapterOptions) {
     this.platform = options.platform ?? process.platform;
+  }
+
+  // Server/ holds the settings; db/ the accounts of the players (the administrator is created again at the start)
+  withoutWorld(_server: Server, dir: string): { leaveOut: string[]; keep: string[] } {
+    return { leaveOut: [path.join(dataDir(dir), 'Saves'), path.join(dataDir(dir), 'db')], keep: [] };
+  }
+
+  async afterClone(clone: Server, dir: string): Promise<void> {
+    const settings = parseZomboidSettings(clone);
+    const file = iniFile(dir, settings.profile);
+    const current = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return '';
+      throw error;
+    });
+    const values = readIniValues(current);
+    const id = (): string => String(randomInt(1, 1_000_000_000));
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(
+      file,
+      setIniValues(current, {
+        DefaultPort: String(clone.port),
+        UDPPort: String(settings.udpPort),
+        // the game tells servers apart by these two numbers; with the same ones, a player would share one character
+        ...(values.has('ServerPlayerID') ? { ServerPlayerID: id() } : {}),
+        ...(values.has('ResetID') ? { ResetID: id() } : {}),
+      }),
+    );
   }
 
   // Server/ (settings), Saves/ (the world) and db/ (players) belong together; the game has no "pause saving",

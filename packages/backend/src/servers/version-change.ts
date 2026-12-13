@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { lstatSync } from 'node:fs';
-import { copyFile, cp, lstat, readFile, readdir } from 'node:fs/promises';
+import { cp, lstat, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { BackupService } from '../backups/service.js';
@@ -21,7 +21,7 @@ import { msg, type Msg, type MessageRef } from '../messages.js';
 import { getLoaderProfile } from '../mods/profile.js';
 import type { ModService } from '../mods/service.js';
 import type { ProcessManager } from '../process/manager.js';
-import { loadProperties, saveProperties } from '../properties/store.js';
+import { moveProperties } from '../properties/move-ports.js';
 import { compareWorldToTarget } from '../worldio/data-versions.js';
 import { parseLevelDat } from '../worldio/level-dat.js';
 import { ServerNameSchema, stripControlChars } from './schemas.js';
@@ -241,7 +241,7 @@ export class VersionChangeService {
             }
           });
           const port = (await this.row(id)).port;
-          await this.adjustProperties(sourceDir, targetDir, source.port, port).catch(() => warnings.push(msg('VERSION_COPY_WARN_ITEM', { item: 'server.properties' })));
+          await moveProperties(sourceDir, targetDir, source.port, port).catch(() => warnings.push(msg('VERSION_COPY_WARN_ITEM', { item: 'server.properties' })));
           // the copied mod files become the mod list of the new server, adapted to its version before it is installed
           job.phase = 'mods';
           mods = await this.adaptMods(id, source.loader);
@@ -272,26 +272,6 @@ export class VersionChangeService {
       out.push({ name, abs: path.join(sourceDir, name) });
     }
     return out;
-  }
-
-  // The copy gets its own port: server-port and query.port follow it, and rcon.port keeps its distance to the game port
-  private async adjustProperties(sourceDir: string, targetDir: string, oldPort: number, newPort: number): Promise<void> {
-    const { doc, exists } = await loadProperties(targetDir);
-    if (!exists) {
-      if ((await lstat(path.join(sourceDir, 'server.properties')).catch(() => null)) !== null) await copyFile(path.join(sourceDir, 'server.properties'), path.join(targetDir, 'server.properties'));
-      else return;
-    }
-    const shift = (key: string): void => {
-      const raw = doc.get(key);
-      const value = raw === undefined ? NaN : Number(raw.trim());
-      if (!Number.isInteger(value)) return;
-      const moved = value + (newPort - oldPort);
-      if (moved >= 1 && moved <= 65535) doc.set(key, String(moved));
-    };
-    doc.set('server-port', String(newPort));
-    shift('query.port');
-    shift('rcon.port');
-    await saveProperties(targetDir, doc);
   }
 
   // ---- checks --------------------------------------------------------------------------------

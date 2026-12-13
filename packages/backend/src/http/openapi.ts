@@ -8,6 +8,7 @@ import { BanBodySchema, IpBanBodySchema, OpBodySchema, WhitelistBodySchema, Whit
 import { PropertiesEntriesPatchSchema } from '../properties/catalog.js';
 import { PropertiesPatchSchema } from '../properties/typed.js';
 import { CreateServerSchema, ProgramUpdateSchema, UpdateServerSchema } from '../servers/schemas.js';
+import { CloneServerSchema } from '../servers/clone.js';
 import { VersionChangeSchema } from '../servers/version-change.js';
 import { ModpackUpdateSchema } from '../modpacks/update.js';
 import { GuestPasswordSchema, LoginSchema, OwnPasswordSchema, TotpDisableSchema, TotpEnableSchema, TotpSetupSchema, PasswordChangeSchema, PUBLIC_ROUTES, SESSION_COOKIE } from './auth.js';
@@ -27,6 +28,7 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'POST /api/servers': CreateServerSchema,
   'PATCH /api/servers/:serverId': UpdateServerSchema,
   'POST /api/servers/:serverId/update': ProgramUpdateSchema,
+  'POST /api/servers/:serverId/clone': CloneServerSchema,
   'POST /api/servers/:serverId/version': VersionChangeSchema,
   'POST /api/servers/:serverId/modpack/preview': ModpackUpdateSchema,
   'POST /api/servers/:serverId/modpack/update': ModpackUpdateSchema,

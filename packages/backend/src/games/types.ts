@@ -208,6 +208,11 @@ export interface GameAdapter {
 
   // The folders a backup holds
   backupLayout(server: Server, dir: string): Promise<BackupLayout>;
+  // A copy of a server without its world (servers/clone.ts): what is left out and what inside it stays anyway, as
+  // absolute paths. Absent: the worlds of the backup layout
+  withoutWorld?(server: Server, dir: string): { leaveOut: string[]; keep: string[] };
+  // After the files of a copied server are in place: what depends on its ports or must be its own
+  afterClone?(clone: Server, dir: string, source: { server: Server; dir: string }): Promise<void>;
   // Taking over a world from an uploaded file (worldio/game-world.ts); absent: the game has no world import of its own
   readonly worldImport?: WorldImportSupport;
   // Mods the user uploads as files (games/custom-mods.ts); absent: the game takes none

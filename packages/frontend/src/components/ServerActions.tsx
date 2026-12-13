@@ -1,4 +1,4 @@
-import { Download, Play, RotateCw, Skull, Square, X } from 'lucide-react';
+import { Copy, Download, Play, RotateCw, Skull, Square, X } from 'lucide-react';
 import { useCallback, useState, type ReactNode } from 'react';
 import { renderOptionalRef, useI18n, type Dictionary } from '../i18n';
 import type { MessageRef } from '@worldfoundry/backend/contract';
@@ -7,8 +7,10 @@ import { serversApi, systemApi } from '../lib/endpoints';
 import { installMajorFor } from '../lib/java';
 import { serverPath, Link } from '../lib/router';
 import type { RuntimeStatus, ServerView } from '../lib/types';
+import { useAuth } from '../auth/AuthProvider';
+import { CloneServerDialog } from './CloneServerDialog';
 import { Dialog } from './Dialog';
-import { MoreMenu } from './MoreMenu';
+import { MoreMenu, type MoreMenuItem } from './MoreMenu';
 import { JavaProgress } from './JavaProgress';
 import { Button, ErrorNotice, Notice } from './ui';
 
@@ -62,17 +64,19 @@ export function useServerActions(serverId: string): ActionState {
 }
 
 interface ActionBarProps {
-  server: Pick<ServerView, 'id' | 'name' | 'installState'>;
+  server: Pick<ServerView, 'id' | 'name' | 'installState' | 'game'>;
   status: Pick<RuntimeStatus, 'state'>;
   actions: ActionState;
   compact?: boolean;
-  // one main button (start, stop or cancel); restart and force stop go into a "…" menu
+  // one main button (start, stop or cancel); restart, force stop and cloning go into a "…" menu
   menu?: boolean;
 }
 
 export function ActionBar({ server, status, actions, compact = false, menu = false }: ActionBarProps): ReactNode {
   const { t } = useI18n();
+  const { isOwner } = useAuth();
   const [confirmKill, setConfirmKill] = useState(false);
+  const [cloning, setCloning] = useState(false);
   const { busy, run } = actions;
   const { state } = status;
   const installed = server.installState === 'installed';
@@ -80,6 +84,8 @@ export function ActionBar({ server, status, actions, compact = false, menu = fal
   const preparing = state === 'preparing';
   const size = compact ? 'sm' : 'md';
   const labels = t.overview.actions;
+  // a copy is a new server: only the owner creates servers
+  const cloneItems: MoreMenuItem[] = isOwner && installed ? [{ label: labels.clone, icon: Copy, onSelect: () => setCloning(true) }] : [];
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -102,6 +108,7 @@ export function ActionBar({ server, status, actions, compact = false, menu = fal
             size={size}
             items={[
               { label: labels.restart, icon: RotateCw, disabled: state === 'stopping' || busy !== null, onSelect: () => void run('restart') },
+              ...cloneItems,
               { label: labels.kill, icon: Skull, danger: true, disabled: busy !== null, onSelect: () => setConfirmKill(true) },
             ]}
           />
@@ -118,7 +125,10 @@ export function ActionBar({ server, status, actions, compact = false, menu = fal
             {labels.kill}
           </Button>
         </>
+      ) : menu && cloneItems.length > 0 ? (
+        <MoreMenu label={t.common.moreActions} size={size} items={cloneItems} />
       ) : null}
+      {cloning ? <CloneServerDialog server={server} offline={!active} onClose={() => setCloning(false)} /> : null}
       <Dialog
         open={confirmKill}
         title={labels.killConfirmTitle(server.name)}

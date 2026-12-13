@@ -18,6 +18,7 @@ import { rethrowFsError } from '../../mods/fs-errors.js';
 import { buildJavaArgs } from '../../process/command.js';
 import { EULA_URL, writeEulaFile } from '../../process/eula.js';
 import { classifyLine, parseMinecraftPlayerCount } from '../../process/patterns.js';
+import { moveProperties } from '../../properties/move-ports.js';
 import { loadProperties, saveProperties } from '../../properties/store.js';
 import { DEFAULT_PORT, readTyped } from '../../properties/typed.js';
 import { gameDefinition } from '../registry.js';
@@ -69,6 +70,10 @@ export class MinecraftAdapter implements GameAdapter {
 
   backupLayout(_server: Server, dir: string): Promise<BackupLayout> {
     return minecraftLayout(dir);
+  }
+
+  afterClone(clone: Server, dir: string, source: { server: Server; dir: string }): Promise<void> {
+    return moveProperties(source.dir, dir, source.server.port, clone.port);
   }
 
   classifyLine(line: string): ReturnType<typeof classifyLine> {

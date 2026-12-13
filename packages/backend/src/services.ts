@@ -15,6 +15,7 @@ import { EventBus } from './events/bus.js';
 import { Auth, type LoginLimiter } from './http/auth.js';
 import type { ScryptCost } from './auth/password.js';
 import { LoaderCatalog } from './installer/catalog.js';
+import { CloneService } from './servers/clone.js';
 import { VersionChangeService } from './servers/version-change.js';
 import { ModUpdateWatch } from './mods/update-watch.js';
 import { createInstallerRunner, type InstallerRunner } from './installer/runner.js';
@@ -191,6 +192,7 @@ export interface Services {
   install: InstallService;
   servers: ServerService;
   versions: VersionChangeService;
+  clones: CloneService;
   modWatch: ModUpdateWatch;
   properties: PropertiesService;
   players: PlayersService;
@@ -546,6 +548,19 @@ export function createServices(options: ServiceOptions): Services {
     maxUploadBytes: (config.importMaxMb ?? DEFAULT_IMPORT_MAX_MB) * 1024 * 1024,
     ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
   });
+  const clones = new CloneService({
+    db,
+    serversDir: config.serversDir,
+    lock,
+    bus,
+    games,
+    install,
+    manager,
+    backups,
+    isBusy: (id) => versions.isBusy(id) || modpackUpdates.isBusy(id) || imports.isBusy(id) || gameWorlds.isBusy(id),
+    logger,
+    ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
+  });
   const idleStop = new IdleStopService({
     db,
     manager,
@@ -642,5 +657,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, restart, auth, users, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, customMods };
+  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, restart, auth, users, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, customMods };
 }

@@ -13,6 +13,8 @@ import type {
   RemoteFetchJob,
   VersionChangeMode,
   VersionChangePreview,
+  CloneJob,
+  ClonePreview,
   VersionJob,
   AuthStatus,
   GuestServerView,
@@ -241,6 +243,12 @@ export const serversApi = {
   iconUrl: (id: string, version: number | string = 0): string => `${server(id)}/icon?v=${enc(String(version))}`,
   setIcon: (id: string, png: Blob): Promise<{ restartRequired: boolean }> => request(`${server(id)}/icon`, { method: 'PUT', raw: { data: png, type: 'image/png' } }),
   removeIcon: (id: string): Promise<{ restartRequired: boolean }> => request(`${server(id)}/icon`, { method: 'DELETE' }),
+  clonePreview: async (id: string, signal?: AbortSignal): Promise<ClonePreview> =>
+    (await request<{ preview: ClonePreview }>(`${server(id)}/clone/preview`, signal === undefined ? {} : { signal })).preview,
+  clone: async (id: string, input: { name: string; world: boolean }): Promise<CloneJob> =>
+    (await request<{ job: CloneJob }>(`${server(id)}/clone`, { method: 'POST', body: input })).job,
+  cloneJob: async (id: string, signal?: AbortSignal): Promise<CloneJob | null> =>
+    (await request<{ job: CloneJob | null }>(`${server(id)}/clone/job`, signal === undefined ? {} : { signal })).job,
   versionPreview: async (id: string, mcVersion: string, signal?: AbortSignal): Promise<VersionChangePreview> =>
     (await request<{ preview: VersionChangePreview }>(`${server(id)}/version/preview`, { query: { mcVersion }, ...(signal === undefined ? {} : { signal }) })).preview,
   changeVersion: async (id: string, input: { mcVersion: string; mode: VersionChangeMode; name?: string }): Promise<VersionJob> =>

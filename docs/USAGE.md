@@ -65,6 +65,16 @@ When a game gets a patch, players update through Steam and can often no longer j
 - Mods and mod frameworks (BepInEx, SML, ArkApi) stay installed, but may need a version for the new game build.
 - The page shows the installed Steam build and when it was updated. WorldFoundry does not ask Steam for news in the background; an update without anything new only checks the files. For Terraria, **Check for an update** compares with terraria.org.
 
+### Cloning a server
+
+The "…" menu beside the start button has **Clone server** (owner only, for every game): a second server with the same files, settings, passwords and mods, for example to try out new mods without touching the real world. Stop the server first; it can be started again as soon as the copy is done.
+
+- The copy gets free ports of its own, also for query, RCON and the like. Forward them in the router if friends should join it.
+- Automatic start, planned restarts, the stop when empty and planned backups are switched off in the copy. Backups stay with the original.
+- Without **Copy the world too**, the new server starts with a new world; the configuration and the mods come along. Satisfactory keeps the settings of a running game inside the save game, so those start anew as well. On Windows all Satisfactory servers of one account share the folder with the save games.
+- Logs, crash reports and temporary files are left out, and so are links that lead out of the server folder: both servers would write to the same files.
+- If something goes wrong, nothing of the copy stays. On btrfs and XFS the copy shares its space with the original until files change.
+
 ### Supported loaders
 
 | Loader   | Source                                                             | Download verification                  | Installation                                |

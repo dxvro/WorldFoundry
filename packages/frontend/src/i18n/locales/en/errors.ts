@@ -337,6 +337,9 @@ export const errors = {
         : `The world was last saved by Minecraft ${p.world}. It cannot be moved to the older version ${p.target}: Minecraft would damage it.`,
     VERSION_UNCHANGED: 'The server already runs this Minecraft version.',
     VERSION_CHANGE_MODPACK: 'The server was created from a modpack. The modpack decides its Minecraft version; install a newer version of the modpack as a new server instead.',
+    CLONE_IN_PROGRESS: 'This server is already being copied.',
+    CLONE_STOPPED: 'The copy was stopped because WorldFoundry is shutting down.',
+    SERVER_BUSY: 'Another task is changing this server right now. Please try again when it has ended.',
     VERSION_CHANGE_IN_PROGRESS: 'A version change of this server is already running.',
     DISK_FULL: (p: Details) => {
       const needed = num(p.neededMb);

@@ -127,6 +127,7 @@ export type {
 export type { InstallMode, LatestRelease, SelfUpdateResult, UpdateHistoryEntry, UpdatePhase, UpdateProgress } from '@worldfoundry/backend/contract';
 export type { NotificationEvent, NotificationFormat, NotificationLastResult, NotificationTargetInput, NotificationTargetUpdate, NotificationTargetView } from '@worldfoundry/backend/contract';
 export type { RemoteArchive, RemoteCopies, RemoteFetchJob, RemoteServerCopies } from '@worldfoundry/backend/contract';
+export type { CloneJob, ClonePreview } from '@worldfoundry/backend/contract';
 export type { ProgramUpdateInfo } from '@worldfoundry/backend/contract';
 export type { ModCompatibility, ModUpdateSummary, ModVersionAdjustment, VersionChangeMode, VersionChangePreview, VersionChangeResult, VersionJob } from '@worldfoundry/backend/contract';
 export type { AuthRole, GuestServerView } from '@worldfoundry/backend/contract';

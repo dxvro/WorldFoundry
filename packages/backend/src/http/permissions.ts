@@ -62,7 +62,14 @@ const UNRESTRICTED_READ_ROUTES: ReadonlySet<string> = new Set(['GET /api/system/
 const SERVER_SCOPE = '/api/servers/:serverId';
 // deleting a server, and own mod files: a file uploaded as a mod is a program that runs with the server, unlike the
 // mods of Modrinth, CurseForge, Thunderstore or the Steam Workshop
-const OWNER_ONLY_SERVER_ROUTES: ReadonlySet<string> = new Set([`DELETE ${SERVER_SCOPE}`, `POST ${SERVER_SCOPE}/custom-mods`]);
+const OWNER_ONLY_SERVER_ROUTES: ReadonlySet<string> = new Set([
+  `DELETE ${SERVER_SCOPE}`,
+  `POST ${SERVER_SCOPE}/custom-mods`,
+  // a copy is a new server
+  `POST ${SERVER_SCOPE}/clone`,
+  `GET ${SERVER_SCOPE}/clone/preview`,
+  `GET ${SERVER_SCOPE}/clone/job`,
+]);
 
 export function isServerRoute(routeUrl: string): boolean {
   return routeUrl === SERVER_SCOPE || routeUrl.startsWith(`${SERVER_SCOPE}/`);

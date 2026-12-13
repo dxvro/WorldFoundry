@@ -264,6 +264,12 @@ export class SevenDaysAdapter implements GameAdapter {
     };
   }
 
+  // the admins, the whitelist and the bans lie beside the saves
+  withoutWorld(_server: Server, dir: string): { leaveOut: string[]; keep: string[] } {
+    const saves = path.join(dataDir(dir), 'Saves');
+    return { leaveOut: [saves, path.join(dataDir(dir), 'GeneratedWorlds')], keep: [path.join(saves, 'serveradmin.xml')] };
+  }
+
   // Saves holds the games and serveradmin.xml, GeneratedWorlds the random worlds; serverconfig.xml is the configuration
   async backupLayout(_server: Server, dir: string): Promise<BackupLayout> {
     return {

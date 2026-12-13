@@ -154,6 +154,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     };
     // a restored database copy holds sealed game passwords; open them before any adapter or autostart reads them
     await recover('Game passwords from a restored database copy were decrypted', () => unsealGameSettings(db, services.secrets, app.log));
+    await recover('Unfinished copies of servers were removed', () => services.clones.recoverInterrupted());
     await recover('Interrupted installations were marked as failed', () => services.install.recoverInterrupted());
     await recover('Incomplete Java runtimes were removed', () => services.java.cleanup());
     await recover('Interrupted backups were marked as failed', () => services.backups.recoverInterrupted());
@@ -199,6 +200,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     services.notify.stop();
     services.update.stop();
     await services.manager.shutdown(config.stopTimeoutMs + 15_000);
+    await services.clones.shutdown();
     await services.exports.shutdown();
     await services.imports.shutdown();
     await services.remoteCopies.shutdown();

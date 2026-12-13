@@ -1,4 +1,4 @@
-import { access, mkdir } from 'node:fs/promises';
+import { access, copyFile, mkdir, rename } from 'node:fs/promises';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
@@ -232,6 +232,17 @@ export class SatisfactoryAdapter implements GameAdapter {
         readiness: () => health(server.port),
       },
     };
+  }
+
+  // The game names the file with its settings and admin password after the game port. On Windows all servers share
+  // one folder for it, so the file of the original stays.
+  async afterClone(clone: Server, dir: string, source: { server: Server; dir: string }): Promise<void> {
+    if (clone.port === source.server.port) return;
+    const file = (port: number): string => path.join(this.savedDir(dir), 'SaveGames', `ServerSettings.${port}.sav`);
+    const move = this.platform === 'win32' ? copyFile : rename;
+    await move(file(source.server.port), file(clone.port)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
   }
 
   // The save games and the server settings (ServerSettings.<port>.sav: name, passwords, certificate) belong together.

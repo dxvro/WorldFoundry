@@ -714,6 +714,27 @@ export interface VersionChangePreview {
 
 export type VersionChangeMode = 'in-place' | 'copy';
 
+// A running or finished copy of a whole server; `serverId` is the original
+export interface CloneJob {
+  serverId: string;
+  cloneId: string;
+  cloneName: string;
+  status: 'running' | 'done' | 'failed';
+  copiedBytes: number;
+  totalBytes: number;
+  warnings: string[];
+  warningRefs: MessageRef[];
+  error: string | null;
+  errorRef: MessageRef | null;
+}
+
+// What a copy would take: everything, the share of the world in it, and the free space (null: unknown)
+export interface ClonePreview {
+  totalBytes: number;
+  worldBytes: number;
+  freeBytes: number | null;
+}
+
 // A running or finished version change of a server (the server that was changed or copied)
 export interface VersionJob {
   serverId: string;

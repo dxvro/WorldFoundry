@@ -10,6 +10,7 @@ import { PropertiesPatchSchema } from '../../properties/typed.js';
 import { ProgramUpdateSchema } from '../../servers/schemas.js';
 import { CreateServerSchema, UpdateServerSchema } from '../../servers/service.js';
 import { MAX_ICON_BYTES } from '../../servers/icon.js';
+import { CloneServerSchema } from '../../servers/clone.js';
 import { VersionChangeSchema, VersionPreviewQuerySchema } from '../../servers/version-change.js';
 import { AppError } from '../errors.js';
 import { seesServer, type Principal } from '../permissions.js';
@@ -22,7 +23,7 @@ const commandBody = z.object({ command: z.string() });
 const historyQuery = z.object({ limit: z.coerce.number().int().min(1).max(2000).default(500) });
 
 export function registerServerRoutes(app: FastifyInstance, { services, config }: AppContext): void {
-  const { servers, manager, install, properties, versions } = services;
+  const { servers, manager, install, properties, versions, clones } = services;
 
   // an account limited to some servers sees only those
   const visibleTo = <T extends { id: string }>(request: FastifyRequest, list: T[]): T[] =>
@@ -126,6 +127,22 @@ export function registerServerRoutes(app: FastifyInstance, { services, config }:
   app.get('/api/servers/:serverId/version/job', async (request) => {
     const { serverId } = serverParams.parse(request.params);
     return { job: versions.job(serverId) };
+  });
+
+  // a second server from this one: what it would take, start it, and how far it is
+  app.get('/api/servers/:serverId/clone/preview', async (request) => {
+    const { serverId } = serverParams.parse(request.params);
+    return { preview: await clones.preview(serverId) };
+  });
+
+  app.post('/api/servers/:serverId/clone', async (request, reply) => {
+    const { serverId } = serverParams.parse(request.params);
+    return reply.status(202).send({ job: await clones.start(serverId, CloneServerSchema.parse(request.body)) });
+  });
+
+  app.get('/api/servers/:serverId/clone/job', async (request) => {
+    const { serverId } = serverParams.parse(request.params);
+    return { job: clones.job(serverId) };
   });
 
   app.get('/api/servers/:serverId/install-log', async (request) => {

@@ -172,6 +172,9 @@ const TEMPLATES = {
   // ---- change of the Minecraft version ----
   VERSION_COPY_WARN_ITEM: (p: { item: string }) => `"${p.item}" could not be copied to the new server.`,
   VERSION_CHANGE_FAILED_REASON: (p: { reason: Msg }) => `The version change failed: ${p.reason.text}`,
+  // ---- copy of a server ----
+  CLONE_WARN_LINKS: (p: { count: number }) => `${p.count} link(s) that lead out of the server folder were not copied.`,
+  CLONE_STOPPED: () => 'The copy was stopped because WorldFoundry is shutting down.',
   IMPORT_WARN_PROPERTIES: () => 'server.properties could not be imported.',
   IMPORT_WARN_MODLIST: () => 'The mod list could not be read.',
   IMPORT_WARN_MODLIST_REASON: (p: { reason: Msg }) => `The mod list could not be read: ${p.reason.text}`,

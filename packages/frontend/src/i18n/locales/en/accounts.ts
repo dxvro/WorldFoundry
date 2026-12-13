@@ -103,6 +103,7 @@ export const activity = {
     'POST /api/system/backup-target/copies/fetch': 'Brought a backup back from the backup target',
     'POST /api/system/backup-target/copies/database': 'Brought a database copy back from the backup target',
     'POST /api/servers/:serverId/update': 'Updated the server program',
+    'POST /api/servers/:serverId/clone': 'Cloned a server',
     'POST /api/servers/:serverId/version': 'Changed the game version',
     'POST /api/servers/:serverId/backups': 'Made a backup',
     'POST /api/servers/:serverId/backups/:backupId/restore': 'Restored a backup',

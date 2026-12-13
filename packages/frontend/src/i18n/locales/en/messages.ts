@@ -146,6 +146,8 @@ export const messages: MessageTexts = {
   IMPORT_ANNOUNCE_FAILED: (p) => `World import failed, the previous world is kept: ${p.reason}`,
   IMPORT_WARN_SINGLEPLAYER: 'The singleplayer save was imported as player data of the server.',
   IMPORT_WARN_ITEM: (p) => `"${p.item}" could not be imported.`,
+  CLONE_WARN_LINKS: (p) => `${p.count} link(s) that lead out of the server folder were not copied.`,
+  CLONE_STOPPED: 'The copy was stopped because WorldFoundry is shutting down.',
   VERSION_COPY_WARN_ITEM: (p) => `"${p.item}" could not be copied to the new server.`,
   VERSION_CHANGE_FAILED_REASON: (p) => `The version change failed: ${p.reason}`,
   IMPORT_WARN_PROPERTIES: 'server.properties could not be imported.',

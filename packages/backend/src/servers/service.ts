@@ -9,6 +9,7 @@ import { servers, type Server } from '../db/schema.js';
 import type { BackupDisposal, BackupService } from '../backups/service.js';
 import type { EventBus } from '../events/bus.js';
 import type { GameAdapters } from '../games/adapters.js';
+import { nextMinecraftPort } from '../games/ports.js';
 import { assertGameAvailable, isGameId } from '../games/registry.js';
 import { supportsPlayerCount } from '../games/types.js';
 import { AppError } from '../http/errors.js';
@@ -31,7 +32,6 @@ export { CreateServerSchema, MIN_RAM_MB, UpdateServerSchema };
 export type { CreateServerInput, ServerDto, UpdateServerInput };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DEFAULT_PORT_START = 25565;
 
 export interface ServerServiceOptions {
   db: Db;
@@ -113,13 +113,6 @@ export class ServerService {
     }
   }
 
-  private async nextFreePort(): Promise<number> {
-    const used = new Set((await this.options.db.select({ port: servers.port }).from(servers)).map((row) => row.port));
-    let port = DEFAULT_PORT_START;
-    while (used.has(port)) port++;
-    return port;
-  }
-
   // A server of another game than Minecraft: the adapter checks the request and fills the row.
   async createForGame(raw: unknown): Promise<ServerDto> {
     const gameId = (raw as { game?: unknown } | null)?.game;
@@ -164,7 +157,7 @@ export class ServerService {
       const requestedLoaderVersion = pack === null ? (input.loaderVersion ?? null) : pack.target.loaderVersion;
 
       const plan = await this.options.catalog.resolve(loader, mcVersion, requestedLoaderVersion);
-      const port = input.port ?? (await this.nextFreePort());
+      const port = input.port ?? nextMinecraftPort(await this.options.db.select().from(servers));
       const now = new Date();
       await this.options.db.transaction((tx) =>
         tx.insert(servers).values({
