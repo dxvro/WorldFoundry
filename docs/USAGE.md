@@ -11,6 +11,7 @@ This page describes the web interface and how servers are created, installed and
 
 - [Web interface](#web-interface)
 - [Creating, installing and starting servers](#creating-installing-and-starting-servers)
+  - [Updating a game server](#updating-a-game-server)
   - [Supported loaders](#supported-loaders)
   - [Java detection](#java-detection)
   - [Automatic Java installation](#automatic-java-installation)
@@ -54,6 +55,15 @@ SteamCMD is downloaded from Valve on first use and always logs in anonymously. O
 4. At start, a mod update check is triggered in the background (not for Vanilla). The result arrives as the event `mods.updates` and never blocks the start.
 5. On Linux, a server with a memory or CPU limit (Settings, "Memory and CPU limits") runs in its own control group; the console names the limits at start, and Usage and the server's Overview tab reflect active limits alongside Java heap maximums. See [Configuration](CONFIGURATION.md#memory-and-cpu-limits-per-server).
 6. **Stop when empty** (Settings, "Restarts and limits"): optionally stops a server cleanly once it has been online with zero players for 5 to 1440 minutes. For console-counted games (Minecraft, Project Zomboid, Terraria), WorldFoundry confirms the count with the server itself before stopping; unknown player counts never stop a server, and running backups, planned restart countdowns or imports finish first.
+
+### Updating a game server
+
+When a game gets a patch, players update through Steam and can often no longer join a server with the old version. For all games except Minecraft (which [changes its version](API.md#changing-the-minecraft-version) instead), Settings > **Update the server** brings the installed program to the newest version: stop the server, leave **Create a backup of the world and the settings first** switched on, and start the update. The progress and the log appear at the top of the page, as during the installation.
+
+- Worlds, settings files, ports, passwords and mods stay. They lie outside the program folder `server/` or under names that Steam does not know; SteamCMD only replaces files of the game itself. A file of the game that you changed by hand (for example a start script in `server/`) is replaced. Settings files the interface offers are compared after the update and written back if anything changed them.
+- If the backup fails, the update does not start. If the update fails before it changed the program (Steam not reachable, for instance), the server can still be started; if it stopped halfway, **Start the installation again** repairs the installation in the same folder.
+- Mods and mod frameworks (BepInEx, SML, ArkApi) stay installed, but may need a version for the new game build.
+- The page shows the installed Steam build and when it was updated. WorldFoundry does not ask Steam for news in the background; an update without anything new only checks the files. For Terraria, **Check for an update** compares with terraria.org.
 
 ### Supported loaders
 

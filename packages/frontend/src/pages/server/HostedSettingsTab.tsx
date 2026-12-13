@@ -9,6 +9,7 @@ import { serversApi } from '../../lib/endpoints';
 import type { RuntimeStatus, ServerView } from '../../lib/types';
 import { useLive } from '../../live/LiveProvider';
 import { DeleteServerSection } from './DeleteServerSection';
+import { GameUpdateSection } from './GameUpdateSection';
 
 const runningStates: ReadonlySet<string> = new Set(['preparing', 'starting', 'online', 'stopping']);
 
@@ -75,6 +76,7 @@ export function HostedSettingsTab({ server, status, game }: { server: ServerView
           </Button>
         </div>
       </Section>
+      <GameUpdateSection server={server} status={status} />
       <RuntimeSettingsSection server={server} />
       <DeleteServerSection server={server} status={status} />
     </div>

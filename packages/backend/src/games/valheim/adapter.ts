@@ -12,6 +12,7 @@ import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema, stripControlChars } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
+import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
@@ -113,6 +114,7 @@ export interface ValheimAdapterOptions {
 
 export class ValheimAdapter implements GameAdapter {
   readonly definition = gameDefinition('valheim');
+  readonly programUpdate = steamProgramUpdate(VALHEIM_APP_ID, binaryDir, (dir) => [this.executable(dir)]);
   readonly playerCount = 'poll' as const;
   readonly worldImport = valheimWorldImport;
   // the server reads no console input; SIGINT makes it save the world and quit

@@ -14,6 +14,7 @@ import type { SteamCmd } from '../../steam/steamcmd.js';
 import type { Rcon } from '../ark/adapter.js';
 import { ensureProton, installedProton, protonVersion, requireVulkanLoader, wineLaunch } from '../asa/proton.js';
 import { takenPorts } from '../ports.js';
+import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, allocateSingle, exists, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
@@ -107,6 +108,7 @@ export interface VRisingAdapterOptions {
 
 export class VRisingAdapter implements GameAdapter {
   readonly definition = gameDefinition('vrising');
+  readonly programUpdate = steamProgramUpdate(VRISING_APP_ID, binaryDir, (dir) => [this.executable(dir)]);
   readonly playerCount = 'poll' as const;
   readonly worldImport = vrisingWorldImport;
   // the server reads no console input; it saves on its own every two minutes (AutoSaveInterval)

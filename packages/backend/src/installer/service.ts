@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
-import { appendFile, mkdir, rename, rm } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { ProgramUpdateInfo } from '../contract.js';
 import type { Db } from '../db/client.js';
 import type { InstallState } from '../db/enums.js';
 import { servers, type Server } from '../db/schema.js';
@@ -15,6 +16,21 @@ import { INSTALL_LOG_FILE, countLogLines } from './install-log.js';
 
 export { INSTALL_LOG_FILE };
 const MAX_ERROR_LENGTH = 3000;
+const CHECK_TIMEOUT_MS = 20_000;
+
+interface SavedFile {
+  file: string;
+  content: Buffer;
+}
+
+async function readFiles(paths: readonly string[]): Promise<SavedFile[]> {
+  const files: SavedFile[] = [];
+  for (const file of paths) {
+    const content = await readFile(file).catch(() => null);
+    if (content !== null) files.push({ file, content });
+  }
+  return files;
+}
 
 export interface InstallServiceOptions {
   db: Db;
@@ -23,6 +39,8 @@ export interface InstallServiceOptions {
   bus: EventBus;
   games: GameAdapters;
   guard: ServerRuntimeGuard;
+  // a backup of the world and the configuration before an update; called while the server lock is held
+  safetyBackup?: (serverId: string, note: Msg) => Promise<unknown>;
   logger?: Logger;
 }
 
@@ -96,6 +114,14 @@ export class InstallService {
 
   // Validates and queues the job; the installation itself runs in the background.
   async enqueue(serverId: string, options: { checkJava: boolean }): Promise<void> {
+    await this.queue(
+      serverId,
+      () => this.validate(serverId, options),
+      () => this.execute(serverId),
+    );
+  }
+
+  private async queue(serverId: string, validate: () => Promise<void>, execute: () => Promise<void>): Promise<void> {
     if (this.jobs.has(serverId)) throw new AppError(409, 'INSTALL_IN_PROGRESS', 'The installation is already running.');
     // reserved before the first await, so a concurrent call cannot pass the same checks
     let release: () => void = () => undefined;
@@ -107,9 +133,9 @@ export class InstallService {
     );
     let queued = false;
     try {
-      await this.validate(serverId, options);
+      await validate();
       const job: Promise<void> = this.options.lock
-        .run(serverId, () => this.execute(serverId))
+        .run(serverId, execute)
         .catch((error: unknown) => this.logger.error({ err: error, serverId }, 'Installation: unexpected error'))
         .finally(() => {
           if (this.jobs.get(serverId) === job) this.jobs.delete(serverId);
@@ -137,6 +163,114 @@ export class InstallService {
     } finally {
       if (this.jobs.get(serverId) === job) this.jobs.delete(serverId);
       release();
+    }
+  }
+
+  // What is installed and whether an update in place is possible; `check` also asks the publisher for the newest version
+  // where that is cheap (Terraria).
+  async programInfo(serverId: string, check: boolean): Promise<ProgramUpdateInfo> {
+    const server = await this.row(serverId);
+    const support = this.options.games.forServer(server).programUpdate;
+    if (support === undefined) return { supported: false, version: null, updatedAt: null, canCheck: false, latest: null };
+    const installed = await support.installed(server, this.serverDir(serverId));
+    const latest = check && support.latest !== undefined ? await support.latest(AbortSignal.any([this.abort.signal, AbortSignal.timeout(CHECK_TIMEOUT_MS)])) : null;
+    return { supported: true, version: installed.version, updatedAt: installed.updatedAt?.toISOString() ?? null, canCheck: support.latest !== undefined, latest };
+  }
+
+  // Updates the program of an installed server in its folder: an optional backup first, then the installation of the
+  // game runs again over the files. Runs in the background like an installation, with the same progress and log.
+  async update(serverId: string, options: { backup: boolean }): Promise<void> {
+    await this.queue(
+      serverId,
+      () => this.validateUpdate(serverId),
+      () => this.executeUpdate(serverId, options),
+    );
+  }
+
+  private async row(serverId: string): Promise<Server> {
+    const server = (await this.options.db.select().from(servers).where(eq(servers.id, serverId)))[0];
+    if (server === undefined) throw notFound();
+    return server;
+  }
+
+  private async validateUpdate(serverId: string): Promise<void> {
+    const server = await this.row(serverId);
+    const adapter = this.options.games.forServer(server);
+    if (adapter.programUpdate === undefined) {
+      throw new AppError(409, 'UPDATE_NOT_SUPPORTED', 'This game has no update in place. A Minecraft server is moved to another version in its configuration.');
+    }
+    if (this.options.guard.isRunning(serverId)) throw new AppError(409, 'SERVER_RUNNING', 'The server is running. Please stop it first before it is updated.');
+    if (server.installState === 'installing') throw new AppError(409, 'INSTALL_IN_PROGRESS', 'The installation is already running.');
+    if (server.installState !== 'installed') throw new AppError(409, 'SERVER_NOT_INSTALLED', 'The server is not installed yet.');
+    await adapter.validateInstall(server, { checkJava: false });
+  }
+
+  private async executeUpdate(serverId: string, options: { backup: boolean }): Promise<void> {
+    const server = (await this.options.db.select().from(servers).where(eq(servers.id, serverId)))[0];
+    if (server === undefined) return;
+    const adapter = this.options.games.forServer(server);
+    const support = adapter.programUpdate;
+    if (support === undefined) return;
+    const dir = this.serverDir(serverId);
+    const log = await LogFile.open(dir, this.options.bus, serverId);
+    log.write(`=== Update of ${adapter.installTitle(server)} started ===`);
+    // until the files are touched, a failure leaves the server exactly as it was
+    let untouched = true;
+    let files: SavedFile[] = [];
+    try {
+      // the state may have changed while the job waited for the lock (a planned start, a restore)
+      if (server.installState !== 'installed') throw new AppError(409, 'SERVER_NOT_INSTALLED', 'The server is not installed yet.');
+      if (this.options.guard.isRunning(serverId)) throw new AppError(409, 'SERVER_RUNNING', 'The server is running. Please stop it first before it is updated.');
+      await this.setState(serverId, 'installing', null);
+      if (options.backup && this.options.safetyBackup !== undefined) {
+        this.progress(serverId, 'backup', null, msg('INSTALL_STEP_BACKUP'));
+        log.write('Creating a backup before the update');
+        await this.options.safetyBackup(serverId, msg('BACKUP_NOTE_BEFORE_UPDATE'));
+      }
+      this.abort.signal.throwIfAborted();
+      files = await readFiles((adapter.configFiles?.(server, dir) ?? []).map((file) => file.file));
+      untouched = false;
+      const result = await adapter.install(server, {
+        dir,
+        signal: this.abort.signal,
+        log: (line) => log.write(line),
+        progress: (phase, percent, message) => this.progress(serverId, phase, percent, message),
+      });
+      await this.restoreFiles(files, serverId, log);
+      await this.setState(serverId, 'installed', null, result);
+      this.progress(serverId, 'done', 100, msg('INSTALL_DONE'));
+      log.write('=== Update finished ===');
+    } catch (error) {
+      const failure = this.describe(error);
+      this.logger.error({ err: error, serverId }, 'Update failed');
+      log.write(`ERROR: ${failure.text}`);
+      await this.restoreFiles(files, serverId, log);
+      // With a complete program the server stays installed and can be started; the error is shown next to the update.
+      // Otherwise the state is "failed", and the normal "try again" runs the installation over the same folder.
+      const usable = server.installState === 'installed' && (untouched || (await support.usable(dir).catch(() => false)));
+      await this.setState(serverId, usable ? 'installed' : server.installState === 'installed' ? 'failed' : server.installState, failure).catch((stateError: unknown) =>
+        this.logger.error({ err: stateError, serverId }, 'The failure status could not be saved'),
+      );
+    } finally {
+      await rm(path.join(dir, '.tmp'), { recursive: true, force: true }).catch(() => undefined);
+      await log.flush();
+    }
+  }
+
+  // The settings files belong to the user. No installation should touch them; should one do it anyway, they come back.
+  private async restoreFiles(files: readonly SavedFile[], serverId: string, log: LogFile): Promise<void> {
+    for (const { file, content } of files) {
+      const now = await readFile(file).catch(() => null);
+      if (now?.equals(content) === true) continue;
+      try {
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(`${file}.part`, content);
+        await rename(`${file}.part`, file);
+        log.write(`Kept the settings file ${path.basename(file)}`);
+      } catch (error) {
+        this.logger.error({ err: error, serverId, file }, 'A settings file could not be written back after the update');
+        log.write(`WARNING: the settings file ${path.basename(file)} could not be written back`);
+      }
     }
   }
 

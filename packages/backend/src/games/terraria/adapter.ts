@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { extractZip } from '../../archive/zip.js';
@@ -13,7 +13,7 @@ import { ServerNameSchema, stripControlChars } from '../../servers/schemas.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, exists, parseGameSettings, requireProgram, safeText } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, ProgramUpdateSupport, StartPlan, WorldImportSupport } from '../types.js';
 import { findFiles, moveInto, noWorld } from '../../worldio/game-world.js';
 
 // The official dedicated server comes as one zip per version from terraria.org; the list names the current one.
@@ -21,6 +21,7 @@ export const TERRARIA_LIST_URL = 'https://terraria.org/api/get/dedicated-servers
 export const terrariaDownloadUrl = (fileName: string): string => `https://terraria.org/api/download/pc-dedicated-server/${fileName}`;
 const TERRARIA_HOSTS = ['terraria.org'];
 export const DEFAULT_PORT = 7777;
+const versionOf = (fileName: string): string => /(\d+)\.zip$/.exec(fileName)?.[1] ?? '';
 
 export const binaryDir = (dir: string): string => path.join(dir, 'server');
 export const worldsDir = (dir: string): string => path.join(dir, 'worlds');
@@ -186,15 +187,30 @@ export class TerrariaAdapter implements GameAdapter {
     if (this.platform !== 'linux' && this.platform !== 'win32') throw new AppError(422, 'PLATFORM_UNSUPPORTED', 'The Terraria server runs on Windows and Linux only.');
   }
 
+  readonly programUpdate: ProgramUpdateSupport = {
+    installed: async (server, dir) => ({
+      version: parseTerrariaSettings(server).version || null,
+      updatedAt: (await stat(this.executable(dir)).catch(() => null))?.mtime ?? null,
+    }),
+    usable: (dir) => exists(this.executable(dir)),
+    latest: async (signal) => versionOf(await this.currentFile(signal)),
+  };
+
+  // the zip of the current version
+  private async currentFile(signal: AbortSignal): Promise<string> {
+    const response = await (this.options.fetch ?? fetch)(TERRARIA_LIST_URL, { signal }).catch(() => null);
+    const names: unknown = response?.ok === true ? await response.json().catch(() => null) : null;
+    const fileName = Array.isArray(names) ? names.find((name): name is string => typeof name === 'string' && /^terraria-server-\d{3,6}\.zip$/.test(name)) : undefined;
+    if (fileName === undefined) throw new AppError(502, 'UPSTREAM_UNREACHABLE', 'The list of Terraria servers on terraria.org could not be read.', undefined, { host: 'terraria.org' });
+    return fileName;
+  }
+
   // the newest server from the official list, unpacked for this platform into server/
   async install(server: Server, ctx: InstallContext): Promise<Partial<Server>> {
     const fetcher = this.options.fetch ?? fetch;
     ctx.progress('resolve', null, msg('INSTALL_STEP_RESOLVE'));
-    const response = await fetcher(TERRARIA_LIST_URL, { signal: ctx.signal }).catch(() => null);
-    const names: unknown = response?.ok === true ? await response.json().catch(() => null) : null;
-    const fileName = Array.isArray(names) ? names.find((name): name is string => typeof name === 'string' && /^terraria-server-\d{3,6}\.zip$/.test(name)) : undefined;
-    if (fileName === undefined) throw new AppError(502, 'UPSTREAM_UNREACHABLE', 'The list of Terraria servers on terraria.org could not be read.', undefined, { host: 'terraria.org' });
-    const version = /(\d+)\.zip$/.exec(fileName)?.[1] ?? '';
+    const fileName = await this.currentFile(ctx.signal);
+    const version = versionOf(fileName);
     ctx.log(`terraria.org: ${fileName}`);
     const tmp = path.join(this.options.tmpDir, `terraria-${server.id}`);
     await rm(tmp, { recursive: true, force: true });
@@ -216,8 +232,27 @@ export class TerrariaAdapter implements GameAdapter {
       const top = (await readdir(unpacked))[0];
       const source = top === undefined ? null : path.join(unpacked, top, this.platform === 'win32' ? 'Windows' : 'Linux');
       if (source === null || !(await exists(source))) throw new AppError(502, 'SERVER_FILES_MISSING', 'The download from terraria.org does not contain the server for this system.');
-      await rm(binaryDir(ctx.dir), { recursive: true, force: true });
-      await cp(source, binaryDir(ctx.dir), { recursive: true });
+      // copied next to the old program and swapped at the end, so a failed update leaves the old version as it was
+      const next = `${binaryDir(ctx.dir)}.new`;
+      const old = `${binaryDir(ctx.dir)}.old`;
+      await rm(next, { recursive: true, force: true });
+      await rm(old, { recursive: true, force: true });
+      try {
+        await cp(source, next, { recursive: true });
+        await requireProgram(path.join(next, path.basename(this.executable(ctx.dir))), 'install');
+        ctx.signal.throwIfAborted();
+        const replaces = await exists(binaryDir(ctx.dir));
+        if (replaces) await rename(binaryDir(ctx.dir), old);
+        try {
+          await rename(next, binaryDir(ctx.dir));
+        } catch (error) {
+          if (replaces) await rename(old, binaryDir(ctx.dir));
+          throw error;
+        }
+      } finally {
+        await rm(next, { recursive: true, force: true }).catch(() => undefined);
+      }
+      await rm(old, { recursive: true, force: true }).catch(() => undefined);
     } finally {
       await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
     }

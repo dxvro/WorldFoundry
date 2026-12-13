@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n';
 import { serversApi } from '../../lib/endpoints';
 import type { RuntimeStatus, ServerView } from '../../lib/types';
 import { DeleteServerSection } from './DeleteServerSection';
+import { GameUpdateSection } from './GameUpdateSection';
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }): ReactNode {
   return (
@@ -76,6 +77,7 @@ export function ArkSettingsTab({ server, status }: { server: ServerView; status:
           </Button>
         </div>
       </Section>
+      <GameUpdateSection server={server} status={status} />
       <RuntimeSettingsSection server={server} />
       <DeleteServerSection server={server} status={status} />
     </div>

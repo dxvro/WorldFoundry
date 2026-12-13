@@ -391,6 +391,7 @@ export function createServices(options: ServiceOptions): Services {
     bus,
     games,
     guard: manager,
+    safetyBackup: (serverId, note) => backups.safetyBackupLocked(serverId, note, true),
     logger,
   });
   const backupsDir = config.backupsDir ?? path.join(config.dataDir, 'backups');

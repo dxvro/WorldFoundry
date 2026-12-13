@@ -11,6 +11,7 @@ import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema, stripControlChars } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
+import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, allocateSingle, exists, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, StartPlan } from '../types.js';
@@ -104,6 +105,7 @@ export interface SevenDaysAdapterOptions {
 
 export class SevenDaysAdapter implements GameAdapter {
   readonly definition = gameDefinition('sevendays');
+  readonly programUpdate = steamProgramUpdate(SEVENDAYS_APP_ID, binaryDir, (dir) => [this.executable(dir)]);
   readonly playerCount = 'poll' as const;
   readonly worldImport = sevenDaysWorldImport;
   readonly customMods = sevenDaysCustomMods;

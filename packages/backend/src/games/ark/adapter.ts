@@ -11,6 +11,7 @@ import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
+import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { parseGameSettings } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
@@ -100,6 +101,7 @@ export interface ArkAdapterOptions {
 
 export class ArkAdapter implements GameAdapter {
   readonly definition = gameDefinition('ark');
+  readonly programUpdate = steamProgramUpdate(ARK_APP_ID, binaryDir, (dir) => [this.executable(dir)]);
   readonly playerCount = 'poll' as const;
   // the server reads no console input: commands, players and the clean stop go through RCON
   readonly worldImport = arkWorldImport;

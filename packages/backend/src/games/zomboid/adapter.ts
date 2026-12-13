@@ -12,6 +12,7 @@ import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { portsOf, takenPorts } from '../ports.js';
+import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { parseGameSettings } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
@@ -107,6 +108,7 @@ export interface ZomboidAdapterOptions {
 
 export class ZomboidAdapter implements GameAdapter {
   readonly definition = gameDefinition('zomboid');
+  readonly programUpdate = steamProgramUpdate(ZOMBOID_APP_ID, binaryDir, (dir) => [this.startFile(dir)]);
   readonly playerCount = 'console' as const;
   readonly countQuery = { command: 'players', parse: parseZomboidPlayerCount };
   readonly worldImport = zomboidWorldImport;

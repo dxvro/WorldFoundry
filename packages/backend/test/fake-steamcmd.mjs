@@ -1,6 +1,7 @@
 // Stand-in for SteamCMD: parses +force_install_dir and +app_update, prints Valve-like progress and success lines and
 // leaves the files of a Project Zomboid dedicated server behind. FAKE_STEAM=fail ends without the success line.
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+// A file steam-fail next to the install folder does the same, with its text as StateFlags of the app manifest.
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
@@ -17,7 +18,21 @@ if (process.env.FAKE_STEAM === 'fail') {
   console.log(`Error! App '${appId}' state is 0x602 after update job.`);
   process.exit(8);
 }
+// the app manifest SteamCMD keeps: every run installs a new build
+const manifest = path.join(dir, 'steamapps', `appmanifest_${appId}.acf`);
+const build = existsSync(manifest) ? Number(/"buildid"\s+"(\d+)"/.exec(readFileSync(manifest, 'utf8'))?.[1] ?? 1000) : 1000;
+const writeManifest = (flags, id) => {
+  mkdirSync(path.dirname(manifest), { recursive: true });
+  writeFileSync(manifest, `"AppState"\n{\n\t"appid"\t\t"${appId}"\n\t"StateFlags"\t\t"${flags}"\n\t"LastUpdated"\t\t"1790000000"\n\t"buildid"\t\t"${id}"\n}\n`);
+};
+const failFile = path.join(path.dirname(dir), 'steam-fail');
+if (existsSync(failFile)) {
+  writeManifest(readFileSync(failFile, 'utf8').trim(), build);
+  console.log(`Error! App '${appId}' state is 0x602 after update job.`);
+  process.exit(8);
+}
 mkdirSync(dir, { recursive: true });
+writeManifest(4, build + 1);
 if (appId === '376030') {
   // ARK: Survival Evolved
   const bin = path.join(dir, 'ShooterGame', 'Binaries', 'Linux');

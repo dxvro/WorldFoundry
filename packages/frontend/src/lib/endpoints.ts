@@ -8,6 +8,7 @@ import type {
   BackupTargetView,
   DatabaseBackupInfo,
   ActivityPage,
+  ProgramUpdateInfo,
   VersionChangeMode,
   VersionChangePreview,
   VersionJob,
@@ -216,6 +217,9 @@ export const serversApi = {
     request(server(id), { method: 'DELETE', query: backups === undefined ? { confirm: true } : { confirm: true, backups } }),
   installLog: (id: string, tail = 500, signal?: AbortSignal): Promise<InstallLogView> =>
     request(`${server(id)}/install-log`, { query: { tail }, ...(signal === undefined ? {} : { signal }) }),
+  programUpdate: async (id: string, check: boolean, signal?: AbortSignal): Promise<ProgramUpdateInfo> =>
+    (await request<{ update: ProgramUpdateInfo }>(`${server(id)}/update`, { query: { check }, ...(signal === undefined ? {} : { signal }) })).update,
+  updateProgram: async (id: string, backup: boolean): Promise<ServerView> => (await request<{ server: ServerView }>(`${server(id)}/update`, { method: 'POST', body: { backup } })).server,
   install: async (id: string): Promise<ServerView> => (await request<{ server: ServerView }>(`${server(id)}/install`, { method: 'POST' })).server,
   start: (id: string): Promise<{ status: RuntimeStatus; warnings: string[] }> => request(`${server(id)}/start`, { method: 'POST' }),
   stop: (id: string): Promise<{ status: RuntimeStatus }> => request(`${server(id)}/stop`, { method: 'POST' }),

@@ -116,6 +116,17 @@ export interface ServerDto extends Omit<Server, 'launchSpec' | 'installErrorRef'
   modUpdates: ModUpdateSummary | null;
 }
 
+// the installed program of a game server (Steam games: the build id) and its update in place
+export interface ProgramUpdateInfo {
+  supported: boolean;
+  version: string | null;
+  // ISO time of the last installation or update
+  updatedAt: string | null;
+  // whether the newest version can be asked for, and the answer
+  canCheck: boolean;
+  latest: string | null;
+}
+
 export interface ModUpdateSummary {
   count: number;
   projects: string[];

@@ -56,6 +56,9 @@ export const CreateServerSchema = z
     message: 'A loader and a Minecraft version, or a modpack, are required.',
   });
 
+// update of the installed program of a game server in its folder
+export const ProgramUpdateSchema = z.object({ backup: z.boolean().default(true) }).strict();
+
 export const UpdateServerSchema = z
   .object({
     name: ServerNameSchema,

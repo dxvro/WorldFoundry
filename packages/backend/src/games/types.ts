@@ -160,6 +160,16 @@ export interface LogSource {
   root?: string;
 }
 
+// Updating the installed program of a game in its folder. The adapter's install() runs again over the existing files.
+export interface ProgramUpdateSupport {
+  // what is installed, for display; null when it cannot be told
+  installed(server: Server, dir: string): Promise<{ version: string | null; updatedAt: Date | null }>;
+  // after a failed update: whether the program of one version is complete, so the server can still be started
+  usable(dir: string): Promise<boolean>;
+  // the newest version the publisher offers; absent when asking is not cheap (Steam)
+  latest?(signal: AbortSignal): Promise<string>;
+}
+
 export interface GameAdapter {
   readonly definition: GameDefinition;
   // How this game reports the number of online players; absent falls back to 'poll' if playerList exists, else 'none'.
@@ -180,6 +190,9 @@ export interface GameAdapter {
   validateInstall(server: Server, options: { checkJava: boolean }): Promise<void>;
   // Puts the server files into ctx.dir. Returns the columns of the server row that the installation sets.
   install(server: Server, ctx: InstallContext): Promise<Partial<Server>>;
+
+  // Absent: the game has no update in place (Minecraft changes its version instead)
+  readonly programUpdate?: ProgramUpdateSupport;
 
   // Everything the start needs, or the preparation that has to run first. `resumed` is true right after a preparation.
   planStart(server: Server, dir: string, options: { resumed: boolean }): Promise<StartPlan>;

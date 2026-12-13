@@ -10,6 +10,7 @@ import type { LineEvent } from '../../process/patterns.js';
 import { CONTROL_CHARS, ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
+import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, allocateSingle, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
 import type { ConfigFile, CustomMod, CustomModSupport, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
@@ -149,6 +150,7 @@ export interface PalworldAdapterOptions {
 
 export class PalworldAdapter implements GameAdapter {
   readonly definition = gameDefinition('palworld');
+  readonly programUpdate = steamProgramUpdate(PALWORLD_APP_ID, binaryDir, (dir) => [this.executable(dir)]);
   readonly playerCount = 'poll' as const;
   readonly worldImport: WorldImportSupport;
   readonly customMods = palworldCustomMods;

@@ -7,6 +7,7 @@ import { gameDefinition } from '../../games/registry.js';
 import { DEFAULT_TAIL, MAX_TAIL, readInstallLog } from '../../installer/install-log.js';
 import { PROPERTY_CATALOG, PropertiesEntriesPatchSchema } from '../../properties/catalog.js';
 import { PropertiesPatchSchema } from '../../properties/typed.js';
+import { ProgramUpdateSchema } from '../../servers/schemas.js';
 import { CreateServerSchema, UpdateServerSchema } from '../../servers/service.js';
 import { MAX_ICON_BYTES } from '../../servers/icon.js';
 import { VersionChangeSchema, VersionPreviewQuerySchema } from '../../servers/version-change.js';
@@ -16,6 +17,7 @@ import { seesServer, type Principal } from '../permissions.js';
 const serverParams = z.object({ serverId: z.string().min(1).max(100) });
 const deleteQuery = z.object({ confirm: z.enum(['true', 'false']).default('false'), backups: z.enum(['delete', 'keep']).optional() });
 const installLogQuery = z.object({ tail: z.coerce.number().int().min(1).max(MAX_TAIL).default(DEFAULT_TAIL) });
+const programUpdateQuery = z.object({ check: z.enum(['true', 'false']).default('false') });
 const commandBody = z.object({ command: z.string() });
 const historyQuery = z.object({ limit: z.coerce.number().int().min(1).max(2000).default(500) });
 
@@ -88,6 +90,19 @@ export function registerServerRoutes(app: FastifyInstance, { services, config }:
   app.post('/api/servers/:serverId/install', async (request, reply) => {
     const { serverId } = serverParams.parse(request.params);
     await install.enqueue(serverId, { checkJava: true });
+    return reply.status(202).send({ server: await servers.get(serverId) });
+  });
+
+  // the installed program of the games from Steam and of Terraria: what is installed, and its update in place
+  app.get('/api/servers/:serverId/update', async (request) => {
+    const { serverId } = serverParams.parse(request.params);
+    const { check } = programUpdateQuery.parse(request.query);
+    return { update: await install.programInfo(serverId, check === 'true') };
+  });
+
+  app.post('/api/servers/:serverId/update', async (request, reply) => {
+    const { serverId } = serverParams.parse(request.params);
+    await install.update(serverId, ProgramUpdateSchema.parse(request.body ?? {}));
     return reply.status(202).send({ server: await servers.get(serverId) });
   });
 

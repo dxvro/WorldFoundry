@@ -121,6 +121,7 @@ export const errors = {
     SERVER_NOT_INSTALLED: 'The server is not installed yet, its installation is still running, or the installation has failed. Please install it first.',
     SERVER_RUNNING: 'The server is running. Please stop it before restoring a backup.',
     SERVER_FILES_MISSING: 'The start file of the server is missing. Please run the installation again.',
+    UPDATE_NOT_SUPPORTED: 'This game has no update in place. A Minecraft server is moved to another version in its configuration.',
     ALREADY_INSTALLED: 'The server is already installed.',
     INSTALL_IN_PROGRESS: 'The installation is already running.',
     INSTALL_ABORTED: 'The installation was interrupted (the application is shutting down).',

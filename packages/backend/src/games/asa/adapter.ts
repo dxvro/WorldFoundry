@@ -12,6 +12,7 @@ import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { parseListPlayers, type Rcon } from '../ark/adapter.js';
 import { takenPorts } from '../ports.js';
+import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, allocateSingle, exists, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
@@ -104,6 +105,7 @@ export interface AsaAdapterOptions {
 
 export class AsaAdapter implements GameAdapter {
   readonly definition = gameDefinition('asa');
+  readonly programUpdate = steamProgramUpdate(ASA_APP_ID, binaryDir, (dir) => [this.windowsExecutable(dir), this.linuxExecutable(dir)]);
   readonly playerCount = 'poll' as const;
   readonly worldImport = asaWorldImport;
   // no console input: RCON for commands and players, SaveWorld + DoExit for a clean stop

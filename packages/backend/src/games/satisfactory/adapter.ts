@@ -11,6 +11,7 @@ import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
+import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { parseGameSettings } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
@@ -128,6 +129,7 @@ export interface SatisfactoryAdapterOptions {
 
 export class SatisfactoryAdapter implements GameAdapter {
   readonly definition = gameDefinition('satisfactory');
+  readonly programUpdate = steamProgramUpdate(SATISFACTORY_APP_ID, binaryDir, (dir) => [this.executable(dir)]);
   readonly playerCount = 'poll' as const;
   // the server reads no console input; SIGINT makes it save and quit on Linux
   readonly worldImport = satisfactoryWorldImport;

@@ -66,6 +66,7 @@ export const overview = {
   },
   install: {
     phases: {
+      backup: 'Creating a backup',
       resolve: 'Determining the version',
       java: 'Installing Java',
       download: 'Downloading files',
