@@ -110,7 +110,7 @@ export function FilesTab({ server, status }: { server: ServerView; status: Runti
               <Button variant="primary" icon={Save} loading={busy} disabled={!dirty || locked} onClick={() => void save()}>
                 {f.save}
               </Button>
-              <Button variant="ghost" icon={RotateCcw} disabled={!dirty} onClick={() => setText(original)}>
+              <Button variant="ghost" icon={RotateCcw} disabled={!dirty || busy} onClick={() => setText(original)}>
                 {f.revert}
               </Button>
               {dirty ? <span className="chip chip-warn">{f.unsaved}</span> : null}

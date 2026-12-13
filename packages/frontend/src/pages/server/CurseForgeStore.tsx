@@ -14,7 +14,7 @@ import { useQuery } from '../../lib/useQuery';
 import { contentNames } from './contentNames';
 import { PAGE_SIZE } from './modShared';
 
-// CurseForge search and install for Minecraft. Needs the user's own API key (System > CurseForge).
+// CurseForge search and install for Minecraft. Needs the user's own API key (System > Integrations).
 export function CurseForgeStore({ server, locked }: { server: ServerView; locked: boolean }): ReactNode {
   const { t } = useI18n();
   const names = contentNames(server);

@@ -12,6 +12,7 @@ import { GuestPasswordStore, PasswordStore, SessionStore } from './auth/store.js
 import { TotpStore } from './auth/totp.js';
 import { SecretBox } from './settings/secrets.js';
 import { EventBus } from './events/bus.js';
+import { AppError } from './http/errors.js';
 import { Auth, type LoginLimiter } from './http/auth.js';
 import type { ScryptCost } from './auth/password.js';
 import { LoaderCatalog } from './installer/catalog.js';
@@ -409,6 +410,13 @@ export function createServices(options: ServiceOptions): Services {
     games,
     guard: manager,
     safetyBackup: (serverId, note) => backups.safetyBackupLocked(serverId, note, true),
+    busy: (id) => {
+      if (backups.isBusy(id)) return new AppError(409, 'BACKUP_IN_PROGRESS', 'A backup is currently running for this server.');
+      if (clones.isBusy(id) || imports.isBusy(id) || gameWorlds.isBusy(id) || versions.isBusy(id) || modpackUpdates.isBusy(id)) {
+        return new AppError(409, 'SERVER_BUSY', 'Another task is changing this server right now. Please try again when it has ended.');
+      }
+      return null;
+    },
     logger,
   });
   const offsite = new OffsiteService({
@@ -578,7 +586,7 @@ export function createServices(options: ServiceOptions): Services {
     manager,
     bus,
     isBlocked: (serverId, now) =>
-      backups.isBusy(serverId) || restartScheduler.isCountingDown(serverId, now) || imports.isBusy(serverId) || gameWorlds.isBusy(serverId),
+      backups.isBusy(serverId) || restartScheduler.isCountingDown(serverId, now) || exportsService.isBusy(serverId) || imports.isBusy(serverId) || gameWorlds.isBusy(serverId),
     ...(timings.idleCheckMs === undefined ? {} : { checkMs: timings.idleCheckMs }),
     ...(options.idleNow === undefined ? {} : { now: options.idleNow }),
     logger,

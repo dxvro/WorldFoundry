@@ -190,6 +190,7 @@ const stamp = (date: Date): string => date.toISOString().replace(/\.\d{3}Z$/, 'Z
 
 export class BackupService {
   private readonly jobs = new Map<string, Promise<void>>();
+  private readonly restoring = new Set<string>();
   // servers whose scheduled backup waits for the players to leave (announced once)
   private readonly postponed = new Set<string>();
   private readonly logger: Logger;
@@ -310,7 +311,7 @@ export class BackupService {
   }
 
   isBusy(serverId: string): boolean {
-    return this.jobs.has(serverId);
+    return this.jobs.has(serverId) || this.restoring.has(serverId);
   }
 
   async idle(): Promise<void> {
@@ -968,7 +969,16 @@ export class BackupService {
   async restore(serverId: string, backupId: string): Promise<RestoreResult> {
     this.assertStopped(serverId);
     await this.serverRow(serverId);
-    if (this.jobs.has(serverId)) throw new AppError(409, 'BACKUP_IN_PROGRESS', 'A backup is currently running for this server.');
+    if (this.isBusy(serverId)) throw new AppError(409, 'BACKUP_IN_PROGRESS', 'A backup is currently running for this server.');
+    this.restoring.add(serverId);
+    try {
+      return await this.restoreLocked(serverId, backupId);
+    } finally {
+      this.restoring.delete(serverId);
+    }
+  }
+
+  private restoreLocked(serverId: string, backupId: string): Promise<RestoreResult> {
     return this.options.lock.run(serverId, async () => {
       this.assertStopped(serverId);
       const server = await this.serverRow(serverId);

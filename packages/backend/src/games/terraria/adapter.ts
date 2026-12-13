@@ -1,10 +1,11 @@
-import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { extractZip } from '../../archive/zip.js';
 import type { BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
+import { renameWithRetry } from '../../lib/fs-retry.js';
 import { msg } from '../../messages.js';
 import { downloadToTmp } from '../../mods/downloader.js';
 import { stripColors } from '../../process/lines.js';
@@ -242,11 +243,12 @@ export class TerrariaAdapter implements GameAdapter {
         await requireProgram(path.join(next, path.basename(this.executable(ctx.dir))), 'install');
         ctx.signal.throwIfAborted();
         const replaces = await exists(binaryDir(ctx.dir));
-        if (replaces) await rename(binaryDir(ctx.dir), old);
+        // with retries: a virus scanner holds new programs open for a moment on Windows
+        if (replaces) await renameWithRetry(binaryDir(ctx.dir), old);
         try {
-          await rename(next, binaryDir(ctx.dir));
+          await renameWithRetry(next, binaryDir(ctx.dir));
         } catch (error) {
-          if (replaces) await rename(old, binaryDir(ctx.dir));
+          if (replaces) await renameWithRetry(old, binaryDir(ctx.dir)).catch((rollback: unknown) => ctx.log(`The old program stays in ${old}: ${String(rollback)}`));
           throw error;
         }
       } finally {
@@ -262,11 +264,8 @@ export class TerrariaAdapter implements GameAdapter {
   }
 
   // serverconfig.txt is written from the settings on every start; lines the user added (motd, secure, ...) stay
-  async planStart(server: Server, dir: string): Promise<StartPlan> {
+  private async writeSettings(server: Server, dir: string): Promise<void> {
     const settings = parseTerrariaSettings(server);
-    const executable = this.executable(dir);
-    await requireProgram(executable, 'start');
-    await mkdir(worldsDir(dir), { recursive: true });
     const current = await readFile(configFile(dir), 'utf8').catch(() => '');
     await writeFile(
       configFile(dir),
@@ -282,6 +281,18 @@ export class TerrariaAdapter implements GameAdapter {
         banlist: path.join(dir, 'banlist.txt'),
       }),
     );
+  }
+
+  async afterClone(clone: Server, dir: string): Promise<void> {
+    if (await exists(configFile(dir))) await this.writeSettings(clone, dir);
+  }
+
+  async planStart(server: Server, dir: string): Promise<StartPlan> {
+    const settings = parseTerrariaSettings(server);
+    const executable = this.executable(dir);
+    await requireProgram(executable, 'start');
+    await mkdir(worldsDir(dir), { recursive: true });
+    await this.writeSettings(server, dir);
     return {
       kind: 'launch',
       plan: {

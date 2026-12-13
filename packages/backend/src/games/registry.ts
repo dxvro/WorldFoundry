@@ -28,7 +28,7 @@ export const GAMES: readonly GameDefinition[] = [
         name: 'CurseForge',
         url: 'https://www.curseforge.com/minecraft',
         requiresKey: true,
-        note: 'Needs your own free CurseForge API key (System > CurseForge). Projects whose authors disallow third-party downloads can only be opened on the website.',
+        note: 'Needs your own free CurseForge API key (System > Integrations). Projects whose authors disallow third-party downloads can only be opened on the website.',
       },
     ],
   },

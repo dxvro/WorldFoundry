@@ -78,6 +78,10 @@ export function RouterProvider({ children }: { children: ReactNode }): ReactNode
   const index = useRef(0);
   // what the next popstate event means: undoing a press of "back" while asking, or doing it after the answer
   const expected = useRef<'undo' | 'leave' | null>(null);
+  // how far to go once the undoing has arrived, when the answer came before it
+  const queued = useRef<number | null>(null);
+  // the path of the page that is shown; the address is already another one while a press of "back" is handled
+  const shown = useRef(window.location.pathname);
 
   useEffect(() => {
     index.current = indexOf(window.history.state) ?? 0;
@@ -85,21 +89,36 @@ export function RouterProvider({ children }: { children: ReactNode }): ReactNode
     const onPop = (): void => {
       const step = expected.current;
       expected.current = null;
-      if (step === 'undo') return;
+      if (step === 'undo') {
+        if (queued.current === null) return;
+        expected.current = 'leave';
+        window.history.go(queued.current);
+        queued.current = null;
+        return;
+      }
       const next = indexOf(window.history.state);
       const ask = guards.current.at(-1);
-      if (step === null && ask !== undefined && next !== null && next !== index.current) {
+      // another entry of the page that is shown (an address with a query) leaves nothing
+      if (step === null && ask !== undefined && next !== null && next !== index.current && window.location.pathname !== shown.current) {
         // the address has already changed: go back to the page that is still shown, then ask
         const delta = next - index.current;
         expected.current = 'undo';
         window.history.go(-delta);
+        let answered = false;
         ask(() => {
+          if (answered) return;
+          answered = true;
+          if (expected.current === 'undo') {
+            queued.current = delta;
+            return;
+          }
           expected.current = 'leave';
           window.history.go(delta);
         });
         return;
       }
       index.current = next ?? index.current;
+      shown.current = window.location.pathname;
       setPathname(window.location.pathname);
     };
     window.addEventListener('popstate', onPop);
@@ -109,6 +128,7 @@ export function RouterProvider({ children }: { children: ReactNode }): ReactNode
   const go = useCallback((to: string, replace: boolean) => {
     if (replace) window.history.replaceState({ index: index.current }, '', to);
     else window.history.pushState({ index: ++index.current }, '', to);
+    shown.current = window.location.pathname;
     setPathname(window.location.pathname);
     setVisit((value) => value + 1);
     // the page scrolls inside the shell's content column, not in the window

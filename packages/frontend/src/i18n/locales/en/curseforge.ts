@@ -21,7 +21,7 @@ export const curseforge = {
     sourceLabel: 'Source',
     notConfiguredTitle: 'CurseForge needs an API key',
     notConfiguredBody: 'Enter your own free CurseForge API key under System > Integrations; then you can search and install from CurseForge here.',
-    openSystem: 'Go to System > CurseForge',
+    openSystem: 'Go to System > Integrations',
     blocked: 'Website only',
     blockedLabel: (name: string) => `${name} can only be downloaded on the CurseForge website`,
     openWebsite: 'Open on CurseForge',

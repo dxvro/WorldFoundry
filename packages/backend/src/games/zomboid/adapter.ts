@@ -90,7 +90,7 @@ export function classifyZomboidLine(line: string): LineEvent | null {
 
 // Output of the "players" command: "Players connected (0):" (plain or after a PZ General log prefix).
 // Anchored so player chat ("<Bob> Players connected (0):" or Chat log lines) cannot match.
-const ZOMBOID_GENERAL_PREFIX = String.raw`(?:\[[^\]\r\n]{1,40}\]\s+)?LOG\s*:\s*General\s*,\s*\d+>(?:\s*[\d,]+>)?\s*`;
+const ZOMBOID_GENERAL_PREFIX = String.raw`(?:\[[^\]\r\n]{1,40}\]\s+)?LOG\s*:\s*General\s*,\s*\d+>(?:\s*[\d,]+>){0,2}\s*`;
 const ZOMBOID_PLAYERS = new RegExp(`^(?:${ZOMBOID_GENERAL_PREFIX})?Players connected \\((\\d{1,6})\\):\\s*$`);
 
 export function parseZomboidPlayerCount(line: string): number | null {

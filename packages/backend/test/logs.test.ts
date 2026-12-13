@@ -108,6 +108,18 @@ describe('listing log files', () => {
     expect(await list()).toEqual([]);
   });
 
+  it.runIf(posix)('does not follow a link to another folder or file of the same server', async () => {
+    await put('logs/latest.log', 'fine');
+    await put('notes/private.txt', 'private');
+    await rm(path.join(dir, 'crash-reports'), { recursive: true });
+    await symlink('notes', path.join(dir, 'crash-reports'));
+    expect((await list()).map((file) => file.name)).toEqual(['logs/latest.log']);
+    const logId = await idOf('logs/latest.log');
+    await rename(path.join(dir, 'logs'), path.join(dir, 'moved'));
+    await symlink('moved', path.join(dir, 'logs'));
+    expect((await env.call('GET', `/api/servers/${id}/logs/${logId}`)).status).toBe(404);
+  });
+
   it.runIf(posix)('does not follow a link that replaced a listed file', async () => {
     await put('logs/latest.log', 'fine');
     const secret = path.join(env.serverDir('outside'), 'secret.log');
@@ -172,6 +184,12 @@ describe('reading a log', () => {
     expect((await read('logs/latest.log')).text).toBe('rcon *** used\n*** abc');
     const res = await env.app.inject({ method: 'GET', url: `/api/servers/${id}/logs/${await idOf('logs/latest.log')}/download` });
     expect(res.body).toBe('rcon s3cret$1 used\njoinme! abc');
+  });
+
+  it('masks a password that server.properties writes with escapes', async () => {
+    await put('server.properties', 'rcon.password=MyPass\\!20,26\n');
+    await put('logs/latest.log', 'login with MyPass!20,26 done');
+    expect((await read('logs/latest.log')).text).toBe('login with *** done');
   });
 
   it('finds passwords in the formats of the games', () => {

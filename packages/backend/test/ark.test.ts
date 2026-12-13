@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { servers } from '../src/db/schema.js';
-import { parseListPlayers } from '../src/games/ark/adapter.js';
+import { listedPlayers, parseListPlayers } from '../src/games/ark/adapter.js';
 import { getSectionValue, setSectionValue } from '../src/games/ark/ini.js';
 import { decodePackets, encodePacket } from '../src/lib/rcon.js';
 import { createInstallerRunner } from '../src/installer/runner.js';
@@ -39,6 +39,14 @@ describe('ARK helpers', () => {
       { name: 'Alice Smith', steamId: '76561198000000002' },
     ]);
     expect(parseListPlayers('No Players Connected')).toEqual([]);
+    // Survival Ascended: Epic accounts
+    expect(parseListPlayers('0. Bob, 0002a1b2c3d4e5f6a7b8c9d0e1f2a3b4')).toEqual([{ name: 'Bob', steamId: '0002a1b2c3d4e5f6a7b8c9d0e1f2a3b4' }]);
+  });
+
+  it('counts nobody only when the server says so', () => {
+    expect(listedPlayers('No Players Connected \n')).toMatchObject({ names: [], count: 0 });
+    expect(listedPlayers('0. Bob, 76561198000000001\n1. Al, unknown-id')).toMatchObject({ names: ['Bob'], count: 2 });
+    for (const unclear of ['', ' ', 'Server received, But no response!!', '0. Bob, unknown-id']) expect(listedPlayers(unclear), unclear).toMatchObject({ names: null, count: null });
   });
 
   it('sets values inside their ini section', () => {

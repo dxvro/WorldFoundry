@@ -84,8 +84,9 @@ describe('log files', () => {
 
   it('links from a crash to the report that was written since the start, not to an older one', async () => {
     const { status } = serverFixture() as ServerView;
-    const crashed = (lastStartedAt: string): ReturnType<typeof serverFixture> => serverFixture({ lastStartedAt, status: { ...status, state: 'crashed', exitCode: 1 } });
-    setup([crash, oldCrash], { [crash.id]: { text: 'the cause' } }, crashed(new Date(at(3)).toISOString()));
+    // the list of servers was loaded before this start, so only the status knows it
+    const crashed = (startedAt: number): ReturnType<typeof serverFixture> => serverFixture({ lastStartedAt: new Date(at(0)).toISOString(), status: { ...status, state: 'crashed', exitCode: 1, startedAt } });
+    setup([crash, oldCrash], { [crash.id]: { text: 'the cause' } }, crashed(at(3)));
     window.history.replaceState(null, '', '/servers/srv-1');
     const user = userEvent.setup();
     const first = render(<App />);
@@ -93,7 +94,7 @@ describe('log files', () => {
     expect(await screen.findByLabelText('Content of crash-reports/crash-1.txt')).toHaveTextContent('the cause');
     first.unmount();
 
-    const api = setup([oldCrash], {}, crashed(new Date(at(3)).toISOString()));
+    const api = setup([oldCrash], {}, crashed(at(3)));
     window.history.replaceState(null, '', '/servers/srv-1');
     render(<App />);
     await waitFor(() => expect(api.calls.some((call) => call.url.endsWith('/logs'))).toBe(true));

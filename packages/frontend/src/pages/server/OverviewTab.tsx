@@ -88,7 +88,7 @@ export function OverviewTab({ server, status, modsTab }: { server: ServerView; s
 
   return (
     <div className="space-y-5">
-      {status.state === 'crashed' ? <CrashPanel serverId={server.id} status={status} startedAt={server.lastStartedAt} lastLines={crash?.lastLines ?? []} restart={crash?.restart} /> : null}
+      {status.state === 'crashed' ? <CrashPanel serverId={server.id} status={status} lastLines={crash?.lastLines ?? []} restart={crash?.restart} /> : null}
       {failed?.status === 'failed' ? (
         <Notice
           tone="error"

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -149,6 +149,32 @@ describe('Project Zomboid settings files', () => {
     await user.keyboard('{Control>}s{/Control}');
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
     expect(api.callsTo('PUT /api/servers/srv-1/config-files/ini').map((call) => call.body)).toEqual([{ text: 'Port=1\nName=x\nport=23' }]);
+  });
+
+  it('keeps the search text when Ctrl+F is pressed in the find bar, and takes over a new selection', async () => {
+    twoFiles('Port=1\nName=x\nport=2\nName=y');
+    const user = userEvent.setup();
+    render(<App />);
+    const editor = await screen.findByLabelText<HTMLTextAreaElement>('Text of Server settings');
+    await vi.waitFor(() => expect(editor).toHaveValue('Port=1\nName=x\nport=2\nName=y'));
+    await user.click(editor);
+    editor.setSelectionRange(0, 0);
+    await user.keyboard('{Control>}f{/Control}');
+    const find = await screen.findByRole('textbox', { name: 'Find in this file' });
+    await user.type(find, 'port=9');
+    await user.keyboard('{Control>}f{/Control}');
+    expect(find).toHaveValue('port=9');
+    // "Escape" also works on the buttons of the bar
+    await user.click(screen.getByRole('button', { name: 'Close the search' }));
+    editor.focus();
+    editor.setSelectionRange(21, 25);
+    await user.keyboard('{Control>}f{/Control}');
+    expect(await screen.findByRole('textbox', { name: 'Find in this file' })).toHaveValue('Name');
+    expect(await screen.findByText('2 of 2, line 4')).toBeInTheDocument();
+    expect(editor.selectionStart).toBe(21);
+    act(() => screen.getByRole('button', { name: 'Next match' }).focus());
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: 'Find in this file' })).toBeNull();
   });
 
   it('is read-only while the server runs', async () => {

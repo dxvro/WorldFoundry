@@ -10,7 +10,7 @@ import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
-import { parseListPlayers, type Rcon } from '../ark/adapter.js';
+import { listedPlayers, type Rcon } from '../ark/adapter.js';
 import { takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
@@ -158,9 +158,9 @@ export class AsaAdapter implements GameAdapter {
   }
 
   async playerList(server: Server): Promise<{ names: string[] | null; count: number | null }> {
-    const players = parseListPlayers(await this.rcon(this.target(server), 'ListPlayers'));
+    const { players, names, count } = listedPlayers(await this.rcon(this.target(server), 'ListPlayers'));
     this.ids.set(server.id, new Map(players.map((player) => [player.name, player.steamId])));
-    return { names: players.map((player) => player.name), count: players.length };
+    return { names, count };
   }
 
   resolvePlayer(serverId: string, nameOrId: string): string {

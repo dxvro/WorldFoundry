@@ -158,6 +158,8 @@ export class SevenDaysAdapter implements GameAdapter {
     const answer = await this.telnet(this.target(server), 'lp');
     const names = [...answer.matchAll(/^\d+\. id=\d+, ([^,]{1,40}),/gm)].map((match) => match[1] ?? '').filter((name) => name !== '');
     const total = /Total of (\d+) in the game/.exec(answer)?.[1];
+    // neither a player nor the total: the console was cut off or too slow, which does not mean nobody is there
+    if (total === undefined && names.length === 0) return { names: null, count: null };
     return { names, count: total === undefined ? names.length : Number(total) };
   }
 
@@ -263,6 +265,10 @@ export class SevenDaysAdapter implements GameAdapter {
         ...(this.platform === 'win32' ? {} : { env: { LD_LIBRARY_PATH: `${binaryDir(dir)}${process.env['LD_LIBRARY_PATH'] === undefined ? '' : `:${process.env['LD_LIBRARY_PATH']}`}` } }),
       },
     };
+  }
+
+  async afterClone(clone: Server, dir: string): Promise<void> {
+    if (await exists(configPath(dir))) await this.writeConfig(clone, dir);
   }
 
   // the admins, the whitelist and the bans lie beside the saves

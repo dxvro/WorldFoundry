@@ -1,5 +1,5 @@
 import { ArrowUpCircle, Search } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button, ErrorNotice, Notice, Section, Toggle } from '../../components/ui';
 import { renderOptionalRef, useI18n } from '../../i18n';
 import { serversApi } from '../../lib/endpoints';
@@ -15,6 +15,8 @@ export function GameUpdateSection({ server, status }: { server: ServerView; stat
   const { refresh } = useLive();
   const info = useQuery((signal) => serversApi.programUpdate(server.id, false, signal), [server.id, server.installState]);
   const [checked, setChecked] = useState<ProgramUpdateInfo | null>(null);
+  // the answer belongs to the program as it was: after an update, also one started elsewhere, it is asked again
+  useEffect(() => setChecked(null), [server.id, server.installState]);
   const [backup, setBackup] = useState(true);
   const [busy, setBusy] = useState<'check' | 'update' | null>(null);
   const [error, setError] = useState<unknown>(null);

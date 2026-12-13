@@ -12,7 +12,7 @@ import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
-import { allocatePorts, allocateSingle, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
+import { allocatePorts, allocateSingle, exists, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
 import type { ConfigFile, CustomMod, CustomModSupport, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
 import { findDirs, findFiles, isDir, moveInto, noWorld } from '../../worldio/game-world.js';
 import { folderSize, invalidMod } from '../custom-mods.js';
@@ -195,8 +195,11 @@ export class PalworldAdapter implements GameAdapter {
   }
 
   async playerList(server: Server): Promise<{ names: string[] | null; count: number | null }> {
-    const players = playersOf(await this.rest(parsePalworldSettings(server), 'GET', 'players'));
-    return { names: players.map((player) => player.name), count: players.length };
+    const answer = await this.rest(parsePalworldSettings(server), 'GET', 'players');
+    const list = (answer as { players?: unknown } | null)?.players;
+    // no list is not an empty one, and a player still joining has no name yet but counts
+    if (!Array.isArray(list)) return { names: null, count: null };
+    return { names: playersOf(answer).map((player) => player.name), count: list.length };
   }
 
   // "broadcast <text>", "save", "kick <name>", "ban <name>", "unban <user id>": the REST API has no free console
@@ -321,6 +324,20 @@ export class PalworldAdapter implements GameAdapter {
         },
       },
     };
+  }
+
+  // Ports and name of the copy. Without the world it also gets an id of its own: the game clients keep what a player
+  // has explored by this id. A copied world keeps it, so the players find their map again.
+  async afterClone(clone: Server, dir: string): Promise<void> {
+    if (await exists(this.settingsFile(dir))) await this.writeSettings(clone, dir);
+    if (await isDir(path.join(savedDir(dir), 'SaveGames'))) return;
+    const file = this.gameUserSettings(dir);
+    const text = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return '';
+      throw error;
+    });
+    const next = text.replace(/^DedicatedServerName=[^\r\n]*/m, () => `DedicatedServerName=${randomBytes(16).toString('hex').toUpperCase()}`);
+    if (next !== text) await writeFile(file, next);
   }
 
   // after an import: DedicatedServerName points the server at the imported world

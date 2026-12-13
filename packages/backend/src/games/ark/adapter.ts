@@ -81,14 +81,23 @@ const exists = (file: string): Promise<boolean> =>
     () => false,
   );
 
-// "0. Bob, 76561198000000001" per player; "No Players Connected" when empty. Community-documented format.
+// "0. Bob, 76561198000000001" per player (Survival Ascended: the 32 hex digits of an Epic account); "No Players
+// Connected" when empty. Community-documented format.
 export function parseListPlayers(text: string): Array<{ name: string; steamId: string }> {
   const players: Array<{ name: string; steamId: string }> = [];
   for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*\d+\.\s+(.+?),\s*(\d{15,20})\s*$/.exec(line);
+    const match = /^\s*\d+\.\s+(.+?),\s*(\d{15,20}|[0-9a-f]{32})\s*$/i.exec(line);
     if (match?.[1] !== undefined && match[2] !== undefined) players.push({ name: match[1], steamId: match[2] });
   }
   return players;
+}
+
+// What "ListPlayers" says about the players. An empty or unknown answer is not an empty server: the automatic stop
+// relies on the count.
+export function listedPlayers(text: string): { players: Array<{ name: string; steamId: string }>; names: string[] | null; count: number | null } {
+  const players = parseListPlayers(text);
+  if (players.length === 0 && !/No Players Connected/i.test(text)) return { players, names: null, count: null };
+  return { players, names: players.map((player) => player.name), count: text.split(/\r?\n/).filter((line) => /^\s*\d+\.\s/.test(line)).length };
 }
 
 export type Rcon = (options: { port: number; password: string }, command: string) => Promise<string>;
@@ -274,9 +283,9 @@ export class ArkAdapter implements GameAdapter {
 
   async playerList(server: Server): Promise<{ names: string[] | null; count: number | null }> {
     const settings = parseArkSettings(server);
-    const players = parseListPlayers(await this.rcon({ port: settings.rconPort, password: settings.adminPassword }, 'ListPlayers'));
+    const { players, names, count } = listedPlayers(await this.rcon({ port: settings.rconPort, password: settings.adminPassword }, 'ListPlayers'));
     this.known.set(server.id, new Map(players.map((player) => [player.name, player.steamId])));
-    return { names: players.map((player) => player.name), count: players.length };
+    return { names, count };
   }
 
   // the player actions of ARK need the Steam id; a name is looked up in the last player list

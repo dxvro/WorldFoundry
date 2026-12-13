@@ -74,6 +74,37 @@ describe('leaving a page with unsaved changes', () => {
     await waitFor(() => expect(route()).toBe('system general'));
   });
 
+  it('goes back when the answer comes at once, and only once', async () => {
+    const view = render(tree(false));
+    act(() => navigate('/games'));
+    act(() => navigate('/usage'));
+    act(() => navigate('/system'));
+    ask.mockImplementationOnce((go) => {
+      go();
+      go();
+    });
+    view.rerender(tree(true));
+    act(() => window.history.back());
+    await waitFor(() => expect(route()).toBe('usage'));
+    await settle();
+    expect([route(), window.location.pathname]).toEqual(['usage', '/usage']);
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask when "back" stays on the page', async () => {
+    const view = render(tree(false));
+    act(() => navigate('/games'));
+    act(() => navigate('/games?game=ark'));
+    view.rerender(tree(true));
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.search).toBe(''));
+    expect(ask).not.toHaveBeenCalled();
+    act(() => window.history.back());
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    await settle();
+    expect([route(), window.location.pathname]).toEqual(['games', '/games']);
+  });
+
   it('shows the question of the browser when the tab is closed, only while there are changes', () => {
     const view = render(tree(true));
     const close = (): boolean => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));

@@ -119,7 +119,7 @@ export const errors = {
     SERVER_ALREADY_RUNNING: 'The server is already running or starting.',
     SERVER_NOT_RUNNING: 'The server is not running.',
     SERVER_NOT_INSTALLED: 'The server is not installed yet, its installation is still running, or the installation has failed. Please install it first.',
-    SERVER_RUNNING: 'The server is running. Please stop it before restoring a backup.',
+    SERVER_RUNNING: 'The server is running. Please stop it first.',
     SERVER_FILES_MISSING: 'The start file of the server is missing. Please run the installation again.',
     BACKUP_TARGET_NONE: 'No backup target is set up. Set one up under System > Backups and notifications.',
     BACKUP_COPY_MISSING: 'This copy is no longer on the backup target.',

@@ -194,14 +194,18 @@ export class ProcessManager implements ServerRuntimeGuard {
     return null;
   }
 
-  // Confirms the current player count before an idle auto-stop. Polling games already read the server
-  // directly; console-counted games send the adapter's countQuery command and wait for a parsable reply.
+  // Confirms the current player count before an idle auto-stop. Polling games are asked again, as the last answer
+  // may be as old as the interval; console-counted games send the adapter's countQuery command and wait for a parsable reply.
   async confirmPlayerCount(serverId: string): Promise<number | null> {
     const instance = this.instances.get(serverId);
     if (instance === undefined || instance.status.state !== 'online' || instance.game === null || instance.server === null) return null;
     if (!supportsPlayerCount(instance.game, instance.server)) return null;
     const mode = playerCountMode(instance.game);
-    if (mode === 'poll') return this.knownPlayerCount(serverId);
+    if (mode === 'poll') {
+      const asked = instance.child;
+      await this.readPlayers(instance);
+      return instance.child === asked ? this.knownPlayerCount(serverId) : null;
+    }
     if (mode !== 'console') return null;
     const query = instance.game.countQuery;
     if (query === undefined) return null;
@@ -933,49 +937,46 @@ export class ProcessManager implements ServerRuntimeGuard {
 
   // Games that report players only when asked (RCON, HTTPS API)
   private pollPlayers(instance: Instance): void {
-    const adapter = instance.game;
-    const server = instance.server;
-    if (adapter?.playerList === undefined || server === null) return;
+    if (instance.game?.playerList === undefined || instance.server === null) return;
     const child = instance.child;
     const tick = (): void => {
       instance.playerTimer = null;
       if (instance.child !== child || instance.status.state !== 'online') return;
-      adapter
-        .playerList?.(server, instance.dir)
-        .then((result) => {
-          if (instance.child !== child || instance.status.state !== 'online') return;
-          let changed = instance.playerCount !== result.count;
-          if (result.names !== null) {
-            const next = new Set(result.names);
-            if (next.size !== instance.players.size || [...next].some((name) => !instance.players.has(name))) {
-              changed = true;
-              instance.players.clear();
-              for (const name of next) instance.players.add(name);
-            }
-          } else if (result.count === 0 && instance.players.size > 0) {
-            // Polling confirmed nobody is online (games like Valheim log joins without a leave line)
-            changed = true;
-            instance.players.clear();
-          }
-          instance.playerCount = result.count;
-          if (changed) this.update(instance, {});
-        })
-        .catch(() => {
-          if (instance.child !== child || instance.status.state !== 'online') return;
-          // Failed polling (e.g. RCON down) means the player count is unknown
-          if (instance.playerCount !== null) {
-            instance.playerCount = null;
-            this.update(instance, {});
-          }
-        })
-        .finally(() => {
-          if (instance.child === child && instance.status.state === 'online') {
-            instance.playerTimer = setTimeout(tick, this.playerIntervalMs);
-            instance.playerTimer.unref?.();
-          }
-        });
+      void this.readPlayers(instance).finally(() => {
+        if (instance.child === child && instance.status.state === 'online') {
+          instance.playerTimer = setTimeout(tick, this.playerIntervalMs);
+          instance.playerTimer.unref?.();
+        }
+      });
     };
     tick();
+  }
+
+  // Asks the game once who is there; a failed or unclear answer makes the count unknown
+  private async readPlayers(instance: Instance): Promise<void> {
+    const child = instance.child;
+    let result: { names: string[] | null; count: number | null } = { names: null, count: null };
+    try {
+      if (instance.game?.playerList !== undefined && instance.server !== null) result = await instance.game.playerList(instance.server, instance.dir);
+    } catch {
+      // e.g. RCON is down
+    }
+    if (instance.child !== child || instance.status.state !== 'online') return;
+    let changed = instance.playerCount !== result.count;
+    if (result.names !== null) {
+      const next = new Set(result.names);
+      if (next.size !== instance.players.size || [...next].some((name) => !instance.players.has(name))) {
+        changed = true;
+        instance.players.clear();
+        for (const name of next) instance.players.add(name);
+      }
+    } else if (result.count === 0 && instance.players.size > 0) {
+      // Polling confirmed nobody is online (games like Valheim log joins without a leave line)
+      changed = true;
+      instance.players.clear();
+    }
+    instance.playerCount = result.count;
+    if (changed) this.update(instance, {});
   }
 
   // For games without a ready line: asks the game itself until it answers, as long as this process is starting

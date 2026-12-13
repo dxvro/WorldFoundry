@@ -177,15 +177,16 @@ export function Overview(): ReactNode {
   }, [t]);
 
   const [choices, setChoices] = useState(() => readChoices<Choices>(KEY_CHOICES, { filter: FILTERS, sort: SORT_KEYS, game: ['all', ...GAME_ORDER] }, DEFAULT_CHOICES));
-  const choose = (change: Partial<Choices>): void => {
-    const next = { ...choices, ...change } as Choices;
-    setChoices(next);
-    writeChoices(KEY_CHOICES, next);
-  };
   const { filter, sort } = choices;
   const games = GAME_ORDER.filter((game) => servers?.some((server) => server.game === game) === true);
   // the last server of the chosen game may be gone by now
   const game: GameFilter = games.length > 1 && games.some((entry) => entry === choices.game) ? choices.game : 'all';
+  const choose = (change: Partial<Choices>): void => {
+    // a game without servers is not kept, or the filter would return with the next server of it
+    const next = { ...choices, game, ...change } as Choices;
+    setChoices(next);
+    writeChoices(KEY_CHOICES, next);
+  };
 
   // one list, ordered like the games page and then by name; the tile in each row tells the games apart
   const byGame = (a: ServerView, b: ServerView): number => GAME_ORDER.indexOf(a.game) - GAME_ORDER.indexOf(b.game) || a.name.localeCompare(b.name);

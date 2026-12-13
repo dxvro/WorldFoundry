@@ -31,6 +31,8 @@ export function TextEditor({ label, value, readOnly, onChange, onSave }: TextEdi
   const area = useRef<HTMLTextAreaElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const [finding, setFinding] = useState(false);
+  // counts the presses of Ctrl+F: each one puts the cursor into the find bar
+  const [opened, setOpened] = useState(0);
   const [needle, setNeedle] = useState('');
   const [current, setCurrent] = useState(0);
   const [cursor, setCursor] = useState(0);
@@ -58,25 +60,26 @@ export function TextEditor({ label, value, readOnly, onChange, onSave }: TextEdi
   // a new search starts at the cursor
   const searched = useRef('');
   useEffect(() => {
-    if (!finding || searched.current === deferredNeedle) return;
+    // the matches still belong to the search before until the deferred text has caught up
+    if (!finding || deferredNeedle !== needle || searched.current === deferredNeedle) return;
     searched.current = deferredNeedle;
     if (count > 0) select(matchFrom(matches, area.current?.selectionStart ?? 0));
   });
 
   const openFind = (): void => {
     const element = area.current;
-    const selection = element === null ? '' : value.slice(element.selectionStart, element.selectionEnd);
+    // pressed inside the find bar, the search that was typed there stays
+    const selection = element === null || document.activeElement !== element ? '' : value.slice(element.selectionStart, element.selectionEnd);
     if (selection !== '' && selection.length <= 200 && !selection.includes('\n')) setNeedle(selection);
     searched.current = '';
     setFinding(true);
-    findInput.current?.focus();
-    findInput.current?.select();
+    setOpened((value) => value + 1);
   };
   useEffect(() => {
     if (!finding) return;
     findInput.current?.focus();
     findInput.current?.select();
-  }, [finding]);
+  }, [finding, opened]);
 
   const closeFind = (): void => {
     setFinding(false);
@@ -99,17 +102,20 @@ export function TextEditor({ label, value, readOnly, onChange, onSave }: TextEdi
     if (event.key === 'Enter') {
       event.preventDefault();
       if (count > 0) select(stepMatch(shown, count, event.shiftKey ? -1 : 1));
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      closeFind();
     }
+  };
+  // also while one of the buttons of the find bar has the focus
+  const onFindEscape = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    closeFind();
   };
 
   return (
     // the shortcuts belong to the editor only: elsewhere on the page the browser keeps its own
     <div onKeyDown={onKeyDown} className="space-y-2">
       {finding ? (
-        <div role="search" aria-label={e.find} className="flex flex-wrap items-center gap-2">
+        <div role="search" aria-label={e.find} onKeyDown={onFindEscape} className="flex flex-wrap items-center gap-2">
           <input ref={findInput} type="text" className="input min-w-0 flex-1 basis-48 sm:max-w-xs" aria-label={e.find} placeholder={e.find} value={needle} onChange={(event) => setNeedle(event.target.value)} onKeyDown={onFindKey} />
           <Button size="sm" iconOnly icon={ChevronUp} disabled={count === 0} onClick={() => select(stepMatch(shown, count, -1))}>
             {e.previous}

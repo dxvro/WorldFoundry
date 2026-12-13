@@ -25,7 +25,8 @@ export function parseSteamManifest(text: string): SteamManifest | null {
   const flags = Number(manifestValue(text, 'StateFlags'));
   return {
     buildId,
-    updatedAt: Number.isSafeInteger(seconds) && seconds > 0 ? new Date(seconds * 1000) : null,
+    // beyond the limit a Date is invalid
+    updatedAt: Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 8.64e12 ? new Date(seconds * 1000) : null,
     // 4: fully installed, 6: fully installed and an update is known but not begun
     complete: flags === 4 || flags === 6,
   };

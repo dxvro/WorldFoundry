@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { TarSource } from '../src/archive/tar.js';
 import { writeZip } from '../src/archive/zip-writer.js';
@@ -198,6 +198,52 @@ describe.runIf(process.platform === 'linux')('updating the program of a server',
     expect(after.installState).toBe('installed');
     expect(after.installError).not.toBeNull();
     expect(await readFile(dir(id, 'server', 'TerrariaServer.bin.x86_64'), 'utf8')).toBe('version 1458');
+  });
+
+  it('waits for a restore, an import or a copy of the server to end', async () => {
+    const id = await withWorld();
+    expect((await update(id)).status).toBe(202);
+    await settled(id);
+    const backup = (await call<{ backups: Array<{ id: string }> }>('GET', `/api/servers/${id}/backups`)).body.backups[0]?.id ?? '';
+    const before = (await info(id)).version;
+    let release = (): void => undefined;
+    const held = app.services.lock.run(id, () => new Promise<void>((resolve) => (release = resolve)));
+    const restored = app.services.backups.restore(id, backup);
+    await waitFor(() => app.services.backups.isBusy(id) || undefined);
+    expect(await update(id, { backup: false })).toMatchObject({ status: 409, body: { error: { code: 'BACKUP_IN_PROGRESS' } } });
+    expect((await call('POST', `/api/servers/${id}/backups/${backup}/restore`, {})).status).toBeGreaterThanOrEqual(400);
+    release();
+    await held;
+    await restored;
+    expect(app.services.backups.isBusy(id)).toBe(false);
+
+    for (const service of [app.services.gameWorlds, app.services.imports, app.services.clones]) {
+      const busy = vi.spyOn(service, 'isBusy').mockReturnValue(true);
+      expect(await update(id, { backup: false })).toMatchObject({ status: 409, body: { error: { code: 'SERVER_BUSY' } } });
+      busy.mockRestore();
+    }
+    expect((await info(id)).version).toBe(before);
+    expect((await row(id)).installState).toBe('installed');
+  });
+
+  it('keeps the settings and the world when an interrupted update is tried again', async () => {
+    const id = await create({ game: 'zomboid', name: 'Knox' });
+    const server = await row(id);
+    const files = app.services.games.forServer(server).configFiles?.(server, dir(id)) ?? [];
+    for (const { key, file } of files) {
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, `Mine=${key}\r\n`);
+    }
+    await mkdir(dir(id, 'data', 'Saves'), { recursive: true });
+    await writeFile(dir(id, 'data', 'Saves', 'map.bin'), 'world');
+    // WorldFoundry ended in the middle of the update
+    await t.db.update(servers).set({ installState: 'installing' }).where(eq(servers.id, id));
+    expect(await app.services.install.recoverInterrupted()).toBe(1);
+    expect((await row(id)).installState).toBe('failed');
+    expect((await call('POST', `/api/servers/${id}/install`)).status).toBe(202);
+    expect(await settled(id)).toMatchObject({ installState: 'installed', installError: null });
+    for (const { key, file } of files) expect(await readFile(file, 'utf8')).toBe(`Mine=${key}\r\n`);
+    expect(await readFile(dir(id, 'data', 'Saves', 'map.bin'), 'utf8')).toBe('world');
   });
 
   it('refuses a running server, a second update, Minecraft and unknown fields', async () => {

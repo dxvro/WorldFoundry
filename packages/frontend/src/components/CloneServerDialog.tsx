@@ -30,12 +30,12 @@ export function CloneServerDialog({ server, offline, onClose }: CloneServerDialo
   const [error, setError] = useState<unknown>(null);
   const preview = useQuery((signal) => serversApi.clonePreview(server.id, signal), [server.id]);
 
-  // a copy that was started earlier (this window was closed, another tab) is shown until it ends
+  // a copy that was started earlier (this window was closed, another tab) is shown until it ends, and why it failed
   useEffect(() => {
     const controller = new AbortController();
     serversApi.cloneJob(server.id, controller.signal).then(
       (found) => {
-        if (found?.status === 'running') setJob((current) => current ?? found);
+        if (found !== null && found.status !== 'done') setJob((current) => current ?? found);
       },
       () => undefined,
     );
@@ -118,7 +118,7 @@ export function CloneServerDialog({ server, offline, onClose }: CloneServerDialo
           {job.warnings.map((warning, index) => (
             <p key={warning}>{renderOptionalRef(job.warningRefs[index] ?? null, t, warning)}</p>
           ))}
-          <Link to={serverPath(job.cloneId)} className="link-btn font-medium">
+          <Link to={serverPath(job.cloneId)} className="link-btn font-medium" onClick={onClose}>
             {c.open}
           </Link>
         </Notice>

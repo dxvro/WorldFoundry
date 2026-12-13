@@ -62,6 +62,22 @@ describe('cloning a server', () => {
     expect(sent).toEqual([{ name: 'Second', world: false }]);
     expect(await within(dialog).findByRole('progressbar', { name: 'Progress of the copy' })).toHaveAttribute('aria-valuenow', '25');
     expect(await within(dialog).findByRole('link', { name: 'Open the new server' }, { timeout: 4000 })).toHaveAttribute('href', '/servers/srv-2');
+    await user.click(within(dialog).getByRole('link', { name: 'Open the new server' }));
+    expect(window.location.pathname).toBe('/servers/srv-2');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('tells a failure that happened while the window was closed', async () => {
+    mockApi({
+      ...baseRoutes(serverFixture()),
+      'GET /api/servers/srv-1/clone/preview': () => ({ body: { preview } }),
+      'GET /api/servers/srv-1/clone/job': () => ({ body: { job: job({ status: 'failed', error: 'The disk is gone' }) } }),
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    const dialog = await openDialog(user);
+    expect(await within(dialog).findByText('The disk is gone')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Clone' })).toBeEnabled();
   });
 
   it('shows why a copy failed and lets the user try again', async () => {

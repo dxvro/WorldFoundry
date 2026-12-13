@@ -245,7 +245,7 @@ function LiveConsole({ server, status, visible }: { server: ServerView; status: 
 
   return (
     <div className="space-y-3">
-      {status.state === 'crashed' ? <CrashPanel serverId={server.id} status={status} startedAt={server.lastStartedAt} lastLines={crashLines} restart={crash?.restart} /> : null}
+      {status.state === 'crashed' ? <CrashPanel serverId={server.id} status={status} lastLines={crashLines} restart={crash?.restart} /> : null}
       {connectionText === null ? null : <Notice tone="warn">{connectionText}</Notice>}
 
       <div className="flex flex-wrap items-center gap-2">

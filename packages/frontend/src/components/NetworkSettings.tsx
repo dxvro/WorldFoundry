@@ -92,7 +92,7 @@ function useRestartRedirect(plan: RestartPlan | null): { waited: number; reachab
             if (cancelled) return;
             setReachable(url);
             await wait(400);
-            window.location.assign(`${url}/system`);
+            window.location.assign(`${url}/system/access`);
             return;
           }
         }

@@ -5,12 +5,12 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
-import { servers } from '../src/db/schema.js';
+import { servers, type Server } from '../src/db/schema.js';
 import type { TarSource } from '../src/archive/tar.js';
 import { writeZip } from '../src/archive/zip-writer.js';
 import { PalworldAdapter, setOptions } from '../src/games/palworld/adapter.js';
 import type { WorldImportContext } from '../src/games/types.js';
-import { classifySevenDaysLine, setProperties } from '../src/games/sevendays/adapter.js';
+import { classifySevenDaysLine, setProperties, SevenDaysAdapter } from '../src/games/sevendays/adapter.js';
 import { classifyTerrariaLine, TERRARIA_LIST_URL, terrariaDownloadUrl, writeConfig } from '../src/games/terraria/adapter.js';
 import { classifyValheimLine } from '../src/games/valheim/adapter.js';
 import { allocatePorts } from '../src/games/steam-game.js';
@@ -106,6 +106,34 @@ describe('helpers of the newer games', () => {
     expect(classifySevenDaysLine('2026-12-31T00:00:00 1.000 INF StartGame done')).toEqual({ type: 'done' });
     expect(classifySevenDaysLine("INF Player disconnected: EntityID=171, PltfmId='Steam_1', PlayerName='Bob', ClientNumber='1'")).toEqual({ type: 'leave', name: 'Bob' });
     expect(cleanAnswer("lp\r\n2026-12-31T00:00:00 1.000 INF Executing command 'lp' by Telnet from 127.0.0.1\r\nTotal of 0 in the game\r\n", 'lp')).toBe('Total of 0 in the game');
+  });
+
+  it('counts nobody only when the game says so', async () => {
+    const server = (settings: Record<string, unknown>): Server => ({ gameSettings: JSON.stringify(settings) }) as Server;
+    let answer: unknown = null;
+    const palworld = new PalworldAdapter({ steam: {} as SteamCmd, rest: async () => answer });
+    const pal = server({ maxPlayers: 8, password: '', adminPassword: 'admin-password', public: false, queryPort: 27015, restPort: 8212 });
+    for (const [given, expected] of [
+      [null, { names: null, count: null }],
+      [{ error: 'x' }, { names: null, count: null }],
+      [{ players: [] }, { names: [], count: 0 }],
+      // still joining: no user id yet
+      [{ players: [{ name: 'Bob', userId: 'steam_1' }, { name: '' }] }, { names: ['Bob'], count: 2 }],
+    ] as const) {
+      answer = given;
+      expect(await palworld.playerList(pal)).toEqual(expected);
+    }
+    let text = '';
+    const days = new SevenDaysAdapter({ steam: {} as SteamCmd, telnet: async () => text });
+    const columns = server(JSON.parse((await days.createColumns({ game: 'sevendays', name: 'Navez' }, [])).gameSettings ?? '{}') as Record<string, unknown>);
+    for (const [given, expected] of [
+      ['', { names: null, count: null }],
+      ['Total of 0 in the game', { names: [], count: 0 }],
+      ['0. id=171, Bob, pos=(1.0, 2.0, 3.0)', { names: ['Bob'], count: 1 }],
+    ] as const) {
+      text = given;
+      expect(await days.playerList(columns)).toEqual(expected);
+    }
   });
 
   it('parses the Steam query answer', () => {

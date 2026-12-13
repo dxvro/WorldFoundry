@@ -109,6 +109,10 @@ export class ExportService {
     return [...this.jobs.values()].some((job) => job.dto.status === 'running');
   }
 
+  isBusy(serverId: string): boolean {
+    return [...this.jobs.values()].some((job) => job.dto.serverId === serverId && job.dto.status === 'running');
+  }
+
   async idle(): Promise<void> {
     await Promise.allSettled([...this.running.values()]);
   }

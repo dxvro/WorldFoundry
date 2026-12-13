@@ -180,7 +180,7 @@ describe('cloning servers of every game', () => {
     // everything else of the settings is the same, passwords included
     const withoutPorts = (server: Server) => Object.fromEntries(Object.entries(JSON.parse(server.gameSettings) as Record<string, unknown>).filter(([key]) => !/ports?$/i.test(key)));
     expect(withoutPorts(first.row)).toEqual(withoutPorts(source));
-    expect(() => env.services.games.forServer(first.row).backupLayout(first.row, first.dir)).not.toThrow();
+    await expect(env.services.games.forServer(first.row).backupLayout(first.row, first.dir)).resolves.toBeDefined();
   });
 
   it('writes ports and identity of a Project Zomboid server anew and keeps its settings without the world', async () => {
@@ -216,6 +216,46 @@ describe('cloning servers of every game', () => {
     const { dir } = await cloned(source.id, { name: 'Empty', world: false });
     expect(await readdir(path.join(dir, 'data'))).toEqual(['Saves']);
     expect(await readdir(path.join(dir, 'data', 'Saves'))).toEqual(['serveradmin.xml']);
+  });
+
+  it('gives the copy of a Palworld, 7 Days to Die or Terraria server its own ports and paths in the settings files', async () => {
+    env = await ServerEnv.create();
+    const config = ['Config', process.platform === 'win32' ? 'WindowsServer' : 'LinuxServer'];
+    const palworld = await anyGame('palworld');
+    const saved = (dir: string, ...parts: string[]): string => path.join(dir, 'server', 'Pal', 'Saved', ...parts);
+    const world = 'A'.repeat(32);
+    await put(saved(env.serverDir(palworld.id), ...config, 'PalWorldSettings.ini'), `[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(ServerName="Original",PublicPort=${palworld.port},ExpRate=2)\n`);
+    await put(saved(env.serverDir(palworld.id), ...config, 'GameUserSettings.ini'), `[/Script/Pal.PalGameLocalSettings]\nDedicatedServerName=${world}\nOther=1\n`);
+    await put(saved(env.serverDir(palworld.id), 'SaveGames', '0', world, 'Level.sav'), 'world');
+    const full = await cloned(palworld.id, { name: 'Full' });
+    const settings = await readFile(saved(full.dir, ...config, 'PalWorldSettings.ini'), 'utf8');
+    expect(settings).toContain('ServerName="Full"');
+    expect(settings).toContain(`PublicPort=${full.row.port}`);
+    expect(settings).toContain('ExpRate=2');
+    // the copied world is found by this name
+    expect(await readFile(saved(full.dir, ...config, 'GameUserSettings.ini'), 'utf8')).toContain(`DedicatedServerName=${world}\n`);
+    const empty = await cloned(palworld.id, { name: 'Empty', world: false });
+    const fresh = await readFile(saved(empty.dir, ...config, 'GameUserSettings.ini'), 'utf8');
+    expect(fresh).toMatch(/DedicatedServerName=[0-9A-F]{32}\nOther=1/);
+    expect(fresh).not.toContain(world);
+
+    const sevendays = await anyGame('sevendays');
+    const source = env.serverDir(sevendays.id);
+    await put(path.join(source, 'data', 'serverconfig.xml'), `<?xml version="1.0"?>\n<ServerSettings>\n<property name="ServerPort" value="${sevendays.port}"/>\n<property name="UserDataFolder" value="${path.join(source, 'data')}"/>\n<property name="LootAbundance" value="50"/>\n</ServerSettings>\n`);
+    const days = await cloned(sevendays.id);
+    const xml = await readFile(path.join(days.dir, 'data', 'serverconfig.xml'), 'utf8');
+    expect(xml).toContain(`name="ServerPort" value="${days.row.port}"`);
+    expect(xml).toContain(path.join(days.dir, 'data'));
+    expect(xml).not.toContain(source);
+    expect(xml).toContain('name="LootAbundance" value="50"');
+
+    const terraria = await anyGame('terraria');
+    await put(path.join(env.serverDir(terraria.id), 'serverconfig.txt'), `port=${terraria.port}\nworldpath=${path.join(env.serverDir(terraria.id), 'worlds')}\nmotd=Hi\n`);
+    const land = await cloned(terraria.id);
+    const text = await readFile(path.join(land.dir, 'serverconfig.txt'), 'utf8');
+    expect(text).toContain(`port=${land.row.port}`);
+    expect(text).not.toContain(env.serverDir(terraria.id));
+    expect(text).toContain('motd=Hi');
   });
 
   it.runIf(process.platform === 'linux')('renames the settings file of a Satisfactory server to the new port', async () => {
@@ -265,7 +305,16 @@ describe('what stands in the way', () => {
     expect((await env.call<{ error: { code: string } }>('POST', `/api/servers/${job.cloneId}/start`)).body.error.code).toBe('SERVER_NOT_INSTALLED');
     expect((await env.call<{ error: { code: string } }>('DELETE', `/api/servers/${job.cloneId}?confirm=true`)).body.error.code).toBe('INSTALL_IN_PROGRESS');
     expect((await clone(source.id)).body.error.code).toBe('CLONE_IN_PROGRESS');
+    // a change of the new server waits until the copy is complete
+    let changed = false;
+    const change = env.services.lock.run(job.cloneId, async () => {
+      changed = true;
+      expect((await env.row(job.cloneId))?.installState).toBe('installed');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(changed).toBe(false);
     release();
+    await change;
     await held;
     expect((await finished(source.id)).status).toBe('done');
   });

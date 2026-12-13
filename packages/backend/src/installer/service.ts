@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ProgramUpdateInfo } from '../contract.js';
 import type { Db } from '../db/client.js';
@@ -7,6 +7,7 @@ import type { InstallState } from '../db/enums.js';
 import { servers, type Server } from '../db/schema.js';
 import type { EventBus } from '../events/bus.js';
 import { AppError, errorMsg } from '../http/errors.js';
+import { renameWithRetry } from '../lib/fs-retry.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
 import { msg, refOf, serializeRef, textOf, type Msg, type Text } from '../messages.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
@@ -41,6 +42,8 @@ export interface InstallServiceOptions {
   guard: ServerRuntimeGuard;
   // a backup of the world and the configuration before an update; called while the server lock is held
   safetyBackup?: (serverId: string, note: Msg) => Promise<unknown>;
+  // why an update has to wait: a backup, a restore, an import or a copy of the server is running
+  busy?: (serverId: string) => AppError | null;
   logger?: Logger;
 }
 
@@ -202,7 +205,13 @@ export class InstallService {
     if (this.options.guard.isRunning(serverId)) throw new AppError(409, 'SERVER_RUNNING', 'The server is running. Please stop it first before it is updated.');
     if (server.installState === 'installing') throw new AppError(409, 'INSTALL_IN_PROGRESS', 'The installation is already running.');
     if (server.installState !== 'installed') throw new AppError(409, 'SERVER_NOT_INSTALLED', 'The server is not installed yet.');
+    this.assertFree(serverId);
     await adapter.validateInstall(server, { checkJava: false });
+  }
+
+  private assertFree(serverId: string): void {
+    const reason = this.options.busy?.(serverId) ?? null;
+    if (reason !== null) throw reason;
   }
 
   private async executeUpdate(serverId: string, options: { backup: boolean }): Promise<void> {
@@ -221,6 +230,7 @@ export class InstallService {
       // the state may have changed while the job waited for the lock (a planned start, a restore)
       if (server.installState !== 'installed') throw new AppError(409, 'SERVER_NOT_INSTALLED', 'The server is not installed yet.');
       if (this.options.guard.isRunning(serverId)) throw new AppError(409, 'SERVER_RUNNING', 'The server is running. Please stop it first before it is updated.');
+      this.assertFree(serverId);
       await this.setState(serverId, 'installing', null);
       if (options.backup && this.options.safetyBackup !== undefined) {
         this.progress(serverId, 'backup', null, msg('INSTALL_STEP_BACKUP'));
@@ -265,10 +275,11 @@ export class InstallService {
       try {
         await mkdir(path.dirname(file), { recursive: true });
         await writeFile(`${file}.part`, content);
-        await rename(`${file}.part`, file);
+        await renameWithRetry(`${file}.part`, file);
         log.write(`Kept the settings file ${path.basename(file)}`);
       } catch (error) {
-        this.logger.error({ err: error, serverId, file }, 'A settings file could not be written back after the update');
+        await rm(`${file}.part`, { force: true }).catch(() => undefined);
+        this.logger.error({ err: error, serverId, file }, 'A settings file could not be written back');
         log.write(`WARNING: the settings file ${path.basename(file)} could not be written back`);
       }
     }
@@ -319,6 +330,8 @@ export class InstallService {
     const adapter = this.options.games.forServer(server);
     log.write(`=== Installation of ${adapter.installTitle(server)} started ===`);
     await this.setState(serverId, 'installing', null);
+    // "try again" after an update that failed half-way: the settings are the user's, as with the update itself
+    const files = adapter.programUpdate === undefined ? [] : await readFiles((adapter.configFiles?.(server, dir) ?? []).map((file) => file.file));
     try {
       const result = await adapter.install(server, {
         dir,
@@ -327,6 +340,7 @@ export class InstallService {
         progress: (phase, percent, message) => this.progress(serverId, phase, percent, message),
         ...(options.skipModpack === undefined ? {} : { skipModpack: options.skipModpack }),
       });
+      await this.restoreFiles(files, serverId, log);
       await this.setState(serverId, 'installed', null, result);
       this.progress(serverId, 'done', 100, msg('INSTALL_DONE'));
       log.write('=== Installation finished ===');
@@ -334,6 +348,7 @@ export class InstallService {
       const failure = this.describe(error);
       this.logger.error({ err: error, serverId }, 'Installation failed');
       log.write(`ERROR: ${failure.text}`);
+      await this.restoreFiles(files, serverId, log);
       await this.setState(serverId, 'failed', failure).catch((stateError: unknown) =>
         this.logger.error({ err: stateError, serverId }, 'The failure status could not be saved'),
       );

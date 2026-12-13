@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { constants, type Dirent } from 'node:fs';
-import { copyFile, lstat, mkdir, readdir, readlink, rm, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readlink, rm, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { BackupService } from '../backups/service.js';
@@ -43,6 +43,7 @@ const LEFT_OUT_AT_ROOT: ReadonlySet<string> = new Set([
   'proton-prefix',
   'proton-home',
   'server.new',
+  'server.old',
   SANDBOX_DIR,
   INSTALL_LOG_FILE,
   MARKER,
@@ -209,7 +210,12 @@ export class CloneService {
     );
   }
 
-  private async run(job: CloneJob, adapter: GameAdapter, input: CloneServerInput): Promise<void> {
+  // The new server is locked as well: its row is visible already, and a change would get in the way of the copy
+  private run(job: CloneJob, adapter: GameAdapter, input: CloneServerInput): Promise<void> {
+    return this.options.lock.run(job.cloneId, () => this.copy(job, adapter, input));
+  }
+
+  private async copy(job: CloneJob, adapter: GameAdapter, input: CloneServerInput): Promise<void> {
     const dir = this.serverDir(job.cloneId);
     const sourceDir = this.serverDir(job.serverId);
     try {
@@ -226,8 +232,9 @@ export class CloneService {
         await adapter.afterClone?.(await this.row(job.cloneId), dir, { server: source, dir: sourceDir });
         await this.copyMods(job.serverId, job.cloneId);
       });
-      await unlink(path.join(dir, MARKER));
       await this.options.db.transaction((tx) => tx.update(servers).set({ installState: 'installed', updatedAt: new Date() }).where(eq(servers.id, job.cloneId)));
+      // complete from here on; a marker that stays is removed at the next start of WorldFoundry
+      await unlink(path.join(dir, MARKER)).catch((error: unknown) => this.logger.warn({ err: error, serverId: job.cloneId }, 'The marker of a server copy could not be removed'));
       job.status = 'done';
       this.options.bus.emit({ type: 'server.changed', serverId: job.cloneId, reason: 'updated' });
     } catch (cause) {
@@ -279,17 +286,18 @@ export class CloneService {
     };
   }
 
-  private async entriesOf(abs: string, walk: Walk): Promise<{ abs: string; entry: Dirent }[]> {
-    return (await readdir(abs, { withFileTypes: true }))
+  private async entriesOf(abs: string, walk: Walk, entries = readdir(abs, { withFileTypes: true })): Promise<{ abs: string; entry: Dirent }[]> {
+    return (await entries)
       .map((entry) => ({ abs: path.join(abs, entry.name), entry }))
       .filter((item) => walk.wanted(item.abs, item.entry) || (item.entry.isDirectory() && walk.keepInside(item.abs)));
   }
 
+  // The preview also measures running servers, where files come and go: what is gone counts nothing
   private async sizeOf(abs: string, walk: Walk): Promise<number> {
     let total = 0;
-    for (const item of await this.entriesOf(abs, walk)) {
+    for (const item of await this.entriesOf(abs, walk, readdir(abs, { withFileTypes: true }).catch(gone([])))) {
       if (item.entry.isDirectory()) total += await this.sizeOf(item.abs, walk);
-      else if (item.entry.isFile()) total += (await lstat(item.abs)).size;
+      else if (item.entry.isFile()) total += (await lstat(item.abs).catch(gone({ size: 0 }))).size;
     }
     return total;
   }
@@ -308,7 +316,13 @@ export class CloneService {
           const link = await readlink(abs);
           const resolved = path.resolve(from, link);
           if (!inside(root, resolved)) links++;
-          else await symlink(path.isAbsolute(link) ? path.join(targetRoot, path.relative(root, resolved)) : link, target);
+          else {
+            const copied = path.join(targetRoot, path.relative(root, resolved));
+            // Windows needs the kind of the link, and the place it leads to may not be copied yet; junctions need no
+            // special rights there but are absolute
+            if (process.platform === 'win32' && (await stat(abs).catch(() => null))?.isDirectory() === true) await symlink(copied, target, 'junction');
+            else await symlink(path.isAbsolute(link) ? copied : link, target);
+          }
         } else if (entry.isFile()) {
           const info = await lstat(abs);
           // shares the blocks with the original on file systems that can (btrfs, XFS), a plain copy elsewhere
@@ -371,6 +385,13 @@ export class CloneService {
     return path.join(this.options.serversDir, serverId);
   }
 }
+
+const gone =
+  <T>(instead: T) =>
+  (error: NodeJS.ErrnoException): T => {
+    if (error.code === 'ENOENT') return instead;
+    throw error;
+  };
 
 function isLog(source: LogSource, abs: string): boolean {
   if (!source.match.test(path.basename(abs))) return false;

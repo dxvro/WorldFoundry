@@ -540,7 +540,9 @@ describe('idle auto-stop polling, unknown counts, blockers and races', () => {
     let mode: 'null' | 'zero' | 'throw' = 'null';
     let now = 1_000_000;
 
+    let asked: (() => Promise<{ names: string[] | null; count: number | null }>) | null = null;
     const adapter = pollAdapter(async () => {
+      if (asked !== null) return asked();
       if (mode === 'throw') throw new Error('RCON down');
       return mode === 'null' ? { names: null, count: null } : { names: [], count: 0 };
     });
@@ -634,8 +636,19 @@ describe('idle auto-stop polling, unknown counts, blockers and races', () => {
     expect(await idle.tick()).toBe(0);
     expect(manager.status(server.id).state).toBe('online');
 
-    // once the blocker clears, the very next check stops it
+    // the game is asked once more right before the stop: what the last poll said may be out of date
     blocked = false;
+    asked = async () => ({ names: ['Late'], count: 1 });
+    expect(await idle.tick()).toBe(0);
+    asked = null;
+    await waitFor(() => (manager?.knownPlayerCount(server.id) === 0 ? true : undefined));
+    now += 5 * MIN;
+    asked = async () => Promise.reject(new Error('RCON down'));
+    expect(await idle.tick()).toBe(0);
+    expect(manager.status(server.id).state).toBe('online');
+    asked = null;
+    await waitFor(() => (manager?.knownPlayerCount(server.id) === 0 ? true : undefined));
+    now += 5 * MIN;
     expect(await idle.tick()).toBe(1);
     await waitFor(() => (manager?.status(server.id).state === 'offline' ? true : undefined));
 

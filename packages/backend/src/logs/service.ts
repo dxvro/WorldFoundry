@@ -12,12 +12,13 @@ import type { LogKind, LogSource } from '../games/types.js';
 import { AppError } from '../http/errors.js';
 import { INSTALL_LOG_FILE } from '../installer/install-log.js';
 import { stripAnsi } from '../process/lines.js';
+import { loadProperties } from '../properties/store.js';
 import { passwordValues } from '../settings/secrets.js';
 
 export const MAX_LOG_FILES = 500;
 export const DEFAULT_TAIL_KB = 256;
 export const MAX_TAIL_KB = 2048;
-// a folder with more entries than this is only read in part
+// a folder (with those in it) that has more entries than this is only read in part
 const MAX_SCANNED = 20_000;
 const MAX_UNPACKED_BYTES = 256 * 1024 * 1024;
 const MAX_SECRET_FILE_BYTES = 1024 * 1024;
@@ -64,6 +65,9 @@ const inside = (root: string, target: string): boolean => {
   return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
 };
 
+// Windows ignores case, and the folder may be written differently than in the list of the game
+const samePath = (a: string, b: string): boolean => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+
 // Log files and crash reports of a server, read-only. Games and mods write these folders, so neither names nor content
 // nor links in them are trusted: a client only names an id of the listing, and a link never leads out of the folder.
 export class LogFilesService {
@@ -91,20 +95,21 @@ export class LogFilesService {
     for (const source of sources) {
       const root = await realpath(source.root ?? dir).catch(() => null);
       if (root === null) continue;
-      await this.scanFolder(source, source.dir, root, source.depth ?? 0, found);
+      const folder = path.join(root, path.relative(source.root ?? dir, source.dir));
+      await this.scanFolder(source, folder, root, source.depth ?? 0, found, { left: MAX_SCANNED });
     }
     return [...found.values()].sort((a, b) => b.modifiedAt - a.modifiedAt || a.name.localeCompare(b.name)).slice(0, MAX_LOG_FILES);
   }
 
-  private async scanFolder(source: LogSource, folder: string, realRoot: string, depth: number, found: Map<string, Found>): Promise<void> {
+  private async scanFolder(source: LogSource, folder: string, realRoot: string, depth: number, found: Map<string, Found>, budget: { left: number }): Promise<void> {
+    // a link in the place of a log folder could lead to other files of the server, such as its settings
     const real = await realpath(folder).catch(() => null);
-    if (real === null || (real !== realRoot && !inside(realRoot, real))) return;
+    if (real === null || !samePath(real, folder) || (real !== realRoot && !inside(realRoot, real))) return;
     const entries = await opendir(real).catch(() => null);
     if (entries === null) return;
     const folders: string[] = [];
-    let scanned = 0;
     for await (const entry of entries) {
-      if (++scanned > MAX_SCANNED) break;
+      if (--budget.left < 0) break;
       const file = path.join(real, entry.name);
       if (entry.isDirectory()) {
         if (depth > 0) folders.push(file);
@@ -117,7 +122,7 @@ export class LogFilesService {
       const id = createHash('sha256').update(`${source.kind}\0${name}`).digest('base64url').slice(0, 24);
       found.set(file, { id, name, kind: source.kind, sizeBytes: stats.size, modifiedAt: Math.round(stats.mtimeMs), compressed: /\.gz$/i.test(entry.name), file, root: realRoot });
     }
-    for (const inner of folders) await this.scanFolder(source, inner, realRoot, depth - 1, found);
+    for (const inner of folders) await this.scanFolder(source, inner, realRoot, depth - 1, found, budget);
   }
 
   private static info({ id, name, kind, sizeBytes, modifiedAt, compressed }: Found): LogFileInfo {
@@ -141,7 +146,7 @@ export class LogFilesService {
       const stats = await handle.stat();
       const real = await realpath(found.file);
       const now = await stat(real);
-      if (!stats.isFile() || !inside(found.root, real) || now.ino !== stats.ino || now.dev !== stats.dev) throw notFound();
+      if (!stats.isFile() || !samePath(real, found.file) || !inside(found.root, real) || now.ino !== stats.ino || now.dev !== stats.dev) throw notFound();
       return { found, handle, stats };
     } catch (error) {
       await handle.close().catch(() => undefined);
@@ -190,6 +195,12 @@ export class LogFilesService {
       const stats = await stat(file).catch(() => null);
       if (stats === null || !stats.isFile() || stats.size > MAX_SECRET_FILE_BYTES) continue;
       for (const value of passwordsInText(await readFile(file, 'utf8').catch(() => ''))) values.add(value);
+    }
+    // server.properties escapes some characters ("a\!b"), the log shows the value itself
+    const properties = await stat(path.join(dir, 'server.properties')).catch(() => null);
+    if (properties?.isFile() === true && properties.size <= MAX_SECRET_FILE_BYTES) {
+      const loaded = await loadProperties(dir).catch(() => null);
+      for (const { key, value } of loaded?.doc.pairs() ?? []) if (/password$/i.test(key)) values.add(value);
     }
     return [...values].filter((value) => value.length >= MIN_SECRET_LENGTH).sort((a, b) => b.length - a.length);
   }
@@ -260,7 +271,7 @@ function cutToLine(data: Buffer): Buffer {
 }
 
 const cleanText = (data: Buffer): string => {
-  const text = data.toString('utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  const text = data.toString('utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   return text
     .split('\n')
     .map((line) => stripAnsi(line).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ''))

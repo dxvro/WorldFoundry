@@ -331,8 +331,8 @@ export class ServerService {
 
   // `backups` says what happens to the server's backup archives; it must be given when there are any
   async remove(id: string, backups?: BackupDisposal): Promise<void> {
-    await this.row(id);
-    this.assertDeletable(id);
+    // a copy in progress holds the lock: refused at once and not when it has ended
+    this.assertDeletable(id, await this.row(id));
     await this.options.lock.run(id, async () => {
       const row = await this.row(id);
       this.assertDeletable(id, row);
