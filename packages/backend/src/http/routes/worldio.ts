@@ -4,7 +4,9 @@ import { z } from 'zod';
 import type { AppContext } from '../../app.js';
 import { LOADERS } from '../../db/enums.js';
 import { ManualServerSchema } from '../../servers/schemas.js';
+import type { ExportJobDto } from '../../worldio/dto.js';
 import { AppError } from '../errors.js';
+import { seesServer, type Principal } from '../permissions.js';
 
 const serverParams = z.object({ serverId: z.string().min(1).max(100) });
 const backupParams = serverParams.extend({ backupId: z.string().min(1).max(100) });
@@ -70,19 +72,30 @@ export function registerWorldIoRoutes(app: FastifyInstance, { services }: AppCon
     return reply.status(202).send({ export: await exporter.startBackupExport(serverId, backupId, body.format) });
   });
 
+  // exports live under /api/exports/:exportId without :serverId in the path, so check server access here too
+  const requireExport = (principal: Principal | null, exportId: string): ExportJobDto => {
+    const job = exporter.get(exportId);
+    if (!seesServer(principal, job.serverId)) {
+      throw new AppError(403, 'SERVER_FORBIDDEN', 'Your account has no access to this server.');
+    }
+    return job;
+  };
+
   app.get('/api/exports/:exportId', async (request) => {
     const { exportId } = exportParams.parse(request.params);
-    return { export: exporter.get(exportId) };
+    return { export: requireExport(request.principal, exportId) };
   });
 
   app.delete('/api/exports/:exportId', async (request) => {
     const { exportId } = exportParams.parse(request.params);
+    requireExport(request.principal, exportId);
     await exporter.remove(exportId);
     return { deleted: true };
   });
 
   app.get('/api/exports/:exportId/download', async (request, reply) => {
     const { exportId } = exportParams.parse(request.params);
+    requireExport(request.principal, exportId);
     const { file, size, fileName, format } = await exporter.locate(exportId);
     void reply
       .header('Content-Type', format === 'zip' ? 'application/zip' : 'application/gzip')

@@ -1,5 +1,6 @@
 import { ArrowUpCircle, Search } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
+import { useAuth } from '../../auth/AuthProvider';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, ProgressBar, Section } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import { serversApi, systemApi } from '../../lib/endpoints';
@@ -14,6 +15,8 @@ const POLL_MS = 1500;
 export function VersionChangeSection({ server, status }: { server: ServerView; status: RuntimeStatus }): ReactNode {
   const { t } = useI18n();
   const v = t.config.version;
+  // creating a copy creates a new server: only the owner may do that
+  const { isOwner } = useAuth();
   const { refresh } = useLive();
   const versions = useQuery((signal) => systemApi.mcVersions(server.loader, false, signal), [server.loader]);
   const [target, setTarget] = useState('');
@@ -66,7 +69,7 @@ export function VersionChangeSection({ server, status }: { server: ServerView; s
     try {
       const next = await serversApi.versionPreview(server.id, target);
       setPreview(next);
-      setMode(next.mcVersion === server.mcVersion ? 'copy' : 'in-place');
+      setMode(isOwner && next.mcVersion === server.mcVersion ? 'copy' : 'in-place');
       setName(`${server.name} (${next.mcVersion})`.slice(0, 60));
     } catch (cause) {
       setError(cause);
@@ -75,11 +78,17 @@ export function VersionChangeSection({ server, status }: { server: ServerView; s
     }
   };
 
+  const effectiveMode: VersionChangeMode = isOwner ? mode : 'in-place';
+
   const start = async (): Promise<void> => {
     if (preview === null) return;
     setError(null);
     try {
-      const started = await serversApi.changeVersion(server.id, { mcVersion: preview.mcVersion, mode, ...(mode === 'copy' && name.trim() !== '' ? { name: name.trim() } : {}) });
+      const started = await serversApi.changeVersion(server.id, {
+        mcVersion: preview.mcVersion,
+        mode: effectiveMode,
+        ...(effectiveMode === 'copy' && name.trim() !== '' ? { name: name.trim() } : {}),
+      });
       setJob(started);
       setPreview(null);
     } catch (cause) {
@@ -89,7 +98,7 @@ export function VersionChangeSection({ server, status }: { server: ServerView; s
 
   const downgrade = preview?.worldOrder === 'newer';
   const sameVersion = preview !== null && preview.mcVersion === server.mcVersion;
-  const blocked = downgrade || running || (sameVersion && mode === 'in-place') || (mode === 'copy' && name.trim() === '');
+  const blocked = downgrade || running || (sameVersion && effectiveMode === 'in-place') || (effectiveMode === 'copy' && name.trim() === '');
 
   return (
     <Section title={v.title} description={v.description(server.mcVersion, server.loader)}>
@@ -131,31 +140,35 @@ export function VersionChangeSection({ server, status }: { server: ServerView; s
           {downgrade ? null : (
             <>
               <ModList preview={preview} />
-              <fieldset className="space-y-2 rounded-lg border border-line-strong bg-canvas p-3">
-                <legend className="px-1 font-medium">{v.modeLegend}</legend>
-                <label className="flex cursor-pointer items-start gap-3">
-                  <input type="radio" name="version-mode" checked={mode === 'in-place'} disabled={sameVersion} onChange={() => setMode('in-place')} className="mt-1 size-5 shrink-0 accent-[var(--color-accent)]" />
-                  <span>
-                    {v.inPlace}
-                    <span className="hint block">{v.inPlaceHint}</span>
-                  </span>
-                </label>
-                <label className="flex cursor-pointer items-start gap-3">
-                  <input type="radio" name="version-mode" checked={mode === 'copy'} onChange={() => setMode('copy')} className="mt-1 size-5 shrink-0 accent-[var(--color-accent)]" />
-                  <span>
-                    {v.copy}
-                    <span className="hint block">{v.copyHint}</span>
-                  </span>
-                </label>
-                {mode === 'copy' ? (
-                  <Field label={v.copyName} className="pl-8">
-                    {(props) => <input {...props} className="input w-72" maxLength={60} value={name} onChange={(event) => setName(event.target.value)} />}
-                  </Field>
-                ) : null}
-              </fieldset>
+              {isOwner ? (
+                <fieldset className="space-y-2 rounded-lg border border-line-strong bg-canvas p-3">
+                  <legend className="px-1 font-medium">{v.modeLegend}</legend>
+                  <label className="flex cursor-pointer items-start gap-3">
+                    <input type="radio" name="version-mode" checked={effectiveMode === 'in-place'} disabled={sameVersion} onChange={() => setMode('in-place')} className="mt-1 size-5 shrink-0 accent-[var(--color-accent)]" />
+                    <span>
+                      {v.inPlace}
+                      <span className="hint block">{v.inPlaceHint}</span>
+                    </span>
+                  </label>
+                  <label className="flex cursor-pointer items-start gap-3">
+                    <input type="radio" name="version-mode" checked={effectiveMode === 'copy'} onChange={() => setMode('copy')} className="mt-1 size-5 shrink-0 accent-[var(--color-accent)]" />
+                    <span>
+                      {v.copy}
+                      <span className="hint block">{v.copyHint}</span>
+                    </span>
+                  </label>
+                  {effectiveMode === 'copy' ? (
+                    <Field label={v.copyName} className="pl-8">
+                      {(props) => <input {...props} className="input w-72" maxLength={60} value={name} onChange={(event) => setName(event.target.value)} />}
+                    </Field>
+                  ) : null}
+                </fieldset>
+              ) : (
+                <p className="hint">{v.inPlaceHint}</p>
+              )}
               {running ? <Notice tone="warn">{v.stopFirst}</Notice> : null}
               <Button variant="primary" icon={ArrowUpCircle} disabled={blocked} onClick={() => void start()}>
-                {mode === 'copy' ? v.startCopy(preview.mcVersion) : v.start(preview.mcVersion)}
+                {effectiveMode === 'copy' ? v.startCopy(preview.mcVersion) : v.start(preview.mcVersion)}
               </Button>
             </>
           )}

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, lt } from 'drizzle-orm';
 import type { ActivityEntry, ActivityPage } from '../contract.js';
 import type { Db } from '../db/client.js';
 import { activity, type ActivityRow } from '../db/schema.js';
@@ -22,6 +22,8 @@ export interface ActivityQuery {
   serverId?: string | undefined;
   // only these servers (an account with a server list); null: all
   servers?: readonly string[] | null;
+  // only entries that belong to a server (non-owners never see global entries such as sign-ins or account changes)
+  serverOnly?: boolean | undefined;
   // entries with an id below this one (the next page)
   before?: number | undefined;
   limit?: number | undefined;
@@ -86,6 +88,7 @@ export class ActivityLog {
     const conditions = [
       query.serverId === undefined ? undefined : eq(activity.serverId, query.serverId),
       query.servers === undefined || query.servers === null ? undefined : inArray(activity.serverId, [...query.servers]),
+      query.serverOnly === true ? isNotNull(activity.serverId) : undefined,
       query.before === undefined ? undefined : lt(activity.id, query.before),
     ].filter((condition) => condition !== undefined);
     const rows = await this.db

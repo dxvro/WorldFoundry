@@ -1,7 +1,12 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AccountView, ActivityPage, AuthStatus } from '../src/contract.js';
+import type { AccountView, ActivityPage, AuthStatus, DiskInfo, ExportJobDto, ManagedJavaDto, SystemInfo, VersionJob } from '../src/contract.js';
 import { permits, seesServer, type Principal } from '../src/http/permissions.js';
-import { ServerEnv } from './server-env.js';
+import { temurinTarget } from '../src/java/adoptium.js';
+import { FakeAdoptium, managedKit } from './fake-adoptium.js';
+import { ServerEnv, waitFor } from './server-env.js';
+import { levelDat, writeWorld } from './world-fixtures.js';
 
 const TOKEN = 'machine-token-123';
 const owner = { authorization: `Bearer ${TOKEN}` };
@@ -175,5 +180,220 @@ describe('accounts', () => {
     expect((await env.call('DELETE', `/api/servers/${a.id}?confirm=true`, undefined, owner)).status).toBe(200);
     const users = await env.call<AccountView[]>('GET', '/api/auth/users', undefined, owner);
     expect(users.body.find((user) => user.id === created.body.id)?.servers).toEqual([]);
+  });
+
+  it('refuses version change mode copy for operators while keeping in-place allowed', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN });
+    const a = await env.addServer({ name: 'Alpha', mcVersion: '1.20.4' });
+    const dir = env.serverDir(a.id);
+    await mkdir(path.join(dir, 'world', 'region'), { recursive: true });
+    await writeFile(path.join(dir, 'world', 'level.dat'), levelDat({ versionName: '1.20.4', versionId: 3700, dataVersion: 3700 }));
+    await writeFile(path.join(dir, 'world', 'region', 'r.0.0.mca'), 'region');
+
+    await env.call<AccountView>('POST', '/api/auth/users', { name: 'Ann', password: 'ann-password-1', role: 'operator', servers: null }, owner);
+    const ann = await login('Ann', 'ann-password-1');
+
+    // copy creates a new server: refused before any work starts, even for an operator with access to all servers
+    const copyRes = await env.call('POST', `/api/servers/${a.id}/version`, { mcVersion: '1.21.1', mode: 'copy' }, ann);
+    expect(copyRes.status).toBe(403);
+    expect(copyRes.body).toMatchObject({ error: { code: 'ACCOUNT_FORBIDDEN' } });
+    expect((await env.call<{ job: VersionJob | null }>('GET', `/api/servers/${a.id}/version/job`, undefined, owner)).body.job).toBeNull();
+    expect((await env.call<{ servers: Array<{ id: string }> }>('GET', '/api/servers', undefined, owner)).body.servers).toHaveLength(1);
+
+    // in-place stays allowed for operators
+    const inPlace = await env.call<{ job: VersionJob }>('POST', `/api/servers/${a.id}/version`, { mcVersion: '1.21.1', mode: 'in-place' }, ann);
+    expect(inPlace.status).toBe(202);
+    const done = await waitFor(async () => {
+      const job = (await env.call<{ job: VersionJob | null }>('GET', `/api/servers/${a.id}/version/job`, undefined, ann)).body.job;
+      return job !== null && job.status !== 'running' ? job : undefined;
+    });
+    expect(done).toMatchObject({ status: 'done', result: { mode: 'in-place', serverId: a.id } });
+    await env.services.install.idle();
+    expect((await env.row(a.id))?.mcVersion).toBe('1.21.1');
+
+    // the owner can still copy the server
+    const ownerCopy = await env.call<{ job: VersionJob }>('POST', `/api/servers/${a.id}/version`, { mcVersion: '1.21.1', mode: 'copy' }, owner);
+    expect(ownerCopy.status).toBe(202);
+    const copyDone = await waitFor(async () => {
+      const job = (await env.call<{ job: VersionJob | null }>('GET', `/api/servers/${a.id}/version/job`, undefined, owner)).body.job;
+      return job !== null && job.mode === 'copy' && job.status !== 'running' ? job : undefined;
+    });
+    expect(copyDone.status).toBe('done');
+    expect(copyDone.result?.serverId).not.toBe(a.id);
+    await env.services.install.idle();
+  });
+
+  it('hides global activity entries from operators and keeps paging accurate', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN });
+    const a = await env.addServer({ name: 'Alpha' });
+    const b = await env.addServer({ name: 'Beta' });
+    await env.call<AccountView>('POST', '/api/auth/users', { name: 'Ann', password: 'ann-password-1', role: 'operator', servers: null }, owner);
+    await env.call<AccountView>('POST', '/api/auth/users', { name: 'Bea', password: 'bea-password-1', role: 'operator', servers: [a.id] }, owner);
+    const ann = await login('Ann', 'ann-password-1');
+    const bea = await login('Bea', 'bea-password-1');
+    await env.call('POST', '/api/auth/login', { username: 'Nobody', password: 'wrong-password' });
+
+    // interleave global entries with server entries so paging has to skip null serverId rows
+    await env.services.activity.record({ actorKind: 'owner', action: 'test.global.1' });
+    await env.services.activity.record({ actorKind: 'owner', action: 'test.server.a1', serverId: a.id });
+    await env.services.activity.record({ actorKind: 'owner', action: 'test.global.2' });
+    await env.services.activity.record({ actorKind: 'owner', action: 'test.server.b1', serverId: b.id });
+    await env.services.activity.record({ actorKind: 'owner', action: 'test.global.3' });
+    await env.services.activity.record({ actorKind: 'owner', action: 'test.server.a2', serverId: a.id });
+    await env.services.activity.record({ actorKind: 'owner', action: 'test.global.4' });
+    await env.services.activity.record({ actorKind: 'owner', action: 'test.server.b2', serverId: b.id });
+    await env.services.activity.record({ actorKind: 'owner', action: 'test.global.5' });
+
+    const ownerAll = await env.call<ActivityPage>('GET', '/api/activity', undefined, owner);
+    expect(ownerAll.body.entries.some((entry) => entry.serverId === null && entry.action === 'login.failed')).toBe(true);
+    expect(ownerAll.body.entries.some((entry) => entry.action === 'test.global.5')).toBe(true);
+
+    // operator with access to all servers (servers: null) still sees only server entries
+    const annAll = await env.call<ActivityPage>('GET', '/api/activity', undefined, ann);
+    expect(annAll.body.entries.every((entry) => entry.serverId !== null)).toBe(true);
+    expect(annAll.body.entries.map((entry) => entry.action)).toEqual(['test.server.b2', 'test.server.a2', 'test.server.b1', 'test.server.a1']);
+
+    // paging over server entries must not leave a trailing page for older global entries
+    const page1 = await env.call<ActivityPage>('GET', '/api/activity?limit=2', undefined, ann);
+    expect(page1.body.entries.map((entry) => entry.action)).toEqual(['test.server.b2', 'test.server.a2']);
+    expect(page1.body.nextBefore).toBe(page1.body.entries[1]?.id);
+    const page2 = await env.call<ActivityPage>('GET', `/api/activity?limit=2&before=${page1.body.nextBefore}`, undefined, ann);
+    expect(page2.body.entries.map((entry) => entry.action)).toEqual(['test.server.b1', 'test.server.a1']);
+    expect(page2.body.nextBefore).toBeNull();
+
+    // operator limited to a server list sees only its servers, with accurate paging
+    const beaPage1 = await env.call<ActivityPage>('GET', '/api/activity?limit=1', undefined, bea);
+    expect(beaPage1.body.entries.map((entry) => entry.action)).toEqual(['test.server.a2']);
+    expect(beaPage1.body.nextBefore).toBe(beaPage1.body.entries[0]?.id);
+    const beaPage2 = await env.call<ActivityPage>('GET', `/api/activity?limit=1&before=${beaPage1.body.nextBefore}`, undefined, bea);
+    expect(beaPage2.body.entries.map((entry) => entry.action)).toEqual(['test.server.a1']);
+    expect(beaPage2.body.nextBefore).toBeNull();
+    expect((await env.call<ActivityPage>('GET', `/api/activity?serverId=${b.id}`, undefined, bea)).body).toEqual({ entries: [], nextBefore: null });
+  });
+
+  it('checks server access on export routes while keeping 404 for unknown ids', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN });
+    const a = await env.addServer({ name: 'Alpha' });
+    const b = await env.addServer({ name: 'Beta' });
+    await writeWorld(env.serverDir(a.id), 'world');
+    await writeWorld(env.serverDir(b.id), 'world');
+    const created = await env.call<AccountView>('POST', '/api/auth/users', { name: 'Ann', password: 'ann-password-1', role: 'operator', servers: [a.id] }, owner);
+    const ann = await login('Ann', 'ann-password-1');
+
+    const expB = await env.call<{ export: ExportJobDto }>('POST', `/api/servers/${b.id}/exports`, { format: 'zip' }, owner);
+    expect(expB.status).toBe(202);
+    await env.services.exports.idle();
+    const idB = expB.body.export.id;
+
+    // Ann cannot inspect, download or delete an export of a server she may not see
+    for (const [method, url] of [
+      ['GET', `/api/exports/${idB}`],
+      ['GET', `/api/exports/${idB}/download`],
+      ['DELETE', `/api/exports/${idB}`],
+    ] as const) {
+      const res = await env.call(method, url, undefined, ann);
+      expect(res.status, `${method} ${url}`).toBe(403);
+      expect(res.body).toMatchObject({ error: { code: 'SERVER_FORBIDDEN' } });
+    }
+    expect((await env.call<{ export: ExportJobDto }>('GET', `/api/exports/${idB}`, undefined, owner)).body.export.status).toBe('ready');
+
+    // unknown ids stay 404
+    for (const [method, url] of [
+      ['GET', '/api/exports/does-not-exist'],
+      ['GET', '/api/exports/does-not-exist/download'],
+      ['DELETE', '/api/exports/does-not-exist'],
+    ] as const) {
+      const res = await env.call(method, url, undefined, ann);
+      expect(res.status, `${method} ${url}`).toBe(404);
+      expect(res.body).toMatchObject({ error: { code: 'EXPORT_NOT_FOUND' } });
+    }
+
+    // Ann can use her own server's export until access to that server is revoked
+    const expA = await env.call<{ export: ExportJobDto }>('POST', `/api/servers/${a.id}/exports`, { format: 'zip' }, ann);
+    expect(expA.status).toBe(202);
+    await env.services.exports.idle();
+    const idA = expA.body.export.id;
+    expect((await env.call('GET', `/api/exports/${idA}`, undefined, ann)).status).toBe(200);
+    expect((await env.app.inject({ method: 'GET', url: `/api/exports/${idA}/download`, headers: ann })).statusCode).toBe(200);
+
+    await env.call('PATCH', `/api/auth/users/${created.body.id}`, { servers: [] }, owner);
+    for (const [method, url] of [
+      ['GET', `/api/exports/${idA}`],
+      ['GET', `/api/exports/${idA}/download`],
+      ['DELETE', `/api/exports/${idA}`],
+    ] as const) {
+      const res = await env.call(method, url, undefined, ann);
+      expect(res.status, `revoked ${method} ${url}`).toBe(403);
+      expect(res.body).toMatchObject({ error: { code: 'SERVER_FORBIDDEN' } });
+    }
+
+    await env.call('PATCH', `/api/auth/users/${created.body.id}`, { servers: [a.id] }, owner);
+    expect((await env.call('DELETE', `/api/exports/${idA}`, undefined, ann)).status).toBe(200);
+  });
+
+  it('hides unseen servers in disk and Java runtime views while DELETE runtime still checks all servers', async () => {
+    const target = temurinTarget(process.platform, process.arch);
+    const adoptium = new FakeAdoptium();
+    adoptium.add({ major: 21, os: target.os, arch: target.arch, image: 'jre' });
+    env = await ServerEnv.create({
+      authToken: TOKEN,
+      javaService: (dataDir) => managedKit(dataDir, { adoptium, platform: process.platform, arch: process.arch }).java,
+    });
+    await env.services.java.ensureManaged(21);
+
+    const a = await env.addServer({ name: 'Alpha', requiredJavaMajor: 21 });
+    const b = await env.addServer({ name: 'Beta', requiredJavaMajor: 21 });
+    await writeWorld(env.serverDir(a.id), 'world');
+    await writeWorld(env.serverDir(b.id), 'world');
+    expect((await env.call('POST', `/api/servers/${a.id}/backups`, {}, owner)).status).toBe(202);
+    expect((await env.call('POST', `/api/servers/${b.id}/backups`, {}, owner)).status).toBe(202);
+    await env.services.backups.idle();
+
+    expect((await env.call('POST', `/api/servers/${a.id}/start`, undefined, owner)).status).toBe(200);
+    expect((await env.call('POST', `/api/servers/${b.id}/start`, undefined, owner)).status).toBe(200);
+    await env.waitState(a.id, 'online');
+    await env.waitState(b.id, 'online');
+
+    await env.call<AccountView>('POST', '/api/auth/users', { name: 'Ann', password: 'ann-password-1', role: 'operator', servers: [a.id] }, owner);
+    await env.call<AccountView>('POST', '/api/auth/users', { name: 'Cleo', password: 'cleo-password-1', role: 'operator', servers: [] }, owner);
+    const ann = await login('Ann', 'ann-password-1');
+    const cleo = await login('Cleo', 'cleo-password-1');
+
+    // GET /api/system/disk: backups only list servers the principal may see
+    const ownerDisk = await env.call<DiskInfo>('GET', '/api/system/disk', undefined, owner);
+    expect(ownerDisk.body.backups.map((entry) => entry.serverId).sort()).toEqual([a.id, b.id].sort());
+    const annDisk = await env.call<DiskInfo>('GET', '/api/system/disk', undefined, ann);
+    expect(annDisk.body.backups.map((entry) => entry.serverId)).toEqual([a.id]);
+    const cleoDisk = await env.call<DiskInfo>('GET', '/api/system/disk', undefined, cleo);
+    expect(cleoDisk.body.backups).toEqual([]);
+
+    // GET /api/system and GET /api/java/runtimes: managed inUseBy only lists servers the principal may see
+    const ownerSys = await env.call<SystemInfo>('GET', '/api/system', undefined, owner);
+    expect(ownerSys.body.managedJava[0]?.inUseBy.slice().sort()).toEqual([a.id, b.id].sort());
+    const annSys = await env.call<SystemInfo>('GET', '/api/system', undefined, ann);
+    expect(annSys.body.managedJava[0]?.inUseBy).toEqual([a.id]);
+    const cleoSys = await env.call<SystemInfo>('GET', '/api/system', undefined, cleo);
+    expect(cleoSys.body.managedJava[0]?.inUseBy).toEqual([]);
+
+    const ownerJava = await env.call<{ managed: ManagedJavaDto[] }>('GET', '/api/java/runtimes', undefined, owner);
+    expect(ownerJava.body.managed[0]?.inUseBy.slice().sort()).toEqual([a.id, b.id].sort());
+    const annJava = await env.call<{ managed: ManagedJavaDto[] }>('GET', '/api/java/runtimes', undefined, ann);
+    expect(annJava.body.managed[0]?.inUseBy).toEqual([a.id]);
+    const cleoJava = await env.call<{ managed: ManagedJavaDto[] }>('GET', '/api/java/runtimes', undefined, cleo);
+    expect(cleoJava.body.managed[0]?.inUseBy).toEqual([]);
+
+    // DELETE of a runtime is owner-only and keeps considering every running server
+    expect((await env.call('DELETE', '/api/java/runtimes/21', undefined, ann)).body).toMatchObject({ error: { code: 'ACCOUNT_FORBIDDEN' } });
+    await env.call('POST', `/api/servers/${a.id}/stop`, undefined, owner);
+    await env.waitState(a.id, 'offline');
+    expect((await env.call<SystemInfo>('GET', '/api/system', undefined, ann)).body.managedJava[0]?.inUseBy).toEqual([]);
+    expect((await env.call<{ managed: ManagedJavaDto[] }>('GET', '/api/java/runtimes', undefined, ann)).body.managed[0]?.inUseBy).toEqual([]);
+    const inUse = await env.call('DELETE', '/api/java/runtimes/21', undefined, owner);
+    expect(inUse.status).toBe(409);
+    expect(inUse.body).toMatchObject({ error: { code: 'JAVA_IN_USE' } });
+
+    await env.call('POST', `/api/servers/${b.id}/stop`, undefined, owner);
+    await env.waitState(b.id, 'offline');
+    expect((await env.call('DELETE', '/api/java/runtimes/21', undefined, owner)).status).toBe(200);
   });
 });

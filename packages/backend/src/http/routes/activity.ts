@@ -10,10 +10,16 @@ export const ActivityQuerySchema = z.object({
 });
 
 export function registerActivityRoutes(app: FastifyInstance, activity: ActivityLog): void {
-  // newest first; an operator limited to some servers sees only the entries of those
+  // newest first; non-owners see only entries of servers they may see (never global ones like sign-ins or accounts)
   app.get('/api/activity', async (request): Promise<ActivityPage> => {
     const query = ActivityQuerySchema.parse(request.query);
-    const servers = request.principal?.role === 'owner' ? null : (request.principal?.servers ?? null);
-    return activity.list({ ...query, servers });
+    const principal = request.principal;
+    if (principal === null) return { entries: [], nextBefore: null };
+    const owner = principal.role === 'owner';
+    return activity.list({
+      ...query,
+      servers: owner ? null : principal.servers,
+      serverOnly: !owner,
+    });
   });
 }

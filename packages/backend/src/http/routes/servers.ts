@@ -100,6 +100,10 @@ export function registerServerRoutes(app: FastifyInstance, { services, config }:
   app.post('/api/servers/:serverId/version', async (request, reply) => {
     const { serverId } = serverParams.parse(request.params);
     const input = VersionChangeSchema.parse(request.body);
+    // mode "copy" creates a new server; only the owner may create servers
+    if (input.mode === 'copy' && request.principal?.role !== 'owner') {
+      throw new AppError(403, 'ACCOUNT_FORBIDDEN', 'Only the owner of WorldFoundry can create a copy as a new server.');
+    }
     return reply.status(202).send({ job: await versions.start(serverId, input) });
   });
 

@@ -9,6 +9,7 @@ import { backups } from '../../db/schema.js';
 import { LOADERS } from '../../db/enums.js';
 import { describeOrigin, describeOriginMsg } from '../../java/managed.js';
 import { diskUsage } from '../../lib/disk.js';
+import { seesServer, type Principal } from '../permissions.js';
 
 const systemQuery = z.object({ rescan: z.enum(['true', 'false']).default('false') });
 const loaderParams = z.object({ loader: z.enum(LOADERS) });
@@ -18,8 +19,9 @@ const versionsQuery = z.object({ mcVersion: z.string().trim().min(1).max(64) });
 export function registerSystemRoutes(app: FastifyInstance, { services, db, config }: AppContext): void {
   const { java, catalog, manager } = services;
 
-  async function managedJava(): Promise<ManagedJavaDto[]> {
-    const usage = manager.javaUsage();
+  async function managedJava(principal: Principal | null): Promise<ManagedJavaDto[]> {
+    // never name servers the principal may not see
+    const usage = manager.javaUsage().filter((entry) => seesServer(principal, entry.serverId));
     return (await java.listManaged()).map((info) => ({
       major: info.major,
       version: info.version,
@@ -47,7 +49,7 @@ export function registerSystemRoutes(app: FastifyInstance, { services, db, confi
       arch: process.arch,
       javaRuntimes: await java.detect(rescan === 'true'),
       javaAutoInstall: java.autoInstallEnabled,
-      managedJava: await managedJava(),
+      managedJava: await managedJava(request.principal),
       javaInstalls: java.activeInstalls(),
       resourceLimits: await services.manager.limitsStatus(),
     };
@@ -61,7 +63,7 @@ export function registerSystemRoutes(app: FastifyInstance, { services, db, confi
     return services.usageHistory.query(range);
   });
 
-  app.get('/api/system/disk', async (): Promise<DiskInfo> => {
+  app.get('/api/system/disk', async (request): Promise<DiskInfo> => {
     const usage = await diskUsage(config.dataDir);
     const rows = await db
       .select({ serverId: backups.serverId, bytes: sum(backups.sizeBytes), count: count() })
@@ -70,7 +72,10 @@ export function registerSystemRoutes(app: FastifyInstance, { services, db, confi
     return {
       totalBytes: usage?.totalBytes ?? null,
       freeBytes: usage?.freeBytes ?? null,
-      backups: rows.map((row) => ({ serverId: row.serverId, bytes: Number(row.bytes ?? 0), count: row.count })).sort((a, b) => b.bytes - a.bytes),
+      backups: rows
+        .filter((row) => seesServer(request.principal, row.serverId))
+        .map((row) => ({ serverId: row.serverId, bytes: Number(row.bytes ?? 0), count: row.count }))
+        .sort((a, b) => b.bytes - a.bytes),
     };
   });
 

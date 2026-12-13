@@ -167,14 +167,14 @@ Friends can get a second password under **System > Guest access** (or an account
 
 Instead of one shared guest password, every friend can get an account of their own under **System > Accounts for friends**: a name, a password and a role. They sign in with their name and password (the name field of the sign-in page stays empty for the owner and the guest password).
 
-- **Operator**: manages servers: console, settings, server properties, mods, backups, players, worlds, version changes. Operators cannot create or delete servers, change the network, notifications, CurseForge key or updates of WorldFoundry, see or change accounts, or sign other people out. The **System** page becomes an **Account** page with their own password and the activity of their servers.
+- **Operator**: manages servers: console, settings, server properties, mods, backups, players, worlds, in-place version changes. Operators cannot create (or copy) or delete servers, change the network, notifications, CurseForge key or updates of WorldFoundry, see or change accounts, or sign other people out. The **System** page becomes an **Account** page with their own password and the activity of their servers.
 - **Guest**: like the guest password (start, stop and restart), but with a name of its own.
 
 Give the operator role only to people you trust with the server's files: mods and plugins from Modrinth, CurseForge and the other stores run as programs inside the game server. The Java program of a server, its extra JVM options and mod files of one's own (uploads) stay with the owner, because they decide directly what runs on this computer (`403 OWNER_ONLY_SETTING` or `ACCOUNT_FORBIDDEN`).
 
 Each account sees either every server (also ones created later) or only the servers ticked in its list; other servers do not show up anywhere for it, and requests to them answer `403 SERVER_FORBIDDEN`. A changed role or server list applies at once; a new password, and deleting the account, sign it out everywhere. Accounts need a login of the owner, like guest access. Every account can change its own password after signing in.
 
-The **Activity** section on the System page lists who signed in (and failed sign-ins with the address and the name tried) and every change made through the web interface or the API, with the account that made it, for 90 days. Operators see the entries of their servers on their Account page.
+The **Activity** section on the System page lists who signed in (and failed sign-ins with the address and the name tried) and every change made through the web interface or the API, with the account that made it, for 90 days. Operators see only entries that belong to their servers on their Account page (never global entries such as sign-ins, account changes or system settings), even when they have access to every server.
 
 ## Access from outside the home network
 

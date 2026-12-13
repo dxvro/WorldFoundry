@@ -6,6 +6,7 @@ import type { JavaInstallResponse, ManagedJavaDto } from '../../contract.js';
 import { servers } from '../../db/schema.js';
 import { describeOrigin, describeOriginMsg } from '../../java/managed.js';
 import { AppError } from '../errors.js';
+import { seesServer } from '../permissions.js';
 
 const majorParams = z.object({ major: z.coerce.number().int().min(8).max(99) });
 const runtimesQuery = z.object({ rescan: z.enum(['true', 'false']).default('false') });
@@ -39,7 +40,8 @@ export function registerJavaRoutes(app: FastifyInstance, { services, db }: AppCo
         javaPath: info.javaPath,
         origin: describeOrigin(info),
         originRef: describeOriginMsg(info).ref,
-        inUseBy: (await usersOf(info.dir, info.major)).map((user) => user.id),
+        // only name servers the principal may see; DELETE below is owner-only and still checks all servers
+        inUseBy: (await usersOf(info.dir, info.major)).filter((user) => seesServer(request.principal, user.id)).map((user) => user.id),
       });
     }
     return { runtimes: await java.detect(rescan === 'true'), managed, installs: java.activeInstalls(), autoInstall: java.autoInstallEnabled };
