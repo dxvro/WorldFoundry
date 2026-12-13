@@ -84,7 +84,8 @@ describe('App authentication', () => {
     world.authenticated = false;
     const user = userEvent.setup();
     await user.click(screen.getAllByRole('link', { name: 'System' })[0] as HTMLElement);
-    // the system page loads its data, which answers 401
+    // this part of the System page loads its data, which answers 401
+    await user.click(await screen.findByRole('link', { name: 'Network and access' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Sign-in required' })).toBeInTheDocument());
   });
 

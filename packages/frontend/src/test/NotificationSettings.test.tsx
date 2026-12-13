@@ -103,7 +103,7 @@ function setup(initial: NotificationTargetView[] = []): void {
 }
 
 async function openSection(): Promise<HTMLElement> {
-  window.history.replaceState(null, '', '/system');
+  window.history.replaceState(null, '', '/system/backups');
   render(<App />);
   await waitFor(() => expect(FakeSocket.instances.length).toBeGreaterThan(0));
   act(() => FakeSocket.last.open());

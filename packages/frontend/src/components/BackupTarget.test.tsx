@@ -11,7 +11,7 @@ const database = { lastAt: null, lastError: null, lastCopied: null, directory: '
 beforeEach(() => {
   FakeSocket.reset();
   vi.stubGlobal('WebSocket', FakeSocket);
-  window.history.replaceState(null, '', '/system');
+  window.history.replaceState(null, '', '/system/backups');
 });
 afterEach(() => vi.unstubAllGlobals());
 

@@ -147,7 +147,7 @@ describe('mod store', () => {
     open('/servers/srv-1/store', storeRoutes);
     await user.click(await screen.findByRole('button', { name: 'CurseForge' }));
     expect(await screen.findByText('CurseForge needs an API key')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Go to System > CurseForge' })).toHaveAttribute('href', '/system');
+    expect(screen.getByRole('link', { name: 'Go to System > CurseForge' })).toHaveAttribute('href', '/system/integrations');
   });
 
   it('searches CurseForge and installs a project, but not one the author keeps on the website', async () => {

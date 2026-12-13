@@ -24,7 +24,7 @@ function setup(options: { auth?: { authRequired: boolean; credential: string; au
 beforeEach(() => {
   FakeSocket.reset();
   vi.stubGlobal('WebSocket', FakeSocket);
-  window.history.replaceState(null, '', '/system');
+  window.history.replaceState(null, '', '/system/access');
 });
 afterEach(() => vi.unstubAllGlobals());
 

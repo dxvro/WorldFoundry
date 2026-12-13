@@ -1,5 +1,5 @@
 import { ExternalLink, RefreshCw } from 'lucide-react';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NetworkSection } from '../components/NetworkSettings';
 import { CurseForgeSection } from '../components/CurseForgeSettings';
 import { NotificationsSection } from '../components/NotificationSettings';
@@ -17,6 +17,7 @@ import { renderOptionalRef, useI18n } from '../i18n';
 import { formatBytes, formatDateTime } from '../lib/format';
 import { safeHref, SafeMarkdown } from '../lib/markdown';
 import { isRunning, resultLabel } from '../lib/update';
+import { Link, SYSTEM_TABS, systemPath, type SystemTab } from '../lib/router';
 import type { SystemUpdateState } from '../lib/types';
 import { useLive } from '../live/LiveProvider';
 
@@ -51,7 +52,20 @@ function History({ state }: { state: SystemUpdateState }): ReactNode {
   );
 }
 
-export function SystemPage(): ReactNode {
+// A tab is built when it is opened for the first time and then stays, so a half-filled form survives a look elsewhere
+function Panel({ id, tab, children }: { id: SystemTab; tab: SystemTab; children: ReactNode }): ReactNode {
+  const { t } = useI18n();
+  const [opened, setOpened] = useState(id === tab);
+  if (id === tab && !opened) setOpened(true);
+  if (!opened && id !== tab) return null;
+  return (
+    <div hidden={id !== tab} role="group" aria-label={t.system.tabs[id]} className="space-y-5">
+      {children}
+    </div>
+  );
+}
+
+export function SystemPage({ tab }: { tab: SystemTab }): ReactNode {
   const { t } = useI18n();
   const { state } = useLive();
   const { authRequired } = useAuth();
@@ -65,7 +79,6 @@ export function SystemPage(): ReactNode {
   const latest = update?.latest ?? null;
   const releaseLink = latest === null ? null : safeHref(latest.htmlUrl);
 
-  // one structure with and without the update state, so none of the other sections unmount when it arrives
   return (
     <div className="space-y-5">
       <h1 className="text-xl">{t.system.title}</h1>
@@ -81,137 +94,159 @@ export function SystemPage(): ReactNode {
         </Notice>
       ) : null}
 
-      {update === null ? null : (
-        <Section title={t.system.version.title} description={t.system.version.description}>
-          <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-dim">{t.system.version.installed}</dt>
-              <dd className="num text-lg font-semibold">{update.currentVersion}</dd>
-            </div>
-            <div>
-              <dt className="text-dim">{t.system.version.installMode}</dt>
-              <dd>{t.system.installMode[update.installMode]}</dd>
-            </div>
-            <div>
-              <dt className="text-dim">{t.system.version.source}</dt>
-              <dd className="font-mono">{update.repo}</dd>
-            </div>
-            <div>
-              <dt className="text-dim">{t.system.version.channel}</dt>
-              <dd>{update.channel === 'stable' ? t.system.version.stable : t.system.version.prereleases}</dd>
-            </div>
-          </dl>
-          {update.installModeNote === null ? null : (
-            <Notice tone="info" className="mt-4">
-              <p>{renderOptionalRef(update.installModeNoteRef, t, update.installModeNote)}</p>
-            </Notice>
-          )}
-        </Section>
-      )}
+      <nav aria-label={t.system.tabsLabel} className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <ul className="tabs min-w-max">
+          {SYSTEM_TABS.map((entry) => (
+            <li key={entry}>
+              <Link to={systemPath(entry)} aria-current={entry === tab ? 'page' : undefined} className="tab">
+                {t.system.tabs[entry]}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
 
-      <NetworkSection />
-
-      <PasswordSection />
-
-      <TwoStepSection />
-
-      {authRequired ? <SessionsSection /> : null}
-
-      <GuestSection />
-
-      <AccountsSection />
-
-      <BackupTargetSection />
-
-      <NotificationsSection />
-
-      <CurseForgeSection />
-
-      {update === null ? (
-        <LoadingBlock label={t.system.loadingUpdate} />
-      ) : (
-        <Section
-          title={t.system.updates.title}
-          description={update.lastCheckAt === null ? t.system.updates.notCheckedYet : t.system.updates.lastChecked(formatDateTime(update.lastCheckAt))}
-          action={
-            <Button icon={RefreshCw} loading={update.checking || actions.busy} disabled={!update.checksEnabled || isRunning(update)} onClick={() => void actions.check()}>
-              {t.system.updates.checkNow}
-            </Button>
-          }
-        >
-          <div className="space-y-4">
-            {!update.checksEnabled ? (
-              <Notice tone="warn">
-                <p>{t.system.updates.checksDisabled}</p>
-              </Notice>
-            ) : (
-              <Toggle
-                checked={update.autoCheck}
-                onChange={(value) => void actions.setAutoCheck(value)}
-                disabled={actions.busy}
-                label={t.system.updates.autoCheck}
-                description={t.system.updates.autoCheckDescription}
-              />
-            )}
-            {actions.error === null ? null : <ErrorNotice error={new Error(actions.error)} />}
-            {update.lastCheckError === null ? null : (
-              <Notice tone="warn" title={t.system.updates.lastCheckFailed}>
-                <p>{renderOptionalRef(update.lastCheckErrorRef, t, update.lastCheckError)}</p>
-              </Notice>
-            )}
-
-            {isRunning(update) ? (
-              <div className="rounded-lg border border-line p-3">
-                <UpdateProgress state={update} actions={actions} />
+      <Panel id="general" tab={tab}>
+        {update === null ? null : (
+          <Section title={t.system.version.title} description={t.system.version.description}>
+            <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-dim">{t.system.version.installed}</dt>
+                <dd className="num text-lg font-semibold">{update.currentVersion}</dd>
               </div>
-            ) : latest === null ? (
-              <p className="text-dim">{update.lastCheckAt === null ? t.system.updates.checkFirst : t.system.updates.noRelease}</p>
-            ) : (
-              <div className="space-y-3">
-                <p>
+              <div>
+                <dt className="text-dim">{t.system.version.installMode}</dt>
+                <dd>{t.system.installMode[update.installMode]}</dd>
+              </div>
+              <div>
+                <dt className="text-dim">{t.system.version.source}</dt>
+                <dd className="font-mono">{update.repo}</dd>
+              </div>
+              <div>
+                <dt className="text-dim">{t.system.version.channel}</dt>
+                <dd>{update.channel === 'stable' ? t.system.version.stable : t.system.version.prereleases}</dd>
+              </div>
+            </dl>
+            {update.installModeNote === null ? null : (
+              <Notice tone="info" className="mt-4">
+                <p>{renderOptionalRef(update.installModeNoteRef, t, update.installModeNote)}</p>
+              </Notice>
+            )}
+          </Section>
+        )}
+
+        {update === null ? (
+          <LoadingBlock label={t.system.loadingUpdate} />
+        ) : (
+          <Section
+            title={t.system.updates.title}
+            description={update.lastCheckAt === null ? t.system.updates.notCheckedYet : t.system.updates.lastChecked(formatDateTime(update.lastCheckAt))}
+            action={
+              <Button icon={RefreshCw} loading={update.checking || actions.busy} disabled={!update.checksEnabled || isRunning(update)} onClick={() => void actions.check()}>
+                {t.system.updates.checkNow}
+              </Button>
+            }
+          >
+            <div className="space-y-4">
+              {!update.checksEnabled ? (
+                <Notice tone="warn">
+                  <p>{t.system.updates.checksDisabled}</p>
+                </Notice>
+              ) : (
+                <Toggle
+                  checked={update.autoCheck}
+                  onChange={(value) => void actions.setAutoCheck(value)}
+                  disabled={actions.busy}
+                  label={t.system.updates.autoCheck}
+                  description={t.system.updates.autoCheckDescription}
+                />
+              )}
+              {actions.error === null ? null : <ErrorNotice error={new Error(actions.error)} />}
+              {update.lastCheckError === null ? null : (
+                <Notice tone="warn" title={t.system.updates.lastCheckFailed}>
+                  <p>{renderOptionalRef(update.lastCheckErrorRef, t, update.lastCheckError)}</p>
+                </Notice>
+              )}
+
+              {isRunning(update) ? (
+                <div className="rounded-lg border border-line p-3">
+                  <UpdateProgress state={update} actions={actions} />
+                </div>
+              ) : latest === null ? (
+                <p className="text-dim">{update.lastCheckAt === null ? t.system.updates.checkFirst : t.system.updates.noRelease}</p>
+              ) : (
+                <div className="space-y-3">
+                  <p>
+                    {update.updateAvailable ? (
+                      <>
+                        {t.system.updates.newVersion} <strong>{t.update.versionName(latest.version)}</strong>
+                        {latest.prerelease ? t.system.updates.prerelease : ''}
+                        {latest.publishedAt === null ? '' : t.system.updates.publishedAt(formatDateTime(latest.publishedAt))}
+                        {latest.assetSizeBytes === null ? '' : `, ${formatBytes(latest.assetSizeBytes)}`}
+                      </>
+                    ) : (
+                      t.system.updates.upToDate(latest.version)
+                    )}
+                  </p>
                   {update.updateAvailable ? (
                     <>
-                      {t.system.updates.newVersion} <strong>{t.update.versionName(latest.version)}</strong>
-                      {latest.prerelease ? t.system.updates.prerelease : ''}
-                      {latest.publishedAt === null ? '' : t.system.updates.publishedAt(formatDateTime(latest.publishedAt))}
-                      {latest.assetSizeBytes === null ? '' : `, ${formatBytes(latest.assetSizeBytes)}`}
+                      <PlannedUpdate state={update} actions={actions} />
+                      <div className="flex flex-wrap items-center gap-3">
+                        {update.canApply ? <ApplyUpdate state={update} actions={actions} /> : null}
+                        {releaseLink === null ? null : (
+                          <a className="btn" href={releaseLink} target="_blank" rel="noopener noreferrer">
+                            <ExternalLink aria-hidden className="size-4" />
+                            {t.system.updates.releaseOnGitHub}
+                          </a>
+                        )}
+                      </div>
+                      {update.canApply || update.canApplyReason === null ? null : <p className="hint">{renderOptionalRef(update.canApplyReasonRef, t, update.canApplyReason)}</p>}
+                      <div className="rounded-lg border border-line p-3">
+                        <h3 className="mb-2 text-sm font-semibold">{t.system.updates.releaseNotes}</h3>
+                        <SafeMarkdown source={latest.notes} />
+                      </div>
                     </>
-                  ) : (
-                    t.system.updates.upToDate(latest.version)
-                  )}
-                </p>
-                {update.updateAvailable ? (
-                  <>
-                    <PlannedUpdate state={update} actions={actions} />
-                    <div className="flex flex-wrap items-center gap-3">
-                      {update.canApply ? <ApplyUpdate state={update} actions={actions} /> : null}
-                      {releaseLink === null ? null : (
-                        <a className="btn" href={releaseLink} target="_blank" rel="noopener noreferrer">
-                          <ExternalLink aria-hidden className="size-4" />
-                          {t.system.updates.releaseOnGitHub}
-                        </a>
-                      )}
-                    </div>
-                    {update.canApply || update.canApplyReason === null ? null : <p className="hint">{renderOptionalRef(update.canApplyReasonRef, t, update.canApplyReason)}</p>}
-                    <div className="rounded-lg border border-line p-3">
-                      <h3 className="mb-2 text-sm font-semibold">{t.system.updates.releaseNotes}</h3>
-                      <SafeMarkdown source={latest.notes} />
-                    </div>
-                  </>
-                ) : null}
-              </div>
-            )}
-          </div>
-        </Section>
-      )}
+                  ) : null}
+                </div>
+              )}
+            </div>
+          </Section>
+        )}
 
-      <ActivitySection />
+        {update === null ? null : (
+          <Section title={t.system.history.title} description={t.system.history.description}>
+            <History state={update} />
+          </Section>
+        )}
+      </Panel>
 
-      {update === null ? null : (
-        <Section title={t.system.history.title} description={t.system.history.description}>
-          <History state={update} />
-        </Section>
-      )}
+      <Panel id="access" tab={tab}>
+        <NetworkSection />
+
+        <PasswordSection />
+
+        <TwoStepSection />
+
+        {authRequired ? <SessionsSection /> : null}
+
+        <GuestSection />
+
+        <AccountsSection />
+      </Panel>
+
+      <Panel id="backups" tab={tab}>
+        <BackupTargetSection />
+
+        <NotificationsSection />
+      </Panel>
+
+      <Panel id="integrations" tab={tab}>
+        <CurseForgeSection />
+      </Panel>
+
+      <Panel id="activity" tab={tab}>
+        <ActivitySection />
+      </Panel>
     </div>
   );
 }

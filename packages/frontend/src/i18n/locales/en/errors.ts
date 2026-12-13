@@ -243,7 +243,7 @@ export const errors = {
     MODRINTH_RATE_LIMITED: 'Modrinth is currently limiting requests. Please try again later.',
     MODRINTH_TIMEOUT: 'Modrinth did not respond in time.',
     MODRINTH_UNREACHABLE: 'Modrinth cannot be reached.',
-    CURSEFORGE_NOT_CONFIGURED: 'No CurseForge API key is set. Please enter your own key under System > CurseForge.',
+    CURSEFORGE_NOT_CONFIGURED: 'No CurseForge API key is set. Please enter your own key under System > Integrations.',
     CURSEFORGE_KEY_INVALID: 'CurseForge refused this API key. Please check that the field holds exactly your key (the eye button shows it).',
     CURSEFORGE_KEY_MALFORMED: 'This does not look like a CurseForge API key (10 to 200 characters without spaces).',
     CURSEFORGE_NOT_FOUND: 'The project or file was not found on CurseForge.',

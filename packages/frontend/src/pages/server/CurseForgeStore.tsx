@@ -7,7 +7,7 @@ import { useI18n } from '../../i18n';
 import { curseforgeApi } from '../../lib/endpoints';
 import { formatCompact, plural } from '../../lib/format';
 import { safeHref } from '../../lib/markdown';
-import { Link } from '../../lib/router';
+import { Link, systemPath } from '../../lib/router';
 import type { ModView, ServerView } from '../../lib/types';
 import { useDebounced } from '../../lib/useDebounced';
 import { useQuery } from '../../lib/useQuery';
@@ -52,7 +52,7 @@ export function CurseForgeStore({ server, locked }: { server: ServerView; locked
         tone="info"
         title={t.curseforge.store.notConfiguredTitle}
         action={
-          <Link to="/system" className="link-btn">
+          <Link to={systemPath('integrations')} className="link-btn">
             {t.curseforge.store.openSystem}
           </Link>
         }

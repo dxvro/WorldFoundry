@@ -1,10 +1,13 @@
 import { RotateCcw, Save } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
+import { Dialog } from '../../components/Dialog';
 import { Button, ErrorNotice, LoadingBlock, Notice, Section, cx } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import { configFilesApi } from '../../lib/endpoints';
+import { useLeaveGuard } from '../../lib/router';
 import type { RuntimeStatus, ServerView } from '../../lib/types';
 import { useQuery } from '../../lib/useQuery';
+import { TextEditor } from './TextEditor';
 
 const isActive = (status: RuntimeStatus): boolean => status.state === 'preparing' || status.state === 'starting' || status.state === 'online' || status.state === 'stopping';
 
@@ -20,6 +23,8 @@ export function FilesTab({ server, status }: { server: ServerView; status: Runti
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // what happens once the user agrees to lose the changes: another file, another page
+  const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
   const locked = isActive(status);
   const original = content.data?.text ?? '';
   const dirty = content.data !== undefined && content.data !== null && text !== original;
@@ -34,8 +39,10 @@ export function FilesTab({ server, status }: { server: ServerView; status: Runti
     setError(null);
   }, [current]);
 
+  useLeaveGuard(dirty, (proceed) => setLeaving({ go: proceed }));
+
   const save = async (): Promise<void> => {
-    if (current === null) return;
+    if (current === null || busy || locked || !dirty) return;
     setBusy(true);
     setError(null);
     setSaved(false);
@@ -66,8 +73,9 @@ export function FilesTab({ server, status }: { server: ServerView; status: Runti
             aria-selected={file.key === current}
             className={cx('btn btn-sm', file.key === current && 'btn-primary')}
             onClick={() => {
-              if (dirty && !window.confirm(f.unsaved)) return;
-              setKey(file.key);
+              if (file.key === current) return;
+              if (dirty) setLeaving({ go: () => setKey(file.key) });
+              else setKey(file.key);
             }}
           >
             {file.label}
@@ -83,16 +91,17 @@ export function FilesTab({ server, status }: { server: ServerView; status: Runti
             {info.exists ? null : <Notice tone="info">{f.notYet}</Notice>}
             {info.key === 'ini' ? <p className="hint">{f.portsNote}</p> : null}
             {content.error !== null ? <ErrorNotice error={content.error} /> : content.data === undefined ? <LoadingBlock /> : (
-              <textarea
-                aria-label={f.editorLabel(info.label)}
-                className="input num min-h-[28rem] w-full font-mono text-sm leading-relaxed"
-                spellCheck={false}
+              <TextEditor
+                key={info.key}
+                label={f.editorLabel(info.label)}
                 value={text}
-                readOnly={locked}
-                onChange={(event) => {
-                  setText(event.target.value);
+                // text typed while the file is being saved would be replaced by the answer
+                readOnly={locked || busy}
+                onChange={(next) => {
+                  setText(next);
                   setSaved(false);
                 }}
+                onSave={() => void save()}
               />
             )}
             {error === null ? null : <ErrorNotice error={error} />}
@@ -109,6 +118,28 @@ export function FilesTab({ server, status }: { server: ServerView; status: Runti
           </div>
         </Section>
       )}
+      <Dialog
+        open={leaving !== null}
+        title={f.leave.title}
+        onClose={() => setLeaving(null)}
+        footer={
+          <>
+            <Button onClick={() => setLeaving(null)}>{f.leave.stay}</Button>
+            <Button
+              variant="danger-solid"
+              onClick={() => {
+                setText(original);
+                setLeaving(null);
+                leaving?.go();
+              }}
+            >
+              {f.leave.discard}
+            </Button>
+          </>
+        }
+      >
+        <p>{f.leave.text(info?.label ?? '')}</p>
+      </Dialog>
     </div>
   );
 }

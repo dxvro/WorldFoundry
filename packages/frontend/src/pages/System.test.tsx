@@ -259,32 +259,37 @@ describe('system page', () => {
     await waitFor(() => expect(api.callsTo('POST /api/system/update/dismiss')).toHaveLength(1));
   });
 
-  it('keeps sections mounted and avoids reloading them when the update state arrives', async () => {
-    api = mockApi({
-      ...baseRoutes(serverFixture()),
-    });
-    window.history.replaceState(null, '', '/system');
+  it('opens a part only when it is visited, keeps its unsaved input, and has an address for each', async () => {
+    api = mockApi({ ...baseRoutes(serverFixture()) });
+    window.history.replaceState(null, '', '/system/integrations');
     const user = userEvent.setup();
     render(<App />);
     await waitFor(() => expect(FakeSocket.instances.length).toBeGreaterThan(0));
     act(() => FakeSocket.last.open());
     const section = (await screen.findByRole('heading', { name: 'CurseForge' })).closest('section') as HTMLElement;
-    const input = await within(section).findByLabelText('API key');
-    expect(screen.getByText('Loading update status …')).toBeInTheDocument();
-    await user.type(input, 'unsaved-key');
-    expect(api.callsTo('GET /api/system/network')).toHaveLength(1);
-    expect(api.callsTo('GET /api/system/curseforge')).toHaveLength(1);
+    await user.type(await within(section).findByLabelText('API key'), 'unsaved-key');
+    const parts = within(screen.getByRole('navigation', { name: 'Parts of the system settings' }));
+    expect(parts.getByRole('link', { name: 'Integrations' })).toHaveAttribute('aria-current', 'page');
+    expect(api.callsTo('GET /api/system/network')).toHaveLength(0);
 
+    await user.click(parts.getByRole('link', { name: 'General and updates' }));
+    expect(window.location.pathname).toBe('/system');
+    expect(screen.getByText('Loading update status …')).toBeVisible();
+    expect(section).not.toBeVisible();
     act(() => FakeSocket.last.receive({ type: 'update.state', state: updateState() }));
     expect(await screen.findByText('0.1.0', { selector: 'dd' })).toBeInTheDocument();
+
+    await user.click(parts.getByRole('link', { name: 'Network and access' }));
+    await waitFor(() => expect(api.callsTo('GET /api/system/network')).toHaveLength(1));
+    act(() => window.history.go(-2));
+    await waitFor(() => expect(section).toBeVisible());
     expect(within(section).getByLabelText('API key')).toHaveValue('unsaved-key');
-    expect(api.callsTo('GET /api/system/network')).toHaveLength(1);
     expect(api.callsTo('GET /api/system/curseforge')).toHaveLength(1);
   });
 
   it('does not request accounts when login is disabled, and loads them when login is required', async () => {
     setup(updateState());
-    window.history.replaceState(null, '', '/system');
+    window.history.replaceState(null, '', '/system/access');
     const { unmount } = render(<App />);
     await waitFor(() => expect(FakeSocket.instances.length).toBeGreaterThan(0));
     act(() => FakeSocket.last.open());
@@ -311,11 +316,9 @@ describe('CurseForge key', () => {
     api.set('GET /api/system/curseforge', () => ({ body: { configured } }));
     api.set('PUT /api/system/curseforge', () => ({ body: { configured: (configured = true) } }));
     api.set('DELETE /api/system/curseforge', () => ({ body: { configured: (configured = false) } }));
-    window.history.replaceState(null, '', '/system');
+    window.history.replaceState(null, '', '/system/integrations');
     const user = userEvent.setup();
     render(<App />);
-    // the page is laid out again once the update state is known, so the section is taken after that
-    expect(await screen.findByText('0.1.0', { selector: 'dd' })).toBeInTheDocument();
     const section = (await screen.findByRole('heading', { name: 'CurseForge' })).closest('section') as HTMLElement;
     const panel = within(section);
     expect(await panel.findByText('No API key is set yet.')).toBeInTheDocument();

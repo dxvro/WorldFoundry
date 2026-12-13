@@ -81,7 +81,7 @@ function Route(): ReactNode {
     case 'games':
       return <GamesPage />;
     case 'system':
-      return <SystemPage />;
+      return <SystemPage tab={route.tab} />;
     case 'usage':
       return <UsagePage />;
     case 'new-world':

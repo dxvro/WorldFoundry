@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRoute, serverPath } from './router';
+import { SYSTEM_TABS, parseRoute, serverPath, systemPath } from './router';
 
 describe('parseRoute', () => {
   it('knows the screens', () => {
@@ -22,6 +22,14 @@ describe('parseRoute', () => {
     for (const path of ['/servers', '/servers/abc/zzz', '/servers/abc/mods/x', '/api/servers', '/servers/%E0%A4%A']) {
       expect(parseRoute(path).name, path).toBe('not-found');
     }
+  });
+
+  it('knows the parts of the System page and opens the first one for an unknown part', () => {
+    expect(parseRoute('/system')).toEqual({ name: 'system', tab: 'general' });
+    for (const tab of SYSTEM_TABS) expect(parseRoute(systemPath(tab))).toEqual({ name: 'system', tab });
+    expect(systemPath('general')).toBe('/system');
+    expect(parseRoute('/system/nonsense')).toEqual({ name: 'system', tab: 'general' });
+    expect(parseRoute('/system/access/more')).toEqual({ name: 'not-found' });
   });
 
   it('builds paths that parse back', () => {

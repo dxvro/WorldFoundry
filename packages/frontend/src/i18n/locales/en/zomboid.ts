@@ -46,6 +46,22 @@ export const zomboidFiles = {
   revert: 'Discard changes',
   unsaved: 'Unsaved changes',
   editorLabel: (name: string) => `Text of ${name}`,
+  leave: {
+    title: 'Discard the changes?',
+    text: (name: string) => `${name} has changes that are not saved yet.`,
+    stay: 'Keep editing',
+    discard: 'Discard changes',
+  },
+  editor: {
+    find: 'Find in this file',
+    previous: 'Previous match',
+    next: 'Next match',
+    closeFind: 'Close the search',
+    noMatch: 'Nothing found',
+    matches: (current: number, count: number, capped: boolean, line: number) => `${current} of ${count}${capped ? ' or more' : ''}, line ${line}`,
+    position: (line: number, column: number) => `Line ${line}, column ${column}`,
+    shortcuts: 'Ctrl+S saves, Ctrl+F finds (⌘ on a Mac)',
+  },
   portsNote: 'DefaultPort and UDPPort decide where the server listens; WorldFoundry takes over changed ports.',
 };
 

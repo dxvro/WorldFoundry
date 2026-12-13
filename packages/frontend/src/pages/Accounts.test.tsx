@@ -30,7 +30,7 @@ describe('accounts for friends', () => {
         return { status: 201, body: created };
       },
     });
-    window.history.replaceState(null, '', '/system');
+    window.history.replaceState(null, '', '/system/access');
     render(<App />);
     const section = (await screen.findByRole('heading', { name: 'Accounts for friends' })).closest('section') as HTMLElement;
     expect(await within(section).findByText('No accounts yet.')).toBeInTheDocument();
@@ -66,7 +66,7 @@ describe('accounts for friends', () => {
         },
       }),
     });
-    window.history.replaceState(null, '', '/system');
+    window.history.replaceState(null, '', '/system/activity');
     render(<App />);
     const section = (await screen.findByRole('heading', { name: 'Activity' })).closest('section') as HTMLElement;
     expect(await within(section).findByText('Started the server')).toBeInTheDocument();

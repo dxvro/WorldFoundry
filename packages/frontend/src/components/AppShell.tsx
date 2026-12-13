@@ -7,7 +7,7 @@ import { GAME_LOOK, GAME_ORDER } from '../games/look';
 import { useI18n } from '../i18n';
 import { systemApi } from '../lib/endpoints';
 import { formatBytes } from '../lib/format';
-import { Link, SCROLL_ID, parseRoute, serverPath, useRouter } from '../lib/router';
+import { Link, SCROLL_ID, parseRoute, SYSTEM_TABS, serverPath, systemPath, useRouter } from '../lib/router';
 import { readFlag, writeFlag } from '../lib/storage';
 import { useTheme } from '../lib/theme';
 import type { DiskInfo } from '../lib/types';
@@ -161,6 +161,8 @@ function ShellSearch({ open, onOpen, onClose }: { open: boolean; onOpen: () => v
       { key: 'games', label: t.games.nav, detail: '', to: '/games' },
       ...(scope === null ? [{ key: 'usage', label: t.usage.nav, detail: '', to: '/usage' }] : []),
       { key: 'system', label: isOwner ? t.shell.system : t.accounts.page.nav, detail: '', to: '/system' },
+      // the first one is the System page itself
+      ...(isOwner ? SYSTEM_TABS.slice(1).map((tab) => ({ key: `system-${tab}`, label: t.system.tabs[tab], detail: t.shell.system, to: systemPath(tab) })) : []),
     ];
     const servers = (state.servers ?? []).map((server) => ({ key: server.id, label: server.name, detail: nameOf(server.game), to: serverPath(server.id) }));
     return [...servers, ...pages];

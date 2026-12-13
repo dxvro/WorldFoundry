@@ -1,5 +1,7 @@
 // Must mirror locales/de/system.ts exactly (a missing or extra key is a type error).
 export const system = {
+  tabsLabel: 'Parts of the system settings',
+  tabs: { general: 'General and updates', access: 'Network and access', backups: 'Backups and notifications', integrations: 'Integrations', activity: 'Activity' },
   notifications: {
     title: 'Notifications',
     description: 'Send messages to Discord, ntfy or any webhook (up to 10 targets) when something needs attention or servers and players change state.',
