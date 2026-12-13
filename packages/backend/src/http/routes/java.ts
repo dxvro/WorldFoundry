@@ -17,33 +17,34 @@ export function registerJavaRoutes(app: FastifyInstance, { services, db }: AppCo
   // the servers that currently depend on a runtime below `dir` (or wait for it to be installed)
   async function usersOf(dir: string, major: number): Promise<Array<{ id: string; name: string }>> {
     const root = dir + path.sep;
+    const matching = manager
+      .javaUsage()
+      .filter((usage) => usage.preparingMajor === major || (usage.javaPath !== null && usage.javaPath.startsWith(root)));
+    if (matching.length === 0) return [];
     const rows = await db.select({ id: servers.id, name: servers.name }).from(servers);
     const names = new Map(rows.map((row) => [row.id, row.name]));
-    return manager
-      .javaUsage()
-      .filter((usage) => usage.preparingMajor === major || (usage.javaPath !== null && usage.javaPath.startsWith(root)))
-      .map((usage) => ({ id: usage.serverId, name: names.get(usage.serverId) ?? usage.serverId }));
+    return matching.map((usage) => ({ id: usage.serverId, name: names.get(usage.serverId) ?? usage.serverId }));
   }
 
   app.get('/api/java/runtimes', async (request) => {
     const { rescan } = runtimesQuery.parse(request.query);
-    const managed: ManagedJavaDto[] = [];
-    for (const info of await java.listManaged()) {
-      managed.push({
-        major: info.major,
-        version: info.version,
-        release: info.release,
-        image: info.image,
-        sha256: info.sha256,
-        installedAt: info.installedAt,
-        sizeBytes: info.sizeBytes,
-        javaPath: info.javaPath,
-        origin: describeOrigin(info),
-        originRef: describeOriginMsg(info).ref,
-        // only name servers the principal may see; DELETE below is owner-only and still checks all servers
-        inUseBy: (await usersOf(info.dir, info.major)).filter((user) => seesServer(request.principal, user.id)).map((user) => user.id),
-      });
-    }
+    // only name servers the principal may see; DELETE below is owner-only and still checks all servers
+    const usage = manager.javaUsage().filter((entry) => seesServer(request.principal, entry.serverId));
+    const managed: ManagedJavaDto[] = (await java.listManaged()).map((info) => ({
+      major: info.major,
+      version: info.version,
+      release: info.release,
+      image: info.image,
+      sha256: info.sha256,
+      installedAt: info.installedAt,
+      sizeBytes: info.sizeBytes,
+      javaPath: info.javaPath,
+      origin: describeOrigin(info),
+      originRef: describeOriginMsg(info).ref,
+      inUseBy: usage
+        .filter((entry) => entry.preparingMajor === info.major || (entry.javaPath !== null && entry.javaPath.startsWith(info.dir + path.sep)))
+        .map((entry) => entry.serverId),
+    }));
     return { runtimes: await java.detect(rescan === 'true'), managed, installs: java.activeInstalls(), autoInstall: java.autoInstallEnabled };
   });
 

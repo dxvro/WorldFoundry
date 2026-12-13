@@ -145,15 +145,20 @@ export class UserStore {
   }
 
   async touchLogin(id: string): Promise<void> {
-    await this.db.update(users).set({ lastLoginAt: new Date(this.now()) }).where(eq(users.id, id));
+    await this.db.transaction((tx) => tx.update(users).set({ lastLoginAt: new Date(this.now()) }).where(eq(users.id, id)));
   }
 
   // a deleted server leaves every list it was in
   async forgetServer(serverId: string): Promise<void> {
-    for (const row of await this.all()) {
+    const changes = (await this.all()).flatMap((row) => {
       const list = parseServers(row.servers);
-      if (list === null || !list.includes(serverId)) continue;
-      await this.db.update(users).set({ servers: JSON.stringify(list.filter((id) => id !== serverId)) }).where(eq(users.id, row.id));
-    }
+      return list !== null && list.includes(serverId) ? [{ id: row.id, servers: JSON.stringify(list.filter((id) => id !== serverId)) }] : [];
+    });
+    if (changes.length === 0) return;
+    await this.db.transaction(async (tx) => {
+      for (const change of changes) {
+        await tx.update(users).set({ servers: change.servers }).where(eq(users.id, change.id));
+      }
+    });
   }
 }

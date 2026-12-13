@@ -109,6 +109,46 @@ describe('the usage history', () => {
     expect(rows.find((row) => row.serverId === 's1')).toMatchObject({ cpuAvg: 12, memoryBytes: 300, players: 2 });
     expect(rows.find((row) => row.serverId === HOST_ID)).toMatchObject({ memoryBytes: 600 });
   });
+
+  it('caches query() per range within a minute and invalidates on flush or when the minute changes', async () => {
+    t = await createTestDb();
+    let now = START + 5 * MINUTE + 10_000;
+    const history = new UsageHistory(t.db, () => now);
+    history.add(START, HOST_ID, { cpuPercent: 10, memoryBytes: 100 });
+    await history.flush();
+
+    let selects = 0;
+    const realSelect = t.db.select.bind(t.db) as (...args: unknown[]) => unknown;
+    t.db.select = ((...args: unknown[]) => {
+      selects++;
+      return realSelect(...args);
+    }) as typeof t.db.select;
+
+    // first query hits the database; a second one in the same minute reuses the cache
+    const first = await history.query('day');
+    expect(selects).toBe(1);
+    const cached = await history.query('day');
+    expect(selects).toBe(1);
+    expect(cached).toBe(first);
+
+    // another range has its own cache entry
+    await history.query('week');
+    expect(selects).toBe(2);
+    await history.query('week');
+    expect(selects).toBe(2);
+
+    // flushing new rows in the same minute invalidates the cache immediately
+    history.add(now, HOST_ID, { cpuPercent: 80, memoryBytes: 800 });
+    await history.flush(true);
+    const afterFlush = await history.query('day');
+    expect(selects).toBe(3);
+    expect(afterFlush.host.find((point) => point.at === START + 5 * MINUTE)?.cpuAvg).toBe(80);
+
+    // advancing to the next minute invalidates the cache even without a flush
+    now += MINUTE;
+    await history.query('day');
+    expect(selects).toBe(4);
+  });
 });
 
 describe('the history route', () => {

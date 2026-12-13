@@ -1,10 +1,15 @@
+import { eq } from 'drizzle-orm';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { ActivityLog } from '../src/activity/log.js';
+import { UserStore } from '../src/auth/users.js';
 import type { AccountView, ActivityPage, AuthStatus, DiskInfo, ExportJobDto, ManagedJavaDto, SystemInfo, VersionJob } from '../src/contract.js';
+import { appSettings, users } from '../src/db/schema.js';
 import { permits, seesServer, type Principal } from '../src/http/permissions.js';
 import { temurinTarget } from '../src/java/adoptium.js';
 import { FakeAdoptium, managedKit } from './fake-adoptium.js';
+import { createTestDb } from './helpers.js';
 import { ServerEnv, waitFor } from './server-env.js';
 import { levelDat, writeWorld } from './world-fixtures.js';
 
@@ -418,5 +423,79 @@ describe('accounts', () => {
     expect((await env.call('PUT', '/api/auth/guest', { password: TOKEN }, owner)).body).toMatchObject({
       error: { code: 'GUEST_PASSWORD_SAME' },
     });
+  });
+});
+
+describe('activity paging and write serialization', () => {
+  it('pages server activity with the (server_id, id) index', async () => {
+    const t = await createTestDb();
+    try {
+      const log = new ActivityLog(t.db);
+      for (let i = 1; i <= 5; i++) {
+        await log.record({ actorKind: 'owner', action: `a.${i}`, serverId: 's-a' });
+        await log.record({ actorKind: 'owner', action: `b.${i}`, serverId: 's-b' });
+      }
+      const plan = await t.client.execute("EXPLAIN QUERY PLAN SELECT * FROM activity WHERE server_id = 's-a' AND id < 100 ORDER BY id DESC LIMIT 3");
+      const detail = plan.rows.map((row) => String(row['detail'] ?? '')).join(' ');
+      expect(detail).toContain('activity_server_id_idx');
+
+      const p1 = await log.list({ serverId: 's-a', limit: 2 });
+      expect(p1.entries.map((entry) => entry.action)).toEqual(['a.5', 'a.4']);
+      expect(p1.nextBefore).toBe(p1.entries[1]?.id);
+      const p2 = await log.list({ serverId: 's-a', limit: 2, before: p1.nextBefore ?? undefined });
+      expect(p2.entries.map((entry) => entry.action)).toEqual(['a.3', 'a.2']);
+      const p3 = await log.list({ serverId: 's-a', limit: 2, before: p2.nextBefore ?? undefined });
+      expect(p3.entries.map((entry) => entry.action)).toEqual(['a.1']);
+      expect(p3.nextBefore).toBeNull();
+    } finally {
+      await t.cleanup();
+    }
+  });
+
+  it('queues activity and user writes behind an open transaction without SQLITE_BUSY or deadlock', async () => {
+    const t = await createTestDb();
+    try {
+      let now = Date.parse('2026-12-07T10:00:00Z');
+      const warnings: unknown[] = [];
+      const log = new ActivityLog(t.db, { warn: (obj, msg) => warnings.push([obj, msg]) }, () => now);
+      const userStore = new UserStore(t.db, { N: 1024, r: 8, p: 1 }, () => now);
+      const member = await userStore.create({ name: 'Alex', password: 'alex-password-1', role: 'operator', servers: ['s1', 's2'] });
+      // seed an old activity entry so record() also triggers prune()
+      await log.record({ actorKind: 'owner', action: 'old.entry', serverId: 's1' });
+      now += 100 * 24 * 3600 * 1000;
+
+      let entered!: () => void;
+      const inTx = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+
+      // hold SQLite's write lock open in a transaction while concurrent writes arrive
+      const holder = t.db.transaction(async (tx) => {
+        await tx.insert(appSettings).values({ key: 'test.lock', value: '1', updatedAt: new Date(now) });
+        entered();
+        await gate;
+      });
+      await inTx;
+
+      const recorded = log.record({ actorKind: 'owner', action: 'during.tx', serverId: 's1' });
+      const touched = userStore.touchLogin(member.id);
+      const forgot = userStore.forgetServer('s1');
+
+      release();
+      await Promise.all([holder, recorded, touched, forgot]);
+
+      expect(warnings).toEqual([]);
+      const page = await log.list({ serverId: 's1' });
+      expect(page.entries.map((entry) => entry.action)).toEqual(['during.tx']);
+      const row = (await t.db.select().from(users).where(eq(users.id, member.id)))[0];
+      expect(row?.lastLoginAt?.getTime()).toBe(now);
+      expect(JSON.parse(row?.servers ?? '[]')).toEqual(['s2']);
+    } finally {
+      await t.cleanup();
+    }
   });
 });

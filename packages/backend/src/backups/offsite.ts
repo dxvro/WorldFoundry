@@ -105,12 +105,16 @@ export class DirectoryTarget implements TargetDriver {
   }
 }
 
-export type RcloneRunner = (args: string[]) => Promise<string>;
+const RCLONE_COPY_TIMEOUT_MS = 6 * 3600 * 1000;
+const RCLONE_CHECK_TIMEOUT_MS = 15_000;
+const RCLONE_VERSION_CACHE_MS = 5 * 60_000;
+
+export type RcloneRunner = (args: string[], options?: { timeoutMs?: number }) => Promise<string>;
 
 export function realRclone(binary: string): RcloneRunner {
-  return (args) =>
+  return (args, options) =>
     new Promise((resolve, reject) => {
-      execFile(binary, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: 6 * 3600 * 1000, env: childEnv() }, (error, stdout, stderr) => {
+      execFile(binary, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: options?.timeoutMs ?? RCLONE_COPY_TIMEOUT_MS, env: childEnv() }, (error, stdout, stderr) => {
         if (error === null) {
           resolve(stdout);
           return;
@@ -147,7 +151,7 @@ export class RcloneTarget implements TargetDriver {
   }
 
   async check(): Promise<void> {
-    const files = (await this.run(['lsf', '--files-only', '--max-depth', '1', this.remote])).split(/\r?\n/);
+    const files = (await this.run(['lsf', '--files-only', '--max-depth', '1', this.remote], { timeoutMs: RCLONE_CHECK_TIMEOUT_MS })).split(/\r?\n/);
     if (!files.includes(TARGET_MARKER)) {
       throw targetError('BACKUP_TARGET_UNAVAILABLE', `The rclone target "${this.remote}" is not set up (marker missing).`, { target: this.remote });
     }
@@ -214,6 +218,8 @@ export class OffsiteService {
   private readonly now: () => number;
   private lastCopy: { at: number; error: string | null } | null = null;
   private databaseRunning: Promise<DatabaseBackupInfo> | null = null;
+  private rcloneVersionCache: { value: string; at: number } | null = null;
+  private rcloneVersionPending: Promise<string | null> | null = null;
 
   constructor(private readonly options: OffsiteOptions) {
     this.logger = options.logger ?? silentLogger;
@@ -446,34 +452,46 @@ export class OffsiteService {
   }
 
   async rcloneVersion(): Promise<string | null> {
-    try {
-      const out = await this.rclone(['version']);
-      return /rclone\s+v?([\d.]+[^\s]*)/.exec(out)?.[1] ?? out.split(/\r?\n/)[0]?.trim() ?? null;
-    } catch {
-      return null;
+    if (this.rcloneVersionCache !== null && this.now() - this.rcloneVersionCache.at < RCLONE_VERSION_CACHE_MS) {
+      return this.rcloneVersionCache.value;
     }
+    this.rcloneVersionPending ??= (async () => {
+      try {
+        const out = await this.rclone(['version'], { timeoutMs: RCLONE_CHECK_TIMEOUT_MS });
+        return /rclone\s+v?([\d.]+[^\s]*)/.exec(out)?.[1] ?? out.split(/\r?\n/)[0]?.trim() ?? null;
+      } catch {
+        return null;
+      }
+    })()
+      .then((value) => {
+        // a missing rclone is asked again, so installing it shows at once
+        this.rcloneVersionCache = value === null ? null : { value, at: this.now() };
+        return value;
+      })
+      .finally(() => {
+        this.rcloneVersionPending = null;
+      });
+    return this.rcloneVersionPending;
   }
 
   async view(): Promise<BackupTargetView> {
-    const target = await this.target();
-    let status: BackupTargetStatus = { reachable: null, error: null };
-    if (target !== null) {
+    const targetAndStatus = async (): Promise<{ target: BackupTarget | null; status: BackupTargetStatus }> => {
+      const target = await this.target();
+      if (target === null) return { target, status: { reachable: null, error: null } };
       try {
         await this.driver(target).check();
-        status = { reachable: true, error: null };
+        return { target, status: { reachable: true, error: null } };
       } catch (error) {
-        status = { reachable: false, error: messageOf(error) };
+        return { target, status: { reachable: false, error: messageOf(error) } };
       }
-    }
-    const record = await this.options.settings.getJson<DatabaseRecord>(DATABASE_KEY);
-    return {
-      target,
-      status,
-      copies: await this.counts(),
-      lastCopy: this.lastCopy,
-      rclone: await this.rcloneVersion(),
-      database: await this.databaseInfo(record),
     };
+    const [{ target, status }, copies, rclone, database] = await Promise.all([
+      targetAndStatus(),
+      this.counts(),
+      this.rcloneVersion(),
+      this.options.settings.getJson<DatabaseRecord>(DATABASE_KEY).then((record) => this.databaseInfo(record)),
+    ]);
+    return { target, status, copies, lastCopy: this.lastCopy, rclone, database };
   }
 
 }

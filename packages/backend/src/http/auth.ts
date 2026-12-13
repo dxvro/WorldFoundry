@@ -838,6 +838,10 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
   app.decorateRequest('sessionId', null);
   app.decorateRequest('authMethod', null);
   app.addHook('onRequest', async (request, reply) => {
+    const route = `${request.method} ${request.routeOptions.url ?? ''}`;
+    const api = targetsApi(request.url);
+    // static files and frontend pages are public and never inspect request.principal
+    if (!api && (request.is404 || PUBLIC_ROUTES.has(route))) return;
     await auth.refreshIfStale();
     const identity = auth.authenticate(request);
     const principal = identity?.principal ?? null;
@@ -845,10 +849,9 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     request.sessionId = identity?.sessionId ?? null;
     request.authMethod = identity?.method ?? null;
     if (principal?.role === 'owner') return;
-    const route = `${request.method} ${request.routeOptions.url ?? ''}`;
     // the static catch-all also matches /api/... paths that have no route of their own; those stay protected
-    const isPublic = !request.is404 && PUBLIC_ROUTES.has(route) && !(CATCH_ALL_ROUTES.has(route) && targetsApi(request.url));
-    if (isPublic || (request.is404 && !targetsApi(request.url))) return;
+    const isPublic = !request.is404 && PUBLIC_ROUTES.has(route) && !(CATCH_ALL_ROUTES.has(route) && api);
+    if (isPublic) return;
     if (principal === null) {
       dropUpgradeAfterResponse(request, reply);
       throw new AppError(401, 'UNAUTHORIZED', 'Sign-in required. Please sign in.');

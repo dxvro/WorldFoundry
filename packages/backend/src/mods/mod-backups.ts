@@ -1,4 +1,4 @@
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { lstat, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { ModBackupEntry, ModBackupList } from '../contract.js';
@@ -43,14 +43,21 @@ async function listFiles(dir: string): Promise<Array<{ name: string; size: numbe
 // per mod stay. Files the log does not know are shown but never removed.
 async function analyze(env: ModBackupEnv, keep: number, protectedFile: string | null): Promise<Analysis> {
   const files = await listFiles(backupDirOf(env));
+  if (files.length === 0) return { entries: [], removable: [] };
   const log = await env.db
-    .select()
+    .select({
+      id: modUpdateLog.id,
+      modId: modUpdateLog.modId,
+      modName: modUpdateLog.modName,
+      backupPath: modUpdateLog.backupPath,
+      createdAt: modUpdateLog.createdAt,
+    })
     .from(modUpdateLog)
-    .where(eq(modUpdateLog.serverId, env.serverId))
+    .where(and(eq(modUpdateLog.serverId, env.serverId), eq(modUpdateLog.status, 'success'), isNotNull(modUpdateLog.backupPath)))
     .orderBy(desc(modUpdateLog.createdAt), desc(modUpdateLog.id));
   const owner = new Map<string, (typeof log)[number]>();
   for (const entry of log) {
-    if (entry.backupPath === null || entry.status !== 'success') continue;
+    if (entry.backupPath === null) continue;
     const name = path.posix.basename(entry.backupPath.replaceAll('\\', '/'));
     if (!owner.has(name)) owner.set(name, entry);
   }

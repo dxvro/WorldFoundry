@@ -28,6 +28,8 @@ import { GAME_EXPORT_MANIFEST_NAME, gameExportManifest } from './game-world.js';
 
 const MIB = 1024 * 1024;
 const COMPRESSION_ESTIMATE = WORLD_COMPRESSION_ESTIMATE;
+// Minecraft region files are already compressed, so gzip level 1 is much faster with little size difference
+const MINECRAFT_GZIP_LEVEL = 1;
 const TTL_MS = 30 * 60_000;
 const SWEEP_MS = 60_000;
 const BUSY_STATES: ReadonlySet<string> = new Set(['preparing', 'starting', 'stopping']);
@@ -308,9 +310,9 @@ export class ExportService {
     job.dto.expiresAt = this.now() + TTL_MS;
   }
 
-  private async write(format: ExportFormat, part: string, sources: TarSource[], checkpoint: () => void): Promise<void> {
+  private async write(format: ExportFormat, part: string, sources: TarSource[], checkpoint: () => void, gzipLevel?: number): Promise<void> {
     if (format === 'zip') await writeZip(part, sources, { checkpoint });
-    else await writeTarGz(part, sources, { checkpoint });
+    else await writeTarGz(part, sources, { checkpoint, ...(gzipLevel === undefined ? {} : { level: gzipLevel }) });
   }
 
   private async levelDataVersion(worldDir: string): Promise<number | null> {
@@ -361,7 +363,7 @@ export class ExportService {
           ...collected.sources,
           ...modData.sources,
         ];
-        await this.write(options.format, part, sources, this.checkpoint(server.id, live));
+        await this.write(options.format, part, sources, this.checkpoint(server.id, live), MINECRAFT_GZIP_LEVEL);
       } finally {
         if (session !== null) saveOn = await session.resume();
       }
@@ -404,7 +406,7 @@ export class ExportService {
         const dataVersion = await this.levelDataVersion(path.join(staging, row.levelName));
         const manifest = this.manifestFor(server, 'backup', options, collected, row.levelName, dataVersion, []);
         const sources: TarSource[] = [{ kind: 'bytes', name: EXPORT_MANIFEST_NAME, data: serializeManifest(manifest), mtimeMs: this.now(), mode: 0o644 }, ...collected.sources];
-        await this.write(format, part, sources, check);
+        await this.write(format, part, sources, check, MINECRAFT_GZIP_LEVEL);
         await this.finish(job, part, final);
       } catch (error) {
         await rm(part, { force: true }).catch(() => undefined);

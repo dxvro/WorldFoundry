@@ -907,6 +907,20 @@ describe('schedule and retention', () => {
     expect(rows.filter((row) => row.status === 'ok')).toHaveLength(1);
     expect(rows.filter((row) => row.status === 'failed')).toHaveLength(1);
   });
+
+  it('does not query the last automatic backup for servers without a schedule', async () => {
+    await env.addServer();
+    await env.addServer();
+    let selects = 0;
+    const realSelect = env.t.db.select.bind(env.t.db) as (...args: unknown[]) => unknown;
+    env.t.db.select = ((...args: unknown[]) => {
+      selects++;
+      return realSelect(...args);
+    }) as typeof env.t.db.select;
+    expect(await env.services.backups.runDue()).toBe(0);
+    // only the initial servers query runs; no per-server lookup on backups
+    expect(selects).toBe(1);
+  });
 });
 
 describe('recovery after an interrupted run', () => {

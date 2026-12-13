@@ -86,6 +86,7 @@ export class UsageMonitor {
   private disk: { totalBytes: number; freeBytes: number } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private diskLow = false;
+  private sampling: Promise<void> | null = null;
 
   constructor(
     private readonly sources: UsageSources,
@@ -117,7 +118,16 @@ export class UsageMonitor {
     await this.history?.flush(true);
   }
 
-  async sample(): Promise<void> {
+  sample(): Promise<void> {
+    // skip overlapping ticks when a slow disk check takes longer than the interval
+    if (this.sampling !== null) return this.sampling;
+    this.sampling = this.runSample().finally(() => {
+      this.sampling = null;
+    });
+    return this.sampling;
+  }
+
+  private async runSample(): Promise<void> {
     const at = this.sources.now();
     const times = this.sources.cpuTimes();
     const cpuPercent = this.last === null ? null : cpuBetween(this.last, times);

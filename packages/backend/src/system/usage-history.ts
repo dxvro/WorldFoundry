@@ -42,6 +42,9 @@ export class UsageHistory {
   private readonly open = new Map<string, { serverId: string; at: number; minute: Minute }>();
   private lastPrune = 0;
   private writing: Promise<void> = Promise.resolve();
+  // cached query answers per range, valid until new rows are flushed or the clock enters a new minute
+  private readonly cache = new Map<UsageRange, { minute: number; value: UsageHistoryResponse }>();
+  private cacheVersion = 0;
 
   constructor(
     private readonly db: Db,
@@ -104,10 +107,14 @@ export class UsageHistory {
                 },
               }),
           );
+          this.cache.clear();
+          this.cacheVersion++;
         }
         if (prune) {
           this.lastPrune = this.now();
           await this.db.transaction((tx) => tx.delete(usageHistory).where(lt(usageHistory.at, new Date(this.now() - HISTORY_KEEP_MS))));
+          this.cache.clear();
+          this.cacheVersion++;
         }
       } catch (error) {
         this.logger.warn({ err: error }, 'The usage history could not be saved');
@@ -117,8 +124,13 @@ export class UsageHistory {
   }
 
   async query(range: UsageRange): Promise<UsageHistoryResponse> {
+    const now = this.now();
+    const minute = Math.floor(now / MINUTE);
+    const cached = this.cache.get(range);
+    if (cached !== undefined && cached.minute === minute) return cached.value;
+    const version = this.cacheVersion;
     const { spanMs, bucketMs } = RANGES[range];
-    const to = Math.floor(this.now() / bucketMs) * bucketMs;
+    const to = Math.floor(now / bucketMs) * bucketMs;
     const from = to - spanMs + bucketMs;
     // integer division: bound parameters may arrive as REAL, so the width goes in as a literal
     const width = sql.raw(String(Math.trunc(bucketMs)));
@@ -158,7 +170,7 @@ export class UsageHistory {
       for (let at = from; at <= to; at += bucketMs) out.push(points?.get(at) ?? { at, cpuAvg: null, cpuMax: null, memoryBytes: null, players: null });
       return out;
     };
-    return {
+    const result: UsageHistoryResponse = {
       range,
       bucketMs,
       from,
@@ -166,5 +178,9 @@ export class UsageHistory {
       host: series(byServer.get(HOST_ID)),
       servers: [...byServer.keys()].filter((id) => id !== HOST_ID).map((serverId) => ({ serverId, points: series(byServer.get(serverId)) })),
     };
+    if (this.cacheVersion === version && Math.floor(this.now() / MINUTE) === minute) {
+      this.cache.set(range, { minute, value: result });
+    }
+    return result;
   }
 }

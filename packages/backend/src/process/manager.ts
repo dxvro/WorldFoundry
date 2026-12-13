@@ -873,12 +873,17 @@ export class ProcessManager implements ServerRuntimeGuard {
         .playerList?.(server, instance.dir)
         .then((result) => {
           if (instance.child !== child) return;
+          let changed = instance.playerCount !== result.count;
           if (result.names !== null) {
-            instance.players.clear();
-            for (const name of result.names) instance.players.add(name);
+            const next = new Set(result.names);
+            if (next.size !== instance.players.size || [...next].some((name) => !instance.players.has(name))) {
+              changed = true;
+              instance.players.clear();
+              for (const name of next) instance.players.add(name);
+            }
           }
           instance.playerCount = result.count;
-          this.update(instance, {});
+          if (changed) this.update(instance, {});
         })
         .catch(() => undefined)
         .finally(() => {

@@ -4,9 +4,11 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { entrySegments, resolveEntry, symlinkTargetInside } from '../src/archive/safe-path.js';
 import { ExtractionGuard, extractTarGz, writeTarGz, type TarSource } from '../src/archive/tar.js';
-import { extractZip } from '../src/archive/zip.js';
+import { extractZip, readDirectory } from '../src/archive/zip.js';
+import { writeZip } from '../src/archive/zip-writer.js';
 import { collectSources, snapshotSmallFiles } from '../src/backups/world.js';
 import { AppError } from '../src/http/errors.js';
+import { stageArchive } from '../src/worldio/staging.js';
 import { buildTarGz, buildZip, paxRecord, type TarEntry } from './archive-builders.js';
 import { scratchDir } from './server-env.js';
 
@@ -486,6 +488,51 @@ describe('zip extraction', () => {
     }
     await extractZip(path.join(dir, 'sys.zip'), out(), limits);
     expect(await readFile(out('out/sub/file.txt'), 'utf8')).toBe('content');
+  });
+
+  it('stores Minecraft region files (.mca, .mcc) uncompressed while deflating text files and keeps them readable', async () => {
+    const mcaBytes = Buffer.alloc(16_384, 0x41);
+    const mccBytes = Buffer.alloc(8_192, 0x42);
+    const textBytes = Buffer.alloc(16_384, 0x43);
+    const mcaFile = await put('r.0.0.mca', mcaBytes);
+    const mccFile = await put('c.1.2.mcc', mccBytes);
+    const textFile = await put('level.txt', textBytes);
+    const archive = path.join(dir, 'world.zip');
+    await writeZip(archive, [
+      { kind: 'file', name: 'world/region/r.0.0.mca', file: mcaFile, size: mcaBytes.length, mtimeMs: 0, mode: 0o644 },
+      { kind: 'bytes', name: 'world/region/r.0.1.mca', data: mcaBytes, mtimeMs: 0, mode: 0o644 },
+      { kind: 'file', name: 'world/region/c.1.2.mcc', file: mccFile, size: mccBytes.length, mtimeMs: 0, mode: 0o644 },
+      { kind: 'file', name: 'world/level.txt', file: textFile, size: textBytes.length, mtimeMs: 0, mode: 0o644 },
+    ]);
+
+    const entries = await readDirectory(archive);
+    const byName = new Map(entries.map((entry) => [entry.name, entry]));
+    expect(byName.get('world/region/r.0.0.mca')).toMatchObject({ method: 0, size: mcaBytes.length, compressedSize: mcaBytes.length });
+    expect(byName.get('world/region/r.0.1.mca')).toMatchObject({ method: 0, size: mcaBytes.length, compressedSize: mcaBytes.length });
+    expect(byName.get('world/region/c.1.2.mcc')).toMatchObject({ method: 0, size: mccBytes.length, compressedSize: mccBytes.length });
+    const textEntry = byName.get('world/level.txt');
+    expect(textEntry?.method).toBe(8);
+    expect(textEntry?.compressedSize).toBeLessThan(textBytes.length);
+
+    const report = await extractZip(archive, out('zip'), limits);
+    expect(report.entries).toBe(4);
+    expect((await readFile(out('zip/world/region/r.0.0.mca'))).equals(mcaBytes)).toBe(true);
+    expect((await readFile(out('zip/world/region/r.0.1.mca'))).equals(mcaBytes)).toBe(true);
+    expect((await readFile(out('zip/world/region/c.1.2.mcc'))).equals(mccBytes)).toBe(true);
+    expect((await readFile(out('zip/world/level.txt'))).equals(textBytes)).toBe(true);
+
+    // stageArchive reads stored region files and keeps enforcing maxRatio
+    const staged = await stageArchive(archive, out('staged'), { maxBytes: 50 * 1024 * 1024, maxEntries: 100, maxRatio: 200 }, async () => 10 * 1024 ** 3, () => undefined);
+    expect(staged.format).toBe('zip');
+    expect((await readFile(out('staged/world/region/r.0.0.mca'))).equals(mcaBytes)).toBe(true);
+  });
+
+  it('writes and reads tar.gz archives with gzip level 1', async () => {
+    const data = Buffer.alloc(32_768, 9);
+    const archive = path.join(dir, 'fast.tar.gz');
+    await writeTarGz(archive, [{ kind: 'bytes', name: 'world/region/r.0.0.mca', data, mtimeMs: 0, mode: 0o644 }], { level: 1 });
+    await extractTarGz(archive, out('fast'), limits);
+    expect((await readFile(out('fast/world/region/r.0.0.mca'))).equals(data)).toBe(true);
   });
 });
 

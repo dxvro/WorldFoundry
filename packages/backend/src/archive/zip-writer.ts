@@ -10,8 +10,8 @@ import type { TarSource } from './tar.js';
 const CHUNK = 256 * 1024;
 const U32 = 0xffffffff;
 const ZIP64_THRESHOLD = 0xf0000000;
-// formats that are compressed already; storing them saves time and rarely costs space
-const STORED_EXTENSIONS = /\.(jar|zip|png|jpe?g|gz|ogg|mp4|7z|rar|xz|zst)$/i;
+// formats that are compressed already (including Minecraft region files); storing them saves time and rarely costs space
+const STORED_EXTENSIONS = /\.(jar|zip|png|jpe?g|gz|ogg|mp4|7z|rar|xz|zst|mca|mcc)$/i;
 
 export interface ZipWriteOptions {
   level?: number;

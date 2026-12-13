@@ -179,7 +179,7 @@ export class ModService {
   }
 
   scan(serverId: string): Promise<ScanReport> {
-    return this.locked(serverId, false, async ({ env }) => scanServer(env));
+    return this.locked(serverId, false, async ({ env }) => scanServer({ ...env, fresh: true }));
   }
 
   install(serverId: string, projectId: string, versionId?: string): Promise<InstallResult> {

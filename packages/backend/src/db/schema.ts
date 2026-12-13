@@ -223,7 +223,7 @@ export const activity = sqliteTable(
     // JSON with what helps to read the entry (status code, the name tried at a failed sign-in, the address)
     detail: text('detail'),
   },
-  (t) => [index('activity_at_idx').on(t.at), index('activity_server_at_idx').on(t.serverId, t.at)],
+  (t) => [index('activity_at_idx').on(t.at), index('activity_server_id_idx').on(t.serverId, t.id)],
 );
 
 // One minute of load, for the history on the usage page (30 days). serverId '' is the machine itself.

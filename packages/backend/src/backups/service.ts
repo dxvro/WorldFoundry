@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, or } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, createReadStream } from 'node:fs';
 import { copyFile, lstat, mkdir, readFile, readdir, rm, rmdir, stat, writeFile } from 'node:fs/promises';
@@ -57,6 +57,8 @@ const MIB = 1024 * 1024;
 // the copy of a running world that is compressed after save-on; removed after the backup and at the next start
 const STAGE_PREFIX = '.backup-stage-';
 const COMPRESSION_ESTIMATE = WORLD_COMPRESSION_ESTIMATE;
+// Minecraft region files are already compressed, so gzip level 1 is much faster with little size difference
+const MINECRAFT_GZIP_LEVEL = 1;
 const KEEP_FAILED_AUTO = 5;
 const BUSY_STATES: ReadonlySet<string> = new Set(['preparing', 'starting', 'stopping']);
 // how often a backup through the game's save command is tried when the game writes its files during the copy
@@ -200,6 +202,10 @@ export class BackupService {
         .limit(1)
     )[0];
     return last?.createdAt.getTime() ?? 0;
+  }
+
+  private hasSchedule(server: Server): boolean {
+    return server.backupIntervalHours !== null || parseCalendar(server.backupCalendar) !== null;
   }
 
   // when the next automatic backup is due (may lie in the past: then the scheduler starts it within a minute)
@@ -400,7 +406,9 @@ export class BackupService {
   // sends save-on again after a save-off, whatever happened in between.
   private async process(row: Backup, source?: BackupLayout): Promise<Backup> {
     const { manager } = this.options;
-    const layout = source ?? (await this.layoutOf(await this.serverRow(row.serverId)));
+    const server = await this.serverRow(row.serverId);
+    const layout = source ?? (await this.layoutOf(server));
+    const gzipLevel = server.game === 'minecraft' ? MINECRAFT_GZIP_LEVEL : undefined;
     const dir = this.archiveDir(row.serverId);
     const final = path.join(dir, row.fileName);
     const part = `${final}.part`;
@@ -442,12 +450,12 @@ export class BackupService {
               collected = stage.collected;
             }
           }
-          if (live && mode === 'save') collected = await this.writeSaved(row, layout, part);
-          else if (staged === null) await this.writeArchive(row, collected, part, live);
+          if (live && mode === 'save') collected = await this.writeSaved(row, layout, part, gzipLevel);
+          else if (staged === null) await this.writeArchive(row, collected, part, live, gzipLevel);
         } finally {
           if (session !== null) saveOnConfirmed = await session.resume();
         }
-        if (staged !== null) await this.writeArchive(row, collected, part, false);
+        if (staged !== null) await this.writeArchive(row, collected, part, false, gzipLevel);
       } finally {
         if (staged !== null) await rm(staged, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
       }
@@ -523,7 +531,7 @@ export class BackupService {
     }
   }
 
-  private async writeArchive(row: Backup, collected: Collected, part: string, live: boolean): Promise<void> {
+  private async writeArchive(row: Backup, collected: Collected, part: string, live: boolean, gzipLevel?: number): Promise<void> {
     const manifest: Manifest & { createdAt: string; kind: BackupKind; serverId: string } = {
       format: 1,
       levelName: row.levelName,
@@ -537,19 +545,19 @@ export class BackupService {
       { kind: 'bytes', name: MANIFEST_NAME, data: Buffer.from(JSON.stringify(manifest, null, 2)), mtimeMs: row.createdAt.getTime(), mode: 0o644 },
       ...collected.sources,
     ];
-    await writeTarGz(part, sources, { checkpoint: this.checkpoint(row.serverId, live) });
+    await writeTarGz(part, sources, { checkpoint: this.checkpoint(row.serverId, live), ...(gzipLevel === undefined ? {} : { level: gzipLevel }) });
   }
 
   // A running game with a save command: save, wait until the save files are quiet, copy them, and check that nothing
   // changed during the copy. A game that writes in between (an autosave) is asked again, at most SAVE_ATTEMPTS times.
-  private async writeSaved(row: Backup, layout: BackupLayout, part: string): Promise<Collected> {
+  private async writeSaved(row: Backup, layout: BackupLayout, part: string, gzipLevel?: number): Promise<Collected> {
     const changeOf = (): Promise<number> => newestChange(layout.root, row.levelName, layout.worlds);
     for (let attempt = 1; ; attempt++) {
       await this.saveAndSettle(row.serverId, layout, changeOf);
       const before = await changeOf();
       const collected = await collectLayout(layout, row.levelName, row.includesConfig);
       try {
-        await this.writeArchive(row, collected, part, true);
+        await this.writeArchive(row, collected, part, true, gzipLevel);
         if ((await changeOf()) === before) return collected;
       } catch (error) {
         if (!changedDuringCopy(error)) throw error;
@@ -760,11 +768,14 @@ export class BackupService {
 
   // One pass of the scheduler: starts every backup that is due, one after the other
   async runDue(now = Date.now()): Promise<number> {
-    const rows = await this.options.db.select().from(servers);
+    const rows = await this.options.db
+      .select()
+      .from(servers)
+      .where(and(eq(servers.installState, 'installed'), or(isNotNull(servers.backupIntervalHours), isNotNull(servers.backupCalendar))));
     let started = 0;
     for (const server of rows) {
       if (this.abort.signal.aborted) break;
-      if (server.installState !== 'installed' || this.jobs.has(server.id)) continue;
+      if (this.jobs.has(server.id) || !this.hasSchedule(server)) continue;
       const due = this.dueAt(server, await this.lastAutomatic(server.id), now);
       if (due === null || now < due) continue;
       const status = this.options.manager.status(server.id);

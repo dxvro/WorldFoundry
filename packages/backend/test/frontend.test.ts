@@ -198,6 +198,25 @@ describe('static frontend with login', () => {
     expect(unknown.status).toBe(404);
     expect(JSON.parse(unknown.body)).toMatchObject({ error: { code: 'NOT_FOUND' } });
   });
+
+  it('does not reload credentials from the database for static files and frontend pages', async () => {
+    let refreshes = 0;
+    const realRefresh = env.services.auth.refreshIfStale.bind(env.services.auth);
+    env.services.auth.refreshIfStale = async () => {
+      refreshes++;
+      return realRefresh();
+    };
+    for (const route of ['/', '/assets/app-abc123.js', '/servers/abc', '/favicon.ico']) {
+      await rawRequest(port, route);
+    }
+    expect(refreshes).toBe(0);
+
+    // API routes (including encoded spellings) still refresh credentials
+    expect((await rawRequest(port, '/api/health')).status).toBe(200);
+    expect(refreshes).toBe(1);
+    expect((await rawRequest(port, '/%61pi/servers')).status).toBe(401);
+    expect(refreshes).toBe(2);
+  });
 });
 
 describe('frontend not built', () => {

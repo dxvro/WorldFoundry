@@ -339,4 +339,64 @@ describe('copies of the backups with rclone', () => {
     files.set('cloud:wf', []);
     await expect(target.check()).rejects.toMatchObject({ code: 'BACKUP_TARGET_UNAVAILABLE' });
   });
+
+  it('caches rclone version for 5 minutes, uses a 15 s timeout for checks and runs view() parts in parallel', async () => {
+    const t = await createTestDb();
+    try {
+      let now = Date.parse('2026-12-07T10:00:00Z');
+      const seen: Array<{ args: string[]; timeoutMs: number | undefined }> = [];
+      let checkStarted!: () => void;
+      let versionStarted!: () => void;
+      const bothStarted = Promise.all([
+        new Promise<void>((resolve) => {
+          checkStarted = resolve;
+        }),
+        new Promise<void>((resolve) => {
+          versionStarted = resolve;
+        }),
+      ]);
+      const run: RcloneRunner = async (args, options) => {
+        seen.push({ args, timeoutMs: options?.timeoutMs });
+        if (args[0] === 'version') {
+          versionStarted();
+          // only resolves once check() has also started, proving both run in parallel
+          await bothStarted;
+          return 'rclone v1.68.2\n- os/arch: linux/amd64\n';
+        }
+        if (args[0] === 'lsf') {
+          checkStarted();
+          await bothStarted;
+          return `${TARGET_MARKER}\n`;
+        }
+        return '';
+      };
+      const settings = new SettingsStore(t.db, () => now);
+      await settings.set('backups.target', JSON.stringify({ kind: 'rclone', target: 'cloud:wf', keepLast: 5, database: false }));
+      const service = new OffsiteService({ db: t.db, settings, backupsDir: path.join(t.dir, 'backups'), runRclone: run, now: () => now, checkMs: 0 });
+
+      const first = await service.view();
+      expect(first.rclone).toBe('1.68.2');
+      expect(first.status).toEqual({ reachable: true, error: null });
+      expect(seen.find((call) => call.args[0] === 'version')?.timeoutMs).toBe(15_000);
+      expect(seen.find((call) => call.args[0] === 'lsf')?.timeoutMs).toBe(15_000);
+
+      // within 5 minutes rclone version is served from cache
+      now += 4 * 60_000;
+      const second = await service.view();
+      expect(second.rclone).toBe('1.68.2');
+      expect(seen.filter((call) => call.args[0] === 'version')).toHaveLength(1);
+
+      // after 5 minutes rclone version is queried again
+      now += 2 * 60_000;
+      await service.view();
+      expect(seen.filter((call) => call.args[0] === 'version')).toHaveLength(2);
+
+      // copies keep the long default timeout (no 15 s override)
+      const target = new RcloneTarget('cloud:wf', run);
+      await target.put('/tmp/a.tar.gz', 'srv', 'a.tar.gz');
+      expect(seen.find((call) => call.args[0] === 'copyto')?.timeoutMs).toBeUndefined();
+    } finally {
+      await t.cleanup();
+    }
+  });
 });

@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { msg, MsgList } from '../messages.js';
 import { randomUUID } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { ScanReport } from '../contract.js';
 import type { Db, Tx } from '../db/client.js';
@@ -12,6 +13,34 @@ import { baseName, hashFile, listModFiles, mapLimit, type HashedFile } from './f
 import type { LoaderProfile } from './profile.js';
 
 const HASH_CONCURRENCY = 4;
+// files changed within this window before hashing are not cached: coarse timestamps could hide a same-size write
+const HASH_CACHE_SETTLE_MS = 2_000;
+const HASH_CACHE_MAX = 10_000;
+
+interface FileIdentity {
+  size: number;
+  mtimeMs: number;
+  ctimeMs: number;
+  ino: number;
+}
+
+interface CachedHash extends FileIdentity {
+  sha512: string;
+}
+
+const hashCache = new Map<string, CachedHash>();
+
+export function clearHashCache(): void {
+  hashCache.clear();
+}
+
+export function hashCacheSize(): number {
+  return hashCache.size;
+}
+
+function sameIdentity(a: FileIdentity, b: FileIdentity): boolean {
+  return a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.ino === b.ino;
+}
 
 export interface ScanContext {
   db: Db;
@@ -19,6 +48,11 @@ export interface ScanContext {
   profile: LoaderProfile;
   serverDir: string;
   serverId: string;
+  // explicit scans ignore cached hashes and hash every file on disk again
+  fresh?: boolean;
+  // tests: override clock or hashing function
+  now?: () => number;
+  hashFile?: typeof hashFile;
 }
 
 export type { ScanReport };
@@ -43,13 +77,46 @@ export async function relinkDependencies(tx: Tx, serverId: string): Promise<void
 async function hashDirectory(
   dir: string,
   warnings: MsgList,
+  options: { fresh: boolean; now: () => number; hash: typeof hashFile },
 ): Promise<{ files: HashedFile[]; unreadable: Set<string> }> {
   const names = await listModFiles(dir);
+  const resolvedDir = path.resolve(dir);
+  const present = new Set(names.map((entry) => path.resolve(resolvedDir, entry.diskName)));
+  // drop entries of files that disappeared from this folder so the map stays bounded
+  for (const key of hashCache.keys()) {
+    if (path.dirname(key) === resolvedDir && !present.has(key)) hashCache.delete(key);
+  }
   const unreadable = new Set<string>();
   const results = await mapLimit(names, HASH_CONCURRENCY, async (entry) => {
+    const full = path.resolve(resolvedDir, entry.diskName);
     try {
-      return { ...entry, ...(await hashFile(path.join(dir, entry.diskName))) };
+      const before = await stat(full);
+      if (!options.fresh) {
+        const cached = hashCache.get(full);
+        if (cached !== undefined && sameIdentity(cached, before)) {
+          // refresh order so active files stay in the cache
+          hashCache.delete(full);
+          hashCache.set(full, cached);
+          return { ...entry, sha512: cached.sha512, size: cached.size };
+        }
+      }
+      const hashedAt = options.now();
+      const hashed = await options.hash(full);
+      const after = await stat(full);
+      const lastChanged = Math.max(after.mtimeMs, after.ctimeMs);
+      if (hashed.size === after.size && sameIdentity(before, after) && hashedAt - lastChanged > HASH_CACHE_SETTLE_MS) {
+        hashCache.delete(full);
+        hashCache.set(full, { size: after.size, mtimeMs: after.mtimeMs, ctimeMs: after.ctimeMs, ino: after.ino, sha512: hashed.sha512 });
+        if (hashCache.size > HASH_CACHE_MAX) {
+          const oldest = hashCache.keys().next().value;
+          if (oldest !== undefined) hashCache.delete(oldest);
+        }
+      } else {
+        hashCache.delete(full);
+      }
+      return { ...entry, ...hashed };
     } catch {
+      hashCache.delete(full);
       unreadable.add(entry.fileName);
       warnings.push(msg('MOD_SCAN_UNREADABLE', { file: entry.diskName }));
       return null;
@@ -103,7 +170,11 @@ export async function scanServer(ctx: ScanContext): Promise<ScanReport> {
     warnings: [],
     warningRefs: [],
   };
-  const { files, unreadable } = await hashDirectory(path.join(ctx.serverDir, ctx.profile.contentDir), warnings);
+  const { files, unreadable } = await hashDirectory(path.join(ctx.serverDir, ctx.profile.contentDir), warnings, {
+    fresh: ctx.fresh === true,
+    now: ctx.now ?? Date.now,
+    hash: ctx.hashFile ?? hashFile,
+  });
   report.scanned = files.length;
 
   await db.transaction(async (tx) => {

@@ -60,6 +60,32 @@ describe('usage monitor', () => {
     expect(monitor.snapshot().servers).toEqual([]);
   });
 
+  it('does not overlap sample() when a disk reading takes longer than the interval', async () => {
+    let diskCalls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const src = sources({
+      disk: async () => {
+        diskCalls++;
+        if (diskCalls === 1) await gate;
+        return { totalBytes: 100, freeBytes: 50 };
+      },
+    });
+    const monitor = new UsageMonitor(src, 5000, 10);
+    const first = monitor.sample();
+    const second = monitor.sample();
+    expect(diskCalls).toBe(1);
+    release();
+    await Promise.all([first, second]);
+    expect(monitor.snapshot().samples).toHaveLength(1);
+
+    await monitor.sample();
+    expect(diskCalls).toBe(2);
+    expect(monitor.snapshot().samples).toHaveLength(2);
+  });
+
   it('answers GET /api/system/usage', async () => {
     const env = await ServerEnv.create();
     try {

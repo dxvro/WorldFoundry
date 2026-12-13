@@ -58,14 +58,16 @@ export class ActivityLog {
   // never throws: a full disk must not turn a successful action into an error
   async record(input: ActivityInput): Promise<void> {
     try {
-      await this.db.insert(activity).values({
-        at: new Date(this.now()),
-        actorKind: input.actorKind,
-        actorName: input.actorName ?? null,
-        action: input.action.slice(0, 200),
-        serverId: input.serverId ?? null,
-        detail: input.detail === undefined || input.detail === null ? null : JSON.stringify(input.detail).slice(0, 2000),
-      });
+      await this.db.transaction((tx) =>
+        tx.insert(activity).values({
+          at: new Date(this.now()),
+          actorKind: input.actorKind,
+          actorName: input.actorName ?? null,
+          action: input.action.slice(0, 200),
+          serverId: input.serverId ?? null,
+          detail: input.detail === undefined || input.detail === null ? null : JSON.stringify(input.detail).slice(0, 2000),
+        }),
+      );
       if (this.now() - this.lastPrune >= DAY_MS) await this.prune();
     } catch (error) {
       this.logger?.warn({ err: error }, 'Activity entry could not be written');
@@ -75,7 +77,7 @@ export class ActivityLog {
   async prune(): Promise<number> {
     this.lastPrune = this.now();
     const cutoff = new Date(this.now() - ACTIVITY_KEEP_DAYS * DAY_MS);
-    const removed = await this.db.delete(activity).where(lt(activity.at, cutoff)).returning({ id: activity.id });
+    const removed = await this.db.transaction((tx) => tx.delete(activity).where(lt(activity.at, cutoff)).returning({ id: activity.id }));
     return removed.length;
   }
 
