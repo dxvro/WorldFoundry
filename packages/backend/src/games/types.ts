@@ -135,6 +135,8 @@ export interface GameAdapter {
 
   // Columns of a new server row from the create request. Minecraft keeps its own create path (loader catalog) and has none.
   createColumns?(input: unknown, others: Server[]): Promise<Partial<Server>>;
+  // Checks a new server name on rename; throws AppError when the game does not allow it.
+  checkName?(server: Server, name: string): void;
 
   // First line of install.log
   installTitle(server: Server): string;

@@ -1,7 +1,9 @@
+import { stripControlChars } from '../../servers/schemas.js';
+
 // Project Zomboid server settings (<profile>.ini): one "Key=Value" per line. Changes keep every other line,
 // comments and the order, so the game's own file stays readable.
 export function setIniValues(text: string, values: Record<string, string>): string {
-  const pending = new Map(Object.entries(values));
+  const pending = new Map(Object.entries(values).map(([key, value]) => [key, stripControlChars(value)]));
   const lines = text === '' ? [] : text.replace(/\r\n/g, '\n').split('\n');
   const out = lines.map((line) => {
     const index = line.indexOf('=');

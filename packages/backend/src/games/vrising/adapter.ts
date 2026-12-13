@@ -9,6 +9,7 @@ import { a2sInfo } from '../../lib/a2s.js';
 import { rconCommand } from '../../lib/rcon.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
+import { ServerNameSchema, stripControlChars } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import type { Rcon } from '../ark/adapter.js';
 import { ensureProton, installedProton, protonVersion, requireVulkanLoader, wineLaunch } from '../asa/proton.js';
@@ -52,7 +53,7 @@ export type VRisingSettings = z.infer<typeof VRisingSettingsSchema>;
 export const CreateVRisingSchema = z
   .object({
     game: z.literal('vrising'),
-    name: z.string().trim().min(1).max(60),
+    name: ServerNameSchema,
     saveName: z.string().regex(SAVE, 'Letters, digits, _ and - only').default('world1'),
     maxPlayers: z.number().int().min(1).max(128).default(40),
     password: z.string().max(64).default(''),
@@ -153,6 +154,10 @@ export class VRisingAdapter implements GameAdapter {
     return { names: null, count };
   }
 
+  checkName(_server: Server, name: string): void {
+    safeText(name, 'server name');
+  }
+
   async createColumns(raw: unknown, others: Server[]): Promise<Partial<Server>> {
     const input = CreateVRisingSchema.parse(raw);
     safeText(input.name, 'server name');
@@ -216,13 +221,15 @@ export class VRisingAdapter implements GameAdapter {
   // the arguments of the official start script, plus everything WorldFoundry manages
   startArgs(server: Server, dir: string): string[] {
     const settings = parseVRisingSettings(server);
+    const serverName = stripControlChars(server.name).trim() || 'Server';
+    const password = stripControlChars(settings.password);
     return [
       '-persistentDataPath',
       dataDir(dir),
       '-logFile',
       path.join(dataDir(dir), 'VRisingServer.log'),
       '-serverName',
-      server.name,
+      serverName,
       '-saveName',
       settings.saveName,
       '-gamePort',
@@ -231,7 +238,7 @@ export class VRisingAdapter implements GameAdapter {
       String(settings.queryPort),
       '-maxUsers',
       String(settings.maxPlayers),
-      ...(settings.password === '' ? [] : ['-password', settings.password]),
+      ...(password === '' ? [] : ['-password', password]),
       ...(settings.mode === 'custom' ? [] : ['-preset', settings.mode]),
       '-difficultyPreset',
       settings.difficulty,
@@ -250,6 +257,7 @@ export class VRisingAdapter implements GameAdapter {
 
   async planStart(server: Server, dir: string): Promise<StartPlan> {
     const settings = parseVRisingSettings(server);
+    const password = stripControlChars(settings.password);
     const executable = this.executable(dir);
     await requireProgram(executable, 'start');
     await mkdir(path.join(dataDir(dir), 'Settings'), { recursive: true });
@@ -259,7 +267,11 @@ export class VRisingAdapter implements GameAdapter {
       notes: [msg('VRISING_LOG_FILE', { file: 'data/VRisingServer.log' })],
       beforeSpawn: async () => undefined,
       javaPath: null,
-      redact: [settings.rconPassword, ...(settings.password === '' ? [] : [settings.password])],
+      redact: [
+        settings.rconPassword,
+        ...(password === '' ? [] : [password]),
+        ...(settings.password !== '' && settings.password !== password ? [settings.password] : []),
+      ],
       // the server answers RCON once the world is loaded
       readiness: async () => {
         await this.rcon(this.target(server), 'version');

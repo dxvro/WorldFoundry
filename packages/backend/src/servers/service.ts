@@ -195,6 +195,9 @@ export class ServerService {
 
   async update(id: string, input: UpdateServerInput): Promise<{ server: ServerDto; restartRequired: boolean }> {
     const current = await this.row(id);
+    if (input.name !== undefined && input.name !== current.name) {
+      this.options.games.forServer(current).checkName?.(current, input.name);
+    }
     const minRamMb = input.minRamMb ?? current.minRamMb;
     const maxRamMb = input.maxRamMb ?? current.maxRamMb;
     if (input.minRamMb !== undefined || input.maxRamMb !== undefined) this.assertRam(minRamMb, maxRamMb);

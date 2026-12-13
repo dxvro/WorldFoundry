@@ -7,6 +7,7 @@ import { buildApp } from '../src/app.js';
 import { servers } from '../src/db/schema.js';
 import { InstallService } from '../src/installer/service.js';
 import { parseLaunchSpec } from '../src/installer/launch-spec.js';
+import { ManualServerSchema } from '../src/servers/schemas.js';
 import { ServerEnv, waitFor } from './server-env.js';
 
 interface ErrorBody {
@@ -343,6 +344,44 @@ describe('listing, reading and updating', () => {
     const res = await env.call<ServerBody>('PATCH', `/api/servers/${server.id}`, { javaPath: env.javaPath });
     expect(res.status).toBe(200);
     expect((await env.row(server.id))?.javaPath).toBe(env.javaPath);
+  });
+
+  it('refuses control characters in server names on create, rename, version copy and world import', async () => {
+    const server = await env.addServer({ mcVersion: '1.20.4' });
+    const badNames = ['Bad\nName', 'Bad\rName', 'Bad\tName', 'Bad\u0000Name', 'Bad\u001fName', 'Bad\u007fName', 'Trailing\n', '\tLeading'];
+    for (const name of badNames) {
+      expect((await create({ loader: 'vanilla', name })).status, `create ${JSON.stringify(name)}`).toBe(400);
+      expect((await env.call<ErrorBody>('PATCH', `/api/servers/${server.id}`, { name })).status, `patch ${JSON.stringify(name)}`).toBe(400);
+      expect((await env.call<ErrorBody>('POST', `/api/servers/${server.id}/version`, { mcVersion: '1.21.1', mode: 'copy', name })).status, `copy ${JSON.stringify(name)}`).toBe(400);
+      expect(ManualServerSchema.safeParse({ name, loader: 'vanilla', mcVersion: '1.21.1' }).success, `import ${JSON.stringify(name)}`).toBe(false);
+    }
+    expect(ManualServerSchema.safeParse({ name: '  Clean Name  ', loader: 'vanilla', mcVersion: '1.21.1' })).toMatchObject({
+      success: true,
+      data: { name: 'Clean Name' },
+    });
+
+    // game-specific name rules apply on rename too (runs on all platforms without SteamCMD)
+    const ark = await env.addServer({ game: 'ark', name: 'Old?Ark', mcVersion: '' });
+    const asa = await env.addServer({ game: 'asa', mcVersion: '' });
+    const valheim = await env.addServer({
+      game: 'valheim',
+      mcVersion: '',
+      gameSettings: JSON.stringify({ world: 'Dedicated', password: 'secret', public: false, crossplay: false, queryPort: 2457 }),
+    });
+    const palworld = await env.addServer({ game: 'palworld', mcVersion: '' });
+    const sevendays = await env.addServer({ game: 'sevendays', mcVersion: '' });
+    const terraria = await env.addServer({ game: 'terraria', mcVersion: '' });
+    const vrising = await env.addServer({ game: 'vrising', mcVersion: '' });
+    // keeping an already stored bad name unchanged does not block other edits
+    expect((await env.call<ServerBody>('PATCH', `/api/servers/${ark.id}`, { name: 'Old?Ark', autoStart: true })).status).toBe(200);
+    expect((await env.call<ErrorBody>('PATCH', `/api/servers/${ark.id}`, { name: 'New?Ark' })).body.error.code).toBe('VALUE_INVALID');
+    expect((await env.call<ErrorBody>('PATCH', `/api/servers/${asa.id}`, { name: 'Bad?Asa' })).body.error.code).toBe('VALUE_INVALID');
+    expect((await env.call<ErrorBody>('PATCH', `/api/servers/${valheim.id}`, { name: 'My Secret Hall' })).body.error.code).toBe('PASSWORD_INVALID');
+    expect((await env.call<ErrorBody>('PATCH', `/api/servers/${valheim.id}`, { name: 'Bad"Valheim' })).body.error.code).toBe('VALUE_INVALID');
+    expect((await env.call<ErrorBody>('PATCH', `/api/servers/${palworld.id}`, { name: 'Bad"Pal' })).body.error.code).toBe('VALUE_INVALID');
+    expect((await env.call<ErrorBody>('PATCH', `/api/servers/${sevendays.id}`, { name: 'Bad\\Day' })).body.error.code).toBe('VALUE_INVALID');
+    expect((await env.call<ErrorBody>('PATCH', `/api/servers/${terraria.id}`, { name: 'Bad"Name' })).body.error.code).toBe('VALUE_INVALID');
+    expect((await env.call<ErrorBody>('PATCH', `/api/servers/${vrising.id}`, { name: 'Bad\\Name' })).body.error.code).toBe('VALUE_INVALID');
   });
 });
 

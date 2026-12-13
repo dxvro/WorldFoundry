@@ -80,10 +80,10 @@ export async function requireProgram(file: string, after: 'install' | 'start'): 
     : new AppError(409, 'SERVER_FILES_MISSING', 'The server program is missing. Please start the installation again.');
 }
 
-export const SERVER_NAME = /^[^"\\\r\n\t]{1,60}$/;
+export const SERVER_NAME = /^[^"\\\u0000-\u001f\u007f]{1,60}$/;
 
-// names that end up in a command line or a config file: no quotes, backslashes or line breaks
+// names that end up in a command line or a config file: no quotes, backslashes or control characters
 export function safeText(value: string, what: string): string {
-  if (!SERVER_NAME.test(value)) throw new AppError(422, 'VALUE_INVALID', `The ${what} must not contain quotes, backslashes or line breaks.`, undefined, { what });
+  if (!SERVER_NAME.test(value)) throw new AppError(422, 'VALUE_INVALID', `The ${what} must not contain quotes, backslashes or control characters.`, undefined, { what });
   return value;
 }

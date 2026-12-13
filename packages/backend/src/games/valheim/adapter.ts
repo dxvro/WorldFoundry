@@ -9,6 +9,7 @@ import { AppError } from '../../http/errors.js';
 import { a2sInfo } from '../../lib/a2s.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
+import { ServerNameSchema, stripControlChars } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
@@ -41,7 +42,7 @@ export type ValheimSettings = z.infer<typeof ValheimSettingsSchema>;
 export const CreateValheimSchema = z
   .object({
     game: z.literal('valheim'),
-    name: z.string().trim().min(1).max(60),
+    name: ServerNameSchema,
     world: z.string().regex(WORLD, 'Letters, digits, _ and - only').default('Dedicated'),
     password: z.string().min(5).max(64).optional(),
     public: z.boolean().default(false),
@@ -59,10 +60,14 @@ export const EditValheimSchema = z
 export const parseValheimSettings = (server: Pick<Server, 'gameSettings'>): ValheimSettings => parseGameSettings(ValheimSettingsSchema, server);
 
 // Valheim refuses a password that is part of the server name
-function checkPassword(name: string, password: string): void {
-  if (name.toLowerCase().includes(password.toLowerCase())) {
+function assertPasswordNotInName(name: string, password: string): void {
+  if (password !== '' && name.toLowerCase().includes(password.toLowerCase())) {
     throw new AppError(422, 'PASSWORD_INVALID', 'The password must not be part of the server name (Valheim refuses that).');
   }
+}
+
+function checkPassword(name: string, password: string): void {
+  assertPasswordNotInName(name, password);
   safeText(password, 'password');
 }
 
@@ -132,6 +137,11 @@ export class ValheimAdapter implements GameAdapter {
     return { names: null, count };
   }
 
+  checkName(server: Server, name: string): void {
+    safeText(name, 'server name');
+    assertPasswordNotInName(name, parseValheimSettings(server).password);
+  }
+
   async createColumns(raw: unknown, others: Server[]): Promise<Partial<Server>> {
     const input = CreateValheimSchema.parse(raw);
     safeText(input.name, 'server name');
@@ -183,6 +193,8 @@ export class ValheimAdapter implements GameAdapter {
             LD_PRELOAD: [path.join(doorstop, 'libdoorstop_x64.so'), ...(process.env['LD_PRELOAD'] === undefined ? [] : [process.env['LD_PRELOAD']])].join(':'),
           }
         : {};
+    const serverName = stripControlChars(server.name).trim() || 'Server';
+    const password = stripControlChars(settings.password);
     return {
       kind: 'launch',
       plan: {
@@ -191,13 +203,13 @@ export class ValheimAdapter implements GameAdapter {
           '-nographics',
           '-batchmode',
           '-name',
-          server.name,
+          serverName,
           '-port',
           String(server.port),
           '-world',
           settings.world,
           '-password',
-          settings.password,
+          password,
           '-public',
           settings.public ? '1' : '0',
           '-savedir',
@@ -210,7 +222,7 @@ export class ValheimAdapter implements GameAdapter {
         notes: modded ? [msg('VALHEIM_BEPINEX_ACTIVE')] : [],
         beforeSpawn: async () => undefined,
         javaPath: null,
-        redact: [settings.password],
+        redact: [password, ...(settings.password !== password ? [settings.password] : [])],
         env: { SteamAppId: VALHEIM_GAME_APP_ID, ...(this.platform === 'win32' ? {} : { LD_LIBRARY_PATH: libraryPath, ...bepinexEnv }) },
       },
     };

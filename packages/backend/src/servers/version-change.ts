@@ -24,6 +24,7 @@ import type { ProcessManager } from '../process/manager.js';
 import { loadProperties, saveProperties } from '../properties/store.js';
 import { compareWorldToTarget } from '../worldio/data-versions.js';
 import { parseLevelDat } from '../worldio/level-dat.js';
+import { ServerNameSchema, stripControlChars } from './schemas.js';
 import type { ServerService } from './service.js';
 
 const versionField = z.string().trim().min(1).max(64);
@@ -37,7 +38,7 @@ export const VersionChangeSchema = z
     loaderVersion: versionField.optional(),
     mode: z.enum(['in-place', 'copy']),
     // the name of the new server (copy only); defaults to "<name> (<version>)"
-    name: z.string().trim().min(1).max(60).optional(),
+    name: ServerNameSchema.optional(),
   })
   .strict();
 
@@ -196,9 +197,10 @@ export class VersionChangeService {
     const warnings: Msg[] = [];
     let mods: ModVersionAdjustment = NO_MOD_CHANGES;
     const sourceDir = this.serverDir(source.id);
+    const baseName = stripControlChars(source.name).trim() || 'Server';
     const created = await this.options.servers.create(
       {
-        name: input.name ?? `${source.name} (${input.mcVersion})`.slice(0, 60),
+        name: input.name ?? `${baseName} (${input.mcVersion})`.slice(0, 60),
         game: 'minecraft',
         loader: source.loader,
         mcVersion: input.mcVersion,

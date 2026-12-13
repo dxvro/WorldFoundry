@@ -8,6 +8,7 @@ import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
+import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
@@ -35,7 +36,7 @@ export type SatisfactorySettings = z.infer<typeof SatisfactorySettingsSchema>;
 export const CreateSatisfactorySchema = z
   .object({
     game: z.literal('satisfactory'),
-    name: z.string().trim().min(1).max(60),
+    name: ServerNameSchema,
     branch: z.enum(['public', 'experimental']).default('public'),
     port: z.number().int().min(1024).max(65535).optional(),
     reliablePort: z.number().int().min(1024).max(65535).optional(),

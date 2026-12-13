@@ -8,6 +8,7 @@ import { AppError } from '../../http/errors.js';
 import { msg } from '../../messages.js';
 import { downloadToTmp } from '../../mods/downloader.js';
 import type { LineEvent } from '../../process/patterns.js';
+import { ServerNameSchema, stripControlChars } from '../../servers/schemas.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, exists, parseGameSettings, requireProgram, safeText } from '../steam-game.js';
@@ -43,7 +44,7 @@ export type TerrariaSettings = z.infer<typeof TerrariaSettingsSchema>;
 export const CreateTerrariaSchema = z
   .object({
     game: z.literal('terraria'),
-    name: z.string().trim().min(1).max(60),
+    name: ServerNameSchema,
     world: z.string().regex(WORLD, 'Letters, digits, spaces, _ and - only').default('World'),
     size: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(2),
     difficulty: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).default(0),
@@ -77,15 +78,16 @@ export function classifyTerrariaLine(line: string): LineEvent | null {
 
 // serverconfig.txt: key=value lines; the keys WorldFoundry owns are written, everything else the user added stays
 export function writeConfig(current: string, values: Record<string, string>): string {
+  const clean = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, stripControlChars(value)]));
   const lines = current === '' ? [] : current.replace(/\r?\n$/, '').split(/\r?\n/);
   const seen = new Set<string>();
   const next = lines.map((line) => {
     const key = /^\s*#?\s*([A-Za-z]+)=/.exec(line)?.[1];
-    if (key === undefined || !(key in values) || line.trimStart().startsWith('#')) return line;
+    if (key === undefined || !(key in clean) || line.trimStart().startsWith('#')) return line;
     seen.add(key);
-    return `${key}=${values[key]}`;
+    return `${key}=${clean[key] ?? ''}`;
   });
-  for (const [key, value] of Object.entries(values)) if (!seen.has(key)) next.push(`${key}=${value}`);
+  for (const [key, value] of Object.entries(clean)) if (!seen.has(key)) next.push(`${key}=${value}`);
   return `${next.join('\n')}\n`;
 }
 
@@ -138,6 +140,10 @@ export class TerrariaAdapter implements GameAdapter {
 
   classifyLine(line: string): LineEvent | null {
     return classifyTerrariaLine(line);
+  }
+
+  checkName(_server: Server, name: string): void {
+    safeText(name, 'server name');
   }
 
   async createColumns(raw: unknown, others: Server[]): Promise<Partial<Server>> {

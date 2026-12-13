@@ -8,6 +8,7 @@ import { AppError } from '../../http/errors.js';
 import { telnetCommand, type TelnetTarget } from '../../lib/telnet.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
+import { ServerNameSchema, stripControlChars } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
@@ -46,7 +47,7 @@ export type SevenDaysSettings = z.infer<typeof SevenDaysSettingsSchema>;
 export const CreateSevenDaysSchema = z
   .object({
     game: z.literal('sevendays'),
-    name: z.string().trim().min(1).max(60),
+    name: ServerNameSchema,
     world: z.string().regex(NAME).default('Navezgane'),
     gameName: z.string().regex(NAME).default('MyGame'),
     seed: z.string().regex(NAME).default('WorldFoundry'),
@@ -64,15 +65,17 @@ export const EditSevenDaysSchema = z
 
 export const parseSevenDaysSettings = (server: Pick<Server, 'gameSettings'>): SevenDaysSettings => parseGameSettings(SevenDaysSettingsSchema, server);
 
-const xmlEscape = (text: string): string => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const xmlEscape = (text: string): string =>
+  stripControlChars(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // Sets <property name="X" value="..."/> in serverconfig.xml; a property the file lacks is added before </ServerSettings>
 export function setProperties(xml: string, values: Record<string, string>): string {
   let text = xml;
   for (const [name, value] of Object.entries(values)) {
+    const escaped = xmlEscape(value);
     const pattern = new RegExp(`(<property\\s+name="${name}"\\s+value=")[^"]*(")`);
-    if (pattern.test(text)) text = text.replace(pattern, `$1${xmlEscape(value)}$2`);
-    else text = text.replace(/<\/ServerSettings>/, `\t<property name="${name}" value="${xmlEscape(value)}"/>\n</ServerSettings>`);
+    if (pattern.test(text)) text = text.replace(pattern, (_match, open: string, close: string) => `${open}${escaped}${close}`);
+    else text = text.replace(/<\/ServerSettings>/, () => `\t<property name="${name}" value="${escaped}"/>\n</ServerSettings>`);
   }
   return text;
 }
@@ -154,6 +157,10 @@ export class SevenDaysAdapter implements GameAdapter {
     return { names, count: total === undefined ? names.length : Number(total) };
   }
 
+  checkName(_server: Server, name: string): void {
+    safeText(name, 'server name');
+  }
+
   async createColumns(raw: unknown, others: Server[]): Promise<Partial<Server>> {
     const input = CreateSevenDaysSchema.parse(raw);
     safeText(input.name, 'server name');
@@ -206,10 +213,11 @@ export class SevenDaysAdapter implements GameAdapter {
   private async writeConfig(server: Server, dir: string): Promise<void> {
     const settings = parseSevenDaysSettings(server);
     const current = await readFile(configPath(dir), 'utf8').catch(() => '<?xml version="1.0"?>\n<ServerSettings>\n</ServerSettings>\n');
+    const serverName = stripControlChars(server.name).trim() || 'Server';
     await writeFile(
       configPath(dir),
       setProperties(current, {
-        ServerName: server.name,
+        ServerName: serverName,
         ServerPort: String(server.port),
         ServerMaxPlayerCount: String(settings.maxPlayers),
         ServerPassword: settings.password,

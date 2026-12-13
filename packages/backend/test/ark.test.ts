@@ -2,8 +2,10 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { servers } from '../src/db/schema.js';
 import { parseListPlayers } from '../src/games/ark/adapter.js';
 import { getSectionValue, setSectionValue } from '../src/games/ark/ini.js';
 import { decodePackets, encodePacket } from '../src/lib/rcon.js';
@@ -73,7 +75,7 @@ describe.runIf(process.platform === 'linux')('an ARK server', () => {
     await t.cleanup();
   });
 
-  const call = async <T = Record<string, unknown>>(method: 'GET' | 'POST' | 'PUT', url: string, body?: unknown) => {
+  const call = async <T = Record<string, unknown>>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, body?: unknown) => {
     const res = await app.inject({ method, url, ...(body === undefined ? {} : { payload: body as object }) });
     return { status: res.statusCode, body: res.json<T>() };
   };
@@ -129,11 +131,46 @@ describe.runIf(process.platform === 'linux')('an ARK server', () => {
   }, 60_000);
 
   it('refuses names that would break the command line and taken ports', async () => {
-    expect((await call('POST', '/api/servers', { game: 'ark', name: 'a?b' })).status).toBe(400);
+    for (const bad of ['a?b', 'a"b', 'a\\b', 'a\nb', 'a\u0007b', 'a\u007fb']) {
+      expect((await call('POST', '/api/servers', { game: 'ark', name: bad })).status, JSON.stringify(bad)).toBe(400);
+    }
     const zomboid = await call<{ server: { port: number } }>('POST', '/api/servers', { game: 'zomboid', name: 'Knox', port: 7777 });
     expect(zomboid.status).toBe(201);
     const ark = await call<{ server: { port: number } }>('POST', '/api/servers', { game: 'ark', name: 'Ark' });
     expect(ark.body.server.port).toBe(7779);
     await waitFor(async () => (await call<{ servers: Array<{ installState: string }> }>('GET', '/api/servers')).body.servers.every((row) => row.installState !== 'installing' && row.installState !== 'pending') || undefined, 20_000);
+  }, 60_000);
+
+  it('refuses bad names on rename and sanitises a stored bad name at start', async () => {
+    const rconPort = await freePort();
+    const created = await call<{ server: { id: string; gameSettings: string } }>('POST', '/api/servers', { game: 'ark', name: 'Dino Land', rconPort });
+    expect(created.status).toBe(201);
+    const id = created.body.server.id;
+    await waitFor(async () => (await call<{ server: { installState: string } }>('GET', `/api/servers/${id}`)).body.server.installState === 'installed' || undefined, 15_000);
+
+    for (const bad of ['Dino?Port=1', 'Dino"Bad', 'Dino\\Bad']) {
+      const res = await call<{ error: { code: string } }>('PATCH', `/api/servers/${id}`, { name: bad });
+      expect([res.status, res.body.error.code], JSON.stringify(bad)).toEqual([422, 'VALUE_INVALID']);
+    }
+    expect((await call('PATCH', `/api/servers/${id}`, { name: 'Dino\nBad' })).status).toBe(400);
+    expect((await call('PATCH', `/api/servers/${id}`, { name: 'Dino Clean' })).status).toBe(200);
+
+    // a server row that already has a bad name stored can still change other fields and still starts safely
+    const storedBad = 'Dino?ServerAdminPassword=evil\n"\\';
+    await t.db.update(servers).set({ name: storedBad }).where(eq(servers.id, id));
+    expect((await call('PATCH', `/api/servers/${id}`, { autoStart: true })).status).toBe(200);
+    expect((await call('PATCH', `/api/servers/${id}`, { name: 'Dino?Keep' })).status).toBe(422);
+
+    const started = await call('POST', `/api/servers/${id}/start`);
+    if (started.status !== 200) throw new Error(JSON.stringify(started.body));
+    const status = async () => (await call<{ server: { status: { state: string } } }>('GET', `/api/servers/${id}`)).body.server.status;
+    await waitFor(async () => (await status()).state === 'online' || undefined, 10_000);
+    const args = JSON.parse(await readFile(path.join(t.dir, 'servers', id, 'server', 'ShooterGame', 'Binaries', 'Linux', 'fake-ark-args.json'), 'utf8')) as string[];
+    const settings = JSON.parse(created.body.server.gameSettings) as { adminPassword: string };
+    expect(args[0]).toBe(
+      `TheIsland?listen?SessionName=DinoServerAdminPassword=evil?Port=7777?QueryPort=27015?MaxPlayers=70?RCONEnabled=True?RCONPort=${rconPort}?ServerAdminPassword=${settings.adminPassword}`,
+    );
+    await call('POST', `/api/servers/${id}/stop`);
+    await waitFor(async () => (await status()).state === 'offline' || undefined, 10_000);
   }, 60_000);
 });

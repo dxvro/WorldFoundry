@@ -124,6 +124,10 @@ describe('Project Zomboid helpers', () => {
     const next = setIniValues(text, { DefaultPort: '16261', UDPPort: '16262' });
     expect(next).toBe('# comment\nPublicName=Old\nDefaultPort=16261\nMaxPlayers=16\nUDPPort=16262\n');
     expect(readIniValues(next).get('UDPPort')).toBe('16262');
+
+    // control characters are removed so a stored bad name cannot inject extra ini lines
+    const cleaned = setIniValues('PublicName=Old\n', { PublicName: 'Knox\nPVP=false\r\u0000\u007f' });
+    expect(cleaned).toBe('PublicName=KnoxPVP=false\n');
   });
 
   it('recognises the ready line and players', () => {
@@ -375,6 +379,7 @@ describe.runIf(linux)('a Project Zomboid server from creation to stop', () => {
     expect(JSON.parse(second.body.server.gameSettings)).toMatchObject({ udpPort: 16264 });
     expect((await call('POST', '/api/servers', { game: 'zomboid', name: 'C', port: 16262 })).body).toMatchObject({ error: { code: 'PORT_IN_USE' } });
     expect((await call('POST', '/api/servers', { game: 'zomboid', name: 'D', profile: 'bad name' })).status).toBe(400);
+    expect((await call('POST', '/api/servers', { game: 'zomboid', name: 'Bad\nName' })).status).toBe(400);
     await waitFor(async () => (await call<{ server: { installState: string } }>('GET', `/api/servers/${first.body.server.id}`)).body.server.installState !== 'installing' || undefined, 15_000);
   }, 60_000);
 });

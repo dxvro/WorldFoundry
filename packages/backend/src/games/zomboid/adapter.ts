@@ -8,6 +8,7 @@ import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
+import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { portsOf, takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
@@ -40,7 +41,7 @@ export type ZomboidSettings = z.infer<typeof ZomboidSettingsSchema>;
 export const CreateZomboidSchema = z
   .object({
     game: z.literal('zomboid'),
-    name: z.string().trim().min(1).max(60),
+    name: ServerNameSchema,
     profile: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).default('servertest'),
     branch: z.string().regex(/^[A-Za-z0-9_.-]{1,80}$/).refine((value) => !value.startsWith('-'), 'Invalid branch').default('public'),
     port: z.number().int().min(1024).max(65535).optional(),

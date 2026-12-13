@@ -7,6 +7,7 @@ import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
+import { CONTROL_CHARS, ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
@@ -38,7 +39,7 @@ export type PalworldSettings = z.infer<typeof PalworldSettingsSchema>;
 export const CreatePalworldSchema = z
   .object({
     game: z.literal('palworld'),
-    name: z.string().trim().min(1).max(60),
+    name: ServerNameSchema,
     maxPlayers: z.number().int().min(1).max(32).default(16),
     password: z.string().max(64).default(''),
     public: z.boolean().default(false),
@@ -52,15 +53,15 @@ export const parsePalworldSettings = (server: Pick<Server, 'gameSettings'>): Pal
 
 // OptionSettings=(Key=Value,Text="quoted",...) in one line; a key the line lacks is appended inside the brackets
 export function setOptions(ini: string, values: Record<string, string | number | boolean>): string {
-  const line = /^OptionSettings=\((.*)\)\s*$/m.exec(ini);
+  const line = /^OptionSettings=\((.*)\)[ \t]*(\r?)$/m.exec(ini);
   let body = line?.[1] ?? '';
   for (const [key, raw] of Object.entries(values)) {
-    const value = typeof raw === 'string' ? `"${raw.replace(/["\\]/g, '')}"` : typeof raw === 'boolean' ? (raw ? 'True' : 'False') : String(raw);
+    const value = typeof raw === 'string' ? `"${raw.replace(/["\\\u0000-\u001f\u007f]/g, '')}"` : typeof raw === 'boolean' ? (raw ? 'True' : 'False') : String(raw);
     const pattern = new RegExp(`(^|,)${key}=("[^"]*"|[^,]*)`);
-    body = pattern.test(body) ? body.replace(pattern, `$1${key}=${value}`) : `${body}${body === '' ? '' : ','}${key}=${value}`;
+    body = pattern.test(body) ? body.replace(pattern, (_match, prefix: string) => `${prefix}${key}=${value}`) : `${body}${body === '' ? '' : ','}${key}=${value}`;
   }
   const next = `OptionSettings=(${body})`;
-  if (line !== null) return ini.replace(line[0], next);
+  if (line !== null) return `${ini.slice(0, line.index)}${next}${line[2] ?? ''}${ini.slice(line.index + line[0].length)}`;
   return `${ini.trimEnd()}${ini.trim() === '' ? '' : '\n'}[/Script/Pal.PalGameWorldSettings]\n${next}\n`;
 }
 
@@ -231,6 +232,10 @@ export class PalworldAdapter implements GameAdapter {
     await this.rest(settings, 'POST', 'shutdown', { waittime: 1, message: 'The server is shutting down.' });
   }
 
+  checkName(_server: Server, name: string): void {
+    safeText(name, 'server name');
+  }
+
   async createColumns(raw: unknown, others: Server[]): Promise<Partial<Server>> {
     const input = CreatePalworldSchema.parse(raw);
     safeText(input.name, 'server name');
@@ -273,10 +278,11 @@ export class PalworldAdapter implements GameAdapter {
     await mkdir(path.dirname(file), { recursive: true });
     let current = await readFile(file, 'utf8').catch(() => null);
     if (current === null || current.trim() === '') current = await readFile(path.join(binaryDir(dir), 'DefaultPalWorldSettings.ini'), 'utf8').catch(() => '');
+    const serverName = server.name.replace(/["\\\u0000-\u001f\u007f]/g, '').trim() || 'Server';
     await writeFile(
       file,
       setOptions(current, {
-        ServerName: server.name,
+        ServerName: serverName,
         ServerPassword: settings.password,
         AdminPassword: settings.adminPassword,
         ServerPlayerMaxNum: settings.maxPlayers,
@@ -317,12 +323,15 @@ export class PalworldAdapter implements GameAdapter {
   private async pointAtImportedWorld(dir: string): Promise<ReturnType<typeof msg>[]> {
     const folder = path.join(savedDir(dir), 'SaveGames', '0');
     const worlds: string[] = [];
-    for (const name of await readdir(folder).catch(() => [])) if (await isDir(path.join(folder, name))) worlds.push(name);
+    for (const name of await readdir(folder).catch(() => [])) {
+      if (CONTROL_CHARS.test(name)) continue;
+      if (await isDir(path.join(folder, name))) worlds.push(name);
+    }
     if (worlds.length !== 1 || worlds[0] === undefined) return [];
     const file = this.gameUserSettings(dir);
     const text = await readFile(file, 'utf8').catch(() => '');
     const line = `DedicatedServerName=${worlds[0]}`;
-    const next = /^DedicatedServerName=.*$/m.test(text) ? text.replace(/^DedicatedServerName=.*$/m, line) : `${text.trimEnd()}${text.trim() === '' ? '[/Script/Pal.PalGameLocalSettings]' : ''}\n${line}\n`;
+    const next = /^DedicatedServerName=[^\r\n]*/m.test(text) ? text.replace(/^DedicatedServerName=[^\r\n]*/m, () => line) : `${text.trimEnd()}${text.trim() === '' ? '[/Script/Pal.PalGameLocalSettings]' : ''}\n${line}\n`;
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, next);
     return [];

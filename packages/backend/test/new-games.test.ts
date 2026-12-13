@@ -8,7 +8,8 @@ import { buildApp } from '../src/app.js';
 import { servers } from '../src/db/schema.js';
 import type { TarSource } from '../src/archive/tar.js';
 import { writeZip } from '../src/archive/zip-writer.js';
-import { setOptions } from '../src/games/palworld/adapter.js';
+import { PalworldAdapter, setOptions } from '../src/games/palworld/adapter.js';
+import type { WorldImportContext } from '../src/games/types.js';
 import { classifySevenDaysLine, setProperties } from '../src/games/sevendays/adapter.js';
 import { classifyTerrariaLine, TERRARIA_LIST_URL, terrariaDownloadUrl, writeConfig } from '../src/games/terraria/adapter.js';
 import { classifyValheimLine } from '../src/games/valheim/adapter.js';
@@ -21,7 +22,7 @@ import { buildAppUpdateArgs, SteamCmd } from '../src/steam/steamcmd.js';
 import { FakeModrinth } from './fake-modrinth.js';
 import { FakeThunderstore } from './fake-thunderstore.js';
 import { createTestDb, testConfig, type TestDb } from './helpers.js';
-import { freePort, waitFor } from './server-env.js';
+import { freePort, scratchDir, waitFor } from './server-env.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -49,6 +50,51 @@ describe('helpers of the newer games', () => {
 
     const config = writeConfig('motd=Hello\nport=1\n#password=old\n', { port: '7777', password: 'x' });
     expect(config).toBe('motd=Hello\nport=7777\n#password=old\npassword=x\n');
+  });
+
+  it('keeps "$&", "$\'" and "$1" literally and strips control characters in config writers', async () => {
+    const special = "p$&a$'b$1";
+    const xml = setProperties('<ServerSettings>\n\t<property name="ServerPassword" value="old"/>\n</ServerSettings>\n', {
+      ServerPassword: `${special}\n\r\u0000\u007f`,
+      ServerName: `Name${special}\nInject`,
+    });
+    expect(xml).toContain(`<property name="ServerPassword" value="p$&amp;a$'b$1"/>`);
+    expect(xml).toContain(`\t<property name="ServerName" value="Namep$&amp;a$'b$1Inject"/>\n</ServerSettings>`);
+
+    const ini = setOptions('[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(ServerName="Old",ServerPassword="old")\n', {
+      ServerName: 'Line1\nLine2\r\t\u0000\u007f"\\',
+      ServerPassword: special,
+      AdminPassword: special,
+    });
+    expect(ini).toBe(
+      `[/Script/Pal.PalGameWorldSettings]\nOptionSettings=(ServerName="Line1Line2",ServerPassword="${special}",AdminPassword="${special}")\n`,
+    );
+    expect(
+      setOptions('[/Script/Pal.PalGameWorldSettings]\r\nOptionSettings=(ServerName="Old")\r\n[Other]\r\nKey=1\r\n', { ServerName: 'Clean' }),
+    ).toBe('[/Script/Pal.PalGameWorldSettings]\r\nOptionSettings=(ServerName="Clean")\r\n[Other]\r\nKey=1\r\n');
+
+    const config = writeConfig('port=1\npassword=old\n', { port: '7777', password: 'sec\nport=9999\r\u0000\u007f' });
+    expect(config).toBe('port=7777\npassword=secport=9999\n');
+
+    // Palworld pointAtImportedWorld: "$&" kept literally in DedicatedServerName, control chars ignored
+    const adapter = new PalworldAdapter({ steam: {} as SteamCmd, platform: 'linux' });
+    const dirWithDollar = await scratchDir('pal-dollar-');
+    await mkdir(path.join(dirWithDollar, 'server', 'Pal', 'Saved', 'SaveGames', '0', 'World$&1'), { recursive: true });
+    const gus = path.join(dirWithDollar, 'server', 'Pal', 'Saved', 'Config', 'LinuxServer', 'GameUserSettings.ini');
+    await mkdir(path.dirname(gus), { recursive: true });
+    await writeFile(gus, '[/Script/Pal.PalGameLocalSettings]\nDedicatedServerName=Old\n');
+    await adapter.worldImport.after?.({ dir: dirWithDollar } as WorldImportContext);
+    expect(await readFile(gus, 'utf8')).toBe('[/Script/Pal.PalGameLocalSettings]\nDedicatedServerName=World$&1\n');
+
+    if (process.platform === 'linux') {
+      const dirWithControl = await scratchDir('pal-ctrl-');
+      await mkdir(path.join(dirWithControl, 'server', 'Pal', 'Saved', 'SaveGames', '0', 'Bad\nWorld'), { recursive: true });
+      const gusCtrl = path.join(dirWithControl, 'server', 'Pal', 'Saved', 'Config', 'LinuxServer', 'GameUserSettings.ini');
+      await mkdir(path.dirname(gusCtrl), { recursive: true });
+      await writeFile(gusCtrl, '[/Script/Pal.PalGameLocalSettings]\nDedicatedServerName=Keep\n');
+      await adapter.worldImport.after?.({ dir: dirWithControl } as WorldImportContext);
+      expect(await readFile(gusCtrl, 'utf8')).toBe('[/Script/Pal.PalGameLocalSettings]\nDedicatedServerName=Keep\n');
+    }
   });
 
   it('reads ready lines and players from the logs', () => {
@@ -504,4 +550,66 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
     await call('POST', `/api/servers/${created.id}/stop`);
     await waitFor(async () => (await server(created.id)).status.state === 'offline' || undefined, 10_000);
   }, 60_000);
+
+  it('refuses bad renames and ASA "?" passwords, sanitises stored bad values at start, and keeps "$&" in passwords', async () => {
+    // ASA: "?" refused in password on create and settings update, bad names refused on rename, stored bad values sanitised at start
+    expect((await call('POST', '/api/servers', { game: 'asa', name: 'Dino', password: 'bad?pass' })).body).toMatchObject({ error: { code: 'VALUE_INVALID' } });
+    const asa = await create({ game: 'asa', name: 'Dino', password: 'goodpass' });
+    expect((await call('PATCH', `/api/servers/${asa.id}/game-settings`, { password: 'bad?pass' })).body).toMatchObject({ error: { code: 'VALUE_INVALID' } });
+    expect((await call('PATCH', `/api/servers/${asa.id}`, { name: 'Bad?Name' })).body).toMatchObject({ error: { code: 'VALUE_INVALID' } });
+    expect((await call('PATCH', `/api/servers/${asa.id}`, { name: 'Bad"Name' })).body).toMatchObject({ error: { code: 'VALUE_INVALID' } });
+    expect((await call('PATCH', `/api/servers/${asa.id}`, { name: 'Bad\u0007Name' })).status).toBe(400);
+
+    const asaRcon = await freePort();
+    const asaSettings = JSON.parse(asa.gameSettings) as Record<string, unknown>;
+    await t.db
+      .update(servers)
+      .set({
+        name: 'Dino?Port=9999\n"\\',
+        gameSettings: JSON.stringify({ ...asaSettings, rconPort: asaRcon, password: 'sec?ServerAdminPassword=evil\n"' }),
+      })
+      .where(eq(servers.id, asa.id));
+    // updating unrelated fields without changing the name still works
+    expect((await call('PATCH', `/api/servers/${asa.id}`, { autoStart: true })).status).toBe(200);
+    await runOnce(asa.id, async () => undefined);
+    const asaArgs = JSON.parse(await readFile(dir(asa.id, 'server', 'ShooterGame', 'Binaries', 'Linux', 'fake-ark-args.json'), 'utf8')) as string[];
+    expect(asaArgs[0]).toBe(
+      `TheIsland_WP?listen?SessionName=DinoPort=9999?Port=${asa.port}?RCONEnabled=True?RCONPort=${asaRcon}?ServerAdminPassword=${String(asaSettings['adminPassword'])}?ServerPassword=secServerAdminPassword=evil`,
+    );
+
+    // Valheim: rename refused when the new name contains the password or disallowed characters
+    const valheim = await create({ game: 'valheim', name: 'Midgard', password: 'odin-rules' });
+    expect((await call('PATCH', `/api/servers/${valheim.id}`, { name: 'My Odin-Rules Hall' })).body).toMatchObject({ error: { code: 'PASSWORD_INVALID' } });
+    expect((await call('PATCH', `/api/servers/${valheim.id}`, { name: 'Bad"Name' })).body).toMatchObject({ error: { code: 'VALUE_INVALID' } });
+    expect((await call('PATCH', `/api/servers/${valheim.id}`, { name: 'Valhalla' })).status).toBe(200);
+
+    // Palworld: rename refused for quotes, stored bad name sanitised, "$&" password kept literally in PalWorldSettings.ini
+    const special = "p$&a$'b$1";
+    const pal = await create({ game: 'palworld', name: 'Pal Park', password: special });
+    expect((await call('PATCH', `/api/servers/${pal.id}`, { name: 'Bad"Pal' })).body).toMatchObject({ error: { code: 'VALUE_INVALID' } });
+    const palRest = await freePort();
+    const palSettings = JSON.parse(pal.gameSettings) as Record<string, unknown>;
+    await t.db
+      .update(servers)
+      .set({ name: 'Pal\n"Bad\\', gameSettings: JSON.stringify({ ...palSettings, restPort: palRest }) })
+      .where(eq(servers.id, pal.id));
+    await runOnce(pal.id, async () => undefined);
+    const palIni = await readFile(dir(pal.id, 'server', 'Pal', 'Saved', 'Config', 'LinuxServer', 'PalWorldSettings.ini'), 'utf8');
+    expect(palIni).toContain('ServerName="PalBad"');
+    expect(palIni).toContain(`ServerPassword="${special}"`);
+
+    // 7 Days to Die: rename refused for backslashes, stored bad name sanitised, "$&" password kept literally in serverconfig.xml
+    const sd = await create({ game: 'sevendays', name: 'Horde', password: special });
+    expect((await call('PATCH', `/api/servers/${sd.id}`, { name: 'Bad\\Horde' })).body).toMatchObject({ error: { code: 'VALUE_INVALID' } });
+    const sdTelnet = await freePort();
+    const sdSettings = JSON.parse(sd.gameSettings) as Record<string, unknown>;
+    await t.db
+      .update(servers)
+      .set({ name: 'Horde\n\u0007Night', gameSettings: JSON.stringify({ ...sdSettings, telnetPort: sdTelnet }) })
+      .where(eq(servers.id, sd.id));
+    await runOnce(sd.id, async () => undefined);
+    const sdXml = await readFile(dir(sd.id, 'data', 'serverconfig.xml'), 'utf8');
+    expect(sdXml).toContain('<property name="ServerName" value="HordeNight"/>');
+    expect(sdXml).toContain(`<property name="ServerPassword" value="p$&amp;a$'b$1"/>`);
+  }, 90_000);
 });

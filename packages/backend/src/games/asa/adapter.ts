@@ -8,6 +8,7 @@ import { AppError } from '../../http/errors.js';
 import { rconCommand } from '../../lib/rcon.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
+import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { parseListPlayers, type Rcon } from '../ark/adapter.js';
 import { takenPorts } from '../ports.js';
@@ -55,7 +56,7 @@ export type AsaSettings = z.infer<typeof AsaSettingsSchema>;
 export const CreateAsaSchema = z
   .object({
     game: z.literal('asa'),
-    name: z.string().trim().min(1).max(60),
+    name: ServerNameSchema,
     map: z.enum(MAP_IDS).default('TheIsland_WP'),
     maxPlayers: z.number().int().min(1).max(127).default(20),
     password: z.string().max(64).default(''),
@@ -69,6 +70,14 @@ export const EditAsaSchema = z
   .strict();
 
 export const parseAsaSettings = (server: Pick<Server, 'gameSettings'>): AsaSettings => parseGameSettings(AsaSettingsSchema, server);
+
+// name and password travel inside the ?-separated launch options
+function checkAsaText(value: string, what: string): void {
+  safeText(value, what);
+  if (value.includes('?')) throw new AppError(422, 'VALUE_INVALID', `The ${what} must not contain "?".`, undefined, { what });
+}
+
+const sanitizeAsaOption = (value: string): string => value.replace(/[?"\\\u0000-\u001f\u007f]/g, '');
 
 // A save from another server: SavedArks/<Map>_WP/<Map>_WP.ark with the .arkprofile and .arktribe files beside it
 export const asaWorldImport: WorldImportSupport = {
@@ -154,12 +163,14 @@ export class AsaAdapter implements GameAdapter {
     return this.ids.get(serverId)?.get(nameOrId) ?? nameOrId;
   }
 
+  checkName(_server: Server, name: string): void {
+    checkAsaText(name, 'server name');
+  }
+
   async createColumns(raw: unknown, others: Server[]): Promise<Partial<Server>> {
     const input = CreateAsaSchema.parse(raw);
-    safeText(input.name, 'server name');
-    if (input.password !== '') safeText(input.password, 'password');
-    // the name travels inside the ?-separated launch options
-    if (input.name.includes('?')) throw new AppError(422, 'VALUE_INVALID', 'The server name must not contain "?".');
+    checkAsaText(input.name, 'server name');
+    if (input.password !== '') checkAsaText(input.password, 'password');
     const taken = takenPorts(others);
     const port = allocatePorts(input.port, DEFAULT_PORT, [0], taken);
     taken.add(port);
@@ -169,8 +180,9 @@ export class AsaAdapter implements GameAdapter {
   }
 
   async applySettings(server: Server, raw: unknown): Promise<Partial<Server>> {
-    const next = { ...parseAsaSettings(server), ...EditAsaSchema.parse(raw) };
-    if (next.password !== '') safeText(next.password, 'password');
+    const patch = EditAsaSchema.parse(raw);
+    const next = { ...parseAsaSettings(server), ...patch };
+    if (patch.password !== undefined && patch.password !== '') checkAsaText(patch.password, 'password');
     return { gameSettings: JSON.stringify(AsaSettingsSchema.parse({ ...next, mods: [...new Set(next.mods)] })) };
   }
 
@@ -202,15 +214,17 @@ export class AsaAdapter implements GameAdapter {
 
   async planStart(server: Server, dir: string): Promise<StartPlan> {
     const settings = parseAsaSettings(server);
+    const sessionName = sanitizeAsaOption(server.name).trim() || 'Server';
+    const password = sanitizeAsaOption(settings.password);
     const query = [
       settings.map,
       'listen',
-      `SessionName=${server.name}`,
+      `SessionName=${sessionName}`,
       `Port=${server.port}`,
       'RCONEnabled=True',
       `RCONPort=${settings.rconPort}`,
       `ServerAdminPassword=${settings.adminPassword}`,
-      ...(settings.password === '' ? [] : [`ServerPassword=${settings.password}`]),
+      ...(password === '' ? [] : [`ServerPassword=${password}`]),
     ].join('?');
     const flags = [`-WinLiveMaxPlayers=${settings.maxPlayers}`, '-NoBattlEye', '-log', ...(settings.mods.length > 0 ? [`-mods=${settings.mods.join(',')}`] : [])];
     const common = {
@@ -219,7 +233,11 @@ export class AsaAdapter implements GameAdapter {
       notes: [],
       beforeSpawn: async () => undefined,
       javaPath: null,
-      redact: [settings.adminPassword, ...(settings.password === '' ? [] : [settings.password])],
+      redact: [
+        settings.adminPassword,
+        ...(password === '' ? [] : [password]),
+        ...(settings.password !== '' && settings.password !== password ? [settings.password] : []),
+      ],
       readiness: async () => {
         await this.rcon(this.target(server), 'ListPlayers');
         return true;

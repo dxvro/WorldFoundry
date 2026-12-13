@@ -5,10 +5,21 @@ import { RestartScheduleSchema } from '../restarts/types.js';
 
 export const MIN_RAM_MB = 256;
 
+// Control characters (U+0000-U+001F, U+007F) are never allowed in server names, which travel into launch options and configs
+export const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+export const stripControlChars = (value: string): string => value.replace(/[\u0000-\u001f\u007f]/g, '');
+
+export const ServerNameSchema = z
+  .string()
+  .regex(/^[^\u0000-\u001f\u007f]*$/, 'The server name must not contain control characters.')
+  .trim()
+  .min(1)
+  .max(60);
+
 const ramField = z.number().int().min(MIN_RAM_MB).max(4_194_304);
 
 const serverFields = {
-  name: z.string().trim().min(1).max(60),
+  name: ServerNameSchema,
   // defaults to Minecraft, the only game of the first versions of the API
   game: z.enum(GAME_IDS).optional(),
   loader: z.enum(LOADERS),
@@ -45,7 +56,7 @@ export const CreateServerSchema = z
 
 export const UpdateServerSchema = z
   .object({
-    name: z.string().trim().min(1).max(60),
+    name: ServerNameSchema,
     minRamMb: ramField,
     maxRamMb: ramField,
     javaPath: z.string().trim().min(1).max(1024).nullable(),

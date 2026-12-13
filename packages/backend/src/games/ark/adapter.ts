@@ -8,6 +8,7 @@ import { AppError } from '../../http/errors.js';
 import { rconCommand } from '../../lib/rcon.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
+import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
@@ -55,12 +56,13 @@ export const ArkSettingsSchema = z
 export type ArkSettings = z.infer<typeof ArkSettingsSchema>;
 
 // characters that would break the ?Key=Value list of the command line
-const SAFE_NAME = /^[^?"\\\r\n\u0000]{1,60}$/;
+const SAFE_NAME = /^[^?"\\\u0000-\u001f\u007f]{1,60}$/;
+const sanitizeArkOption = (value: string): string => value.replace(/[?"\\\u0000-\u001f\u007f]/g, '');
 
 export const CreateArkSchema = z
   .object({
     game: z.literal('ark'),
-    name: z.string().trim().regex(SAFE_NAME, 'No ?, quotes or backslashes'),
+    name: ServerNameSchema.regex(SAFE_NAME, 'No ?, quotes or backslashes'),
     map: z.enum(MAP_IDS).default('TheIsland'),
     maxPlayers: z.number().int().min(1).max(200).default(70),
     port: z.number().int().min(1024).max(65534).optional(),
@@ -145,6 +147,12 @@ export class ArkAdapter implements GameAdapter {
     return null;
   }
 
+  checkName(_server: Server, name: string): void {
+    if (!SAFE_NAME.test(name)) {
+      throw new AppError(422, 'VALUE_INVALID', 'The server name must not contain "?", quotes, backslashes or control characters.', undefined, { what: 'server name' });
+    }
+  }
+
   async createColumns(raw: unknown, others: Server[]): Promise<Partial<Server>> {
     const input = CreateArkSchema.parse(raw);
     const taken = takenPorts(others);
@@ -218,10 +226,11 @@ export class ArkAdapter implements GameAdapter {
         }
       }
     }
+    const sessionName = sanitizeArkOption(server.name).trim() || 'Server';
     const query = [
       settings.map,
       'listen',
-      `SessionName=${server.name}`,
+      `SessionName=${sessionName}`,
       `Port=${server.port}`,
       `QueryPort=${settings.queryPort}`,
       `MaxPlayers=${settings.maxPlayers}`,
