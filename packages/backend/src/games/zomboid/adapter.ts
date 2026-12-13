@@ -14,7 +14,7 @@ import type { SteamCmd } from '../../steam/steamcmd.js';
 import { portsOf, takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
 import { parseGameSettings } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, StartPlan } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
 import { readIniValues, setIniValues } from './ini.js';
 import { steamProgressMessage } from '../../steam/steamcmd.js';
 import { zomboidWorldImport } from './world-import.js';
@@ -146,6 +146,15 @@ export class ZomboidAdapter implements GameAdapter {
         return level;
       },
     };
+  }
+
+  logSources(_server: Server, dir: string): LogSource[] {
+    return [
+      { dir: dataDir(dir), match: /^server-console\.txt$/i, kind: 'log' },
+      // older ones are moved into a folder per day
+      { dir: path.join(dataDir(dir), 'Logs'), match: /\.txt$/i, kind: 'log', depth: 1 },
+      { dir: binaryDir(dir), match: /^hs_err_pid\d+\.log$/i, kind: 'crash' },
+    ];
   }
 
   configFiles(server: Server, dir: string): ConfigFile[] {

@@ -13,7 +13,7 @@ import { ServerNameSchema, stripControlChars } from '../../servers/schemas.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, exists, parseGameSettings, requireProgram, safeText } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, StartPlan, WorldImportSupport } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
 import { findFiles, moveInto, noWorld } from '../../worldio/game-world.js';
 
 // The official dedicated server comes as one zip per version from terraria.org; the list names the current one.
@@ -277,6 +277,12 @@ export class TerrariaAdapter implements GameAdapter {
         return level;
       },
     };
+  }
+
+  logSources(_server: Server, dir: string): LogSource[] {
+    return [
+      { dir, match: /^server-crashlog\.txt$/i, kind: 'crash' },
+    ];
   }
 
   configFiles(_server: Server, dir: string): ConfigFile[] {

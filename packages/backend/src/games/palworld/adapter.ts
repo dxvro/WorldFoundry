@@ -12,7 +12,7 @@ import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, allocateSingle, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
-import type { ConfigFile, CustomMod, CustomModSupport, GameAdapter, InstallContext, StartPlan, WorldImportSupport } from '../types.js';
+import type { ConfigFile, CustomMod, CustomModSupport, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
 import { findDirs, findFiles, isDir, moveInto, noWorld } from '../../worldio/game-world.js';
 import { folderSize, invalidMod } from '../custom-mods.js';
 
@@ -352,6 +352,14 @@ export class PalworldAdapter implements GameAdapter {
         return level;
       },
     };
+  }
+
+  logSources(_server: Server, dir: string): LogSource[] {
+    return [
+      { dir: path.join(savedDir(dir), 'Logs'), match: /\.log$/i, kind: 'log' },
+      // Unreal Engine puts every crash into a folder of its own
+      { dir: path.join(savedDir(dir), 'Crashes'), match: /\.(?:log|runtime-xml)$/i, kind: 'crash', depth: 1 },
+    ];
   }
 
   configFiles(_server: Server, dir: string): ConfigFile[] {

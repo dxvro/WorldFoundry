@@ -22,7 +22,7 @@ import { loadProperties, saveProperties } from '../../properties/store.js';
 import { DEFAULT_PORT, readTyped } from '../../properties/typed.js';
 import { gameDefinition } from '../registry.js';
 import { parseModpackRef, type ModpackService } from '../../modpacks/service.js';
-import type { GameAdapter, InstallContext, StartPlan } from '../types.js';
+import type { GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
 
 const INSTALLER_TIMEOUT_MS = 10 * 60_000;
 const TAIL_LINES = 15;
@@ -280,6 +280,15 @@ export class MinecraftAdapter implements GameAdapter {
         javaPath: runtime.path,
       },
     };
+  }
+
+  logSources(_server: Server, dir: string): LogSource[] {
+    return [
+      { dir: path.join(dir, 'logs'), match: /\.log(?:\.gz)?$/i, kind: 'log' },
+      { dir: path.join(dir, 'crash-reports'), match: /\.txt$/i, kind: 'crash' },
+      // written by Java itself when it crashes
+      { dir, match: /^hs_err_pid\d+\.log$/i, kind: 'crash' },
+    ];
   }
 
   // server.properties decides the port; a missing file is created with the port of the server row

@@ -13,7 +13,7 @@ import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
 import { parseGameSettings } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, StartPlan } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
 import { getSectionValue } from './ini.js';
 import { steamProgressMessage } from '../../steam/steamcmd.js';
 import { arkWorldImport } from './world-import.js';
@@ -299,6 +299,13 @@ export class ArkAdapter implements GameAdapter {
         return level;
       },
     };
+  }
+
+  logSources(_server: Server, dir: string): LogSource[] {
+    return [
+      { dir: path.join(savedDir(dir), 'Logs'), match: /\.log$/i, kind: 'log' },
+      { dir: path.join(savedDir(dir), 'Logs'), match: /\.crashstack$/i, kind: 'crash' },
+    ];
   }
 
   configFiles(_server: Server, dir: string): ConfigFile[] {

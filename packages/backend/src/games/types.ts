@@ -146,6 +146,20 @@ export interface PlayerCountQuery {
   parse(line: string): number | null;
 }
 
+export type LogKind = 'log' | 'crash';
+
+// A folder in which a game writes logs or crash reports
+export interface LogSource {
+  dir: string;
+  // file names inside it
+  match: RegExp;
+  kind: LogKind;
+  // levels of subfolders that are read as well; default: none
+  depth?: number;
+  // links must not lead out of this folder; default: the server folder
+  root?: string;
+}
+
 export interface GameAdapter {
   readonly definition: GameDefinition;
   // How this game reports the number of online players; absent falls back to 'poll' if playerList exists, else 'none'.
@@ -202,6 +216,8 @@ export interface GameAdapter {
 
   // Settings files the interface offers as text; none for Minecraft, which has its own editors
   configFiles?(server: Server, dir: string): ConfigFile[];
+  // Where the game writes log files and crash reports; absent: only the installation log is offered
+  logSources?(server: Server, dir: string): LogSource[];
   // Checks a new text of a file before it is written; returns columns of the server row that change with it
   checkConfig?(server: Server, file: ConfigFile, text: string, others: Server[]): Promise<Partial<Server>>;
 }

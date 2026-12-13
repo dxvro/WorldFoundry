@@ -171,6 +171,25 @@ export function replaceSealedPasswords(value: unknown): unknown {
   return value;
 }
 
+// The values of all password fields in stored game settings, for example to mask them in a log
+export function passwordValues(gameSettings: string): string[] {
+  const found: string[] = [];
+  const walk = (value: unknown): void => {
+    if (value === null || typeof value !== 'object') return;
+    for (const [key, entry] of Object.entries(value)) {
+      if (typeof entry === 'string') {
+        if (isPasswordKey(key) && entry !== '') found.push(entry);
+      } else walk(entry);
+    }
+  };
+  try {
+    walk(JSON.parse(gameSettings));
+  } catch {
+    // damaged settings hold no readable password
+  }
+  return found;
+}
+
 async function transformPasswordFields(
   value: unknown,
   visit: (key: string, current: string) => Promise<string>,

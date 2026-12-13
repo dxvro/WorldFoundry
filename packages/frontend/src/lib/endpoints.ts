@@ -1,6 +1,8 @@
 import type { GamesInfo } from '@worldfoundry/backend/contract';
 import { request } from './api';
 import type {
+  LogFileInfo,
+  LogFileText,
   AccountView,
   SessionView,
   BackupTargetView,
@@ -311,6 +313,16 @@ export const configFilesApi = {
     request(`${server(id)}/config-files/${enc(key)}`, signal === undefined ? {} : { signal }),
   write: (id: string, key: string, text: string): Promise<{ file: ConfigFileInfo; text: string }> =>
     request(`${server(id)}/config-files/${enc(key)}`, { method: 'PUT', body: { text } }),
+};
+
+export const logsApi = {
+  maxTailKb: 2048,
+  list: async (id: string, signal?: AbortSignal): Promise<LogFileInfo[]> =>
+    (await request<{ files: LogFileInfo[] }>(`${server(id)}/logs`, signal === undefined ? {} : { signal })).files,
+  // without a size the API returns the last 256 KB
+  read: (id: string, logId: string, tailKb?: number, signal?: AbortSignal): Promise<LogFileText> =>
+    request(`${server(id)}/logs/${enc(logId)}`, { ...(tailKb === undefined ? {} : { query: { tailKb } }), ...(signal === undefined ? {} : { signal }) }),
+  downloadUrl: (id: string, logId: string): string => `${server(id)}/logs/${enc(logId)}/download`,
 };
 
 export interface WorkshopItem {

@@ -1,5 +1,6 @@
 import { ArrowDownToLine, Check, Copy, Download, Send } from 'lucide-react';
-import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { lazy, memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { LazyBoundary } from '../../components/ErrorBoundary';
 import { Button, Notice, cx } from '../../components/ui';
 import { consoleDownloadFileName, downloadTextFile, formatConsolePlainText } from '../../console/export';
 import { CommandHistory, loadHistory, saveHistory } from '../../console/history';
@@ -10,6 +11,7 @@ import { useConsole } from '../../console/useConsole';
 import { errorMessage, renderRef, useI18n } from '../../i18n';
 import { copyText } from '../../lib/clipboard';
 import { formatClock } from '../../lib/format';
+import { useRouter } from '../../lib/router';
 import type { ConsoleStream, RuntimeStatus, ServerView } from '../../lib/types';
 import { useLive } from '../../live/LiveProvider';
 import { CrashPanel } from './CrashPanel';
@@ -60,7 +62,46 @@ const Row = memo(function Row({ row, needle }: { row: ConsoleRow; needle: string
   );
 });
 
+const LogFiles = lazy(async () => ({ default: (await import('./LogFiles')).LogFiles }));
+
+const linkedLog = (): string | null => new URLSearchParams(window.location.search).get('log');
+
+// The live console and the log files. The console stays mounted, so its connection, filter and position survive a look
+// into a file.
 export function ConsoleTab({ server, status }: { server: ServerView; status: RuntimeStatus }): ReactNode {
+  const { t } = useI18n();
+  const { visit } = useRouter();
+  const [log, setLog] = useState(linkedLog);
+  const [files, setFiles] = useState(log !== null);
+  // a link to a crash report, also while this tab is already open
+  useEffect(() => {
+    const linked = linkedLog();
+    if (linked === null) return;
+    setLog(linked);
+    setFiles(true);
+  }, [visit]);
+  return (
+    <div className="space-y-3">
+      <div role="group" aria-label={t.console.views.label} className="flex flex-wrap gap-1.5">
+        {[false, true].map((value) => (
+          <button key={String(value)} type="button" aria-pressed={files === value} onClick={() => setFiles(value)} className={cx('btn btn-sm', files === value ? 'border-accent/60 text-accent' : 'text-faint')}>
+            {value ? t.console.views.files : t.console.views.live}
+          </button>
+        ))}
+      </div>
+      <div hidden={files}>
+        <LiveConsole server={server} status={status} visible={!files} />
+      </div>
+      {files ? (
+        <LazyBoundary resetKey={server.id}>
+          <LogFiles serverId={server.id} initial={log} />
+        </LazyBoundary>
+      ) : null}
+    </div>
+  );
+}
+
+function LiveConsole({ server, status, visible }: { server: ServerView; status: RuntimeStatus; visible: boolean }): ReactNode {
   const { t } = useI18n();
   const { state } = useLive();
   const consoleState = useConsole(server.id);
@@ -106,7 +147,8 @@ export function ConsoleTab({ server, status }: { server: ServerView; status: Run
     if (element === null) return;
     if (following) element.scrollTop = element.scrollHeight;
     setUnseen((value) => unseenCount(following, value, Math.max(0, added)));
-  }, [rows, model.lastSeq, following]);
+    // a hidden element has no scroll position: go to the end again when it is shown
+  }, [rows, model.lastSeq, following, visible]);
 
   const onScroll = (): void => {
     const element = scroller.current;
@@ -203,7 +245,7 @@ export function ConsoleTab({ server, status }: { server: ServerView; status: Run
 
   return (
     <div className="space-y-3">
-      {status.state === 'crashed' ? <CrashPanel serverId={server.id} status={status} lastLines={crashLines} restart={crash?.restart} /> : null}
+      {status.state === 'crashed' ? <CrashPanel serverId={server.id} status={status} startedAt={server.lastStartedAt} lastLines={crashLines} restart={crash?.restart} /> : null}
       {connectionText === null ? null : <Notice tone="warn">{connectionText}</Notice>}
 
       <div className="flex flex-wrap items-center gap-2">

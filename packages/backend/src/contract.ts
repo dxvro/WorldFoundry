@@ -14,7 +14,8 @@
 //   - import notices have `code` (their key, unless `key` is set), `params` and `text`
 import type { BackupKind, BackupStatus, DependencyType, InstallState, Loader, ModSource, UpdateStatus } from './db/enums.js';
 import type { Backup, Mod, ModDependency, ModUpdateLogEntry as ModUpdateLogRow, Server } from './db/schema.js';
-import type { GameDefinition } from './games/types.js';
+import type { GameDefinition, LogKind } from './games/types.js';
+import type { LogFileInfo, LogFileText } from './logs/service.js';
 import type { AppEvent } from './events/bus.js';
 import type { MessageParams, MessageRef } from './messages.js';
 import type { InstallLogLine, InstallLogView } from './installer/install-log.js';
@@ -56,6 +57,7 @@ export type {
   ModpackVersionDto,
   ServerModpackVersionsResponse,
 };
+export type { LogFileInfo, LogFileText, LogKind };
 export type {
   AppEvent,
   BackupKind,

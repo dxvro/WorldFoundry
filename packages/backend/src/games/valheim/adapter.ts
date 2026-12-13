@@ -14,7 +14,7 @@ import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, StartPlan, WorldImportSupport } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
 import { findFiles, moveInto, noWorld } from '../../worldio/game-world.js';
 
 export const VALHEIM_APP_ID = 896660;
@@ -253,6 +253,13 @@ export class ValheimAdapter implements GameAdapter {
         return level;
       },
     };
+  }
+
+  logSources(_server: Server, dir: string): LogSource[] {
+    return [
+      // BepInEx, when mods are installed
+      { dir: path.join(binaryDir(dir), 'BepInEx'), match: /^LogOutput\.log/i, kind: 'log' },
+    ];
   }
 
   configFiles(_server: Server, dir: string): ConfigFile[] {

@@ -13,7 +13,7 @@ import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
 import { parseGameSettings } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, StartPlan } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
 import { steamProgressMessage } from '../../steam/steamcmd.js';
 import { satisfactoryWorldImport } from './world-import.js';
 import { satisfactoryCustomMods } from './custom-mods.js';
@@ -247,6 +247,16 @@ export class SatisfactoryAdapter implements GameAdapter {
         return level;
       },
     };
+  }
+
+  logSources(_server: Server, dir: string): LogSource[] {
+    const saved = this.savedDir(dir);
+    // on Windows the game writes into the profile of the user, outside the server folder
+    return [
+      { dir: path.join(saved, 'Logs'), root: saved, match: /\.log$/i, kind: 'log' },
+      // Unreal Engine puts every crash into a folder of its own
+      { dir: path.join(saved, 'Crashes'), root: saved, match: /\.(?:log|runtime-xml)$/i, kind: 'crash', depth: 1 },
+    ];
   }
 
   configFiles(_server: Server, dir: string): ConfigFile[] {

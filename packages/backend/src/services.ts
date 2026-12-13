@@ -21,6 +21,7 @@ import { createInstallerRunner, type InstallerRunner } from './installer/runner.
 import { InstallService } from './installer/service.js';
 import { GameAdapters } from './games/adapters.js';
 import { ConfigFilesService } from './games/config-files.js';
+import { LogFilesService } from './logs/service.js';
 import { GamePlayersService } from './games/players.js';
 import { SteamWorkshopClient, ZomboidWorkshopService, type WorkshopApi } from './games/zomboid/workshop.js';
 import { CurseForgeClient, type CurseForgeApi } from './curseforge/client.js';
@@ -175,6 +176,7 @@ export interface Services {
   games: GameAdapters;
   curseforge: CurseForgeService;
   configFiles: ConfigFilesService;
+  logFiles: LogFilesService;
   workshop: ZomboidWorkshopService;
   ficsit: FicsitService;
   thunderstore: ThunderstoreService;
@@ -598,6 +600,7 @@ export function createServices(options: ServiceOptions): Services {
     ...(options.restart?.delayMs === undefined ? {} : { delayMs: options.restart.delayMs }),
   });
   const configFiles = new ConfigFilesService({ db, serversDir: config.serversDir, lock, bus, games, guard });
+  const logFiles = new LogFilesService({ db, serversDir: config.serversDir, games });
   const workshopClient = options.workshopApi ?? new SteamWorkshopClient(options.fetch ?? fetch);
   const workshop = new ZomboidWorkshopService({ db, serversDir: config.serversDir, lock, guard, api: workshopClient });
   const arkMods = new ArkModsService({ db, serversDir: config.serversDir, lock, guard, api: workshopClient, adapter: ark });
@@ -635,5 +638,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, secrets, catalog, games, curseforge, configFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, restart, auth, users, activity, offsite, exports: exportsService, imports, gameWorlds, customMods };
+  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, install, servers, versions, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, restart, auth, users, activity, offsite, exports: exportsService, imports, gameWorlds, customMods };
 }

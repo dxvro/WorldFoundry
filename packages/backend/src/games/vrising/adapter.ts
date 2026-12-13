@@ -16,7 +16,7 @@ import { ensureProton, installedProton, protonVersion, requireVulkanLoader, wine
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, allocateSingle, exists, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, StartPlan, WorldImportSupport } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
 import { findDirs, moveInto, noWorld } from '../../worldio/game-world.js';
 
 // V Rising (Stunlock Studios). The dedicated server is a Windows program; on Linux it runs through GE-Proton like the
@@ -319,6 +319,12 @@ export class VRisingAdapter implements GameAdapter {
         return level;
       },
     };
+  }
+
+  logSources(_server: Server, dir: string): LogSource[] {
+    return [
+      { dir: dataDir(dir), match: /^VRisingServer\.log$/i, kind: 'log' },
+    ];
   }
 
   configFiles(_server: Server, dir: string): ConfigFile[] {

@@ -14,7 +14,7 @@ import { parseListPlayers, type Rcon } from '../ark/adapter.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, allocateSingle, exists, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, StartPlan, WorldImportSupport } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
 import { findDirs, moveInto, noWorld } from '../../worldio/game-world.js';
 import { ensureProton, installedProton, protonVersion, requireVulkanLoader, wineLaunch } from './proton.js';
 
@@ -287,6 +287,13 @@ export class AsaAdapter implements GameAdapter {
         return level;
       },
     };
+  }
+
+  logSources(_server: Server, dir: string): LogSource[] {
+    return [
+      { dir: path.join(savedDir(dir), 'Logs'), match: /\.log$/i, kind: 'log' },
+      { dir: path.join(savedDir(dir), 'Logs'), match: /\.crashstack$/i, kind: 'crash' },
+    ];
   }
 
   configFiles(_server: Server, dir: string): ConfigFile[] {

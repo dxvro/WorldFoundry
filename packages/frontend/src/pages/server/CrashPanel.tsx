@@ -2,12 +2,27 @@ import { Skull } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Notice } from '../../components/ui';
 import { errorMessage, renderOptionalRef, useI18n } from '../../i18n';
-import { serversApi } from '../../lib/endpoints';
+import { logsApi, serversApi } from '../../lib/endpoints';
+import { Link, serverPath } from '../../lib/router';
 import type { RuntimeStatus } from '../../lib/types';
+import { useQuery } from '../../lib/useQuery';
 import type { CrashInfo } from '../../live/reducer';
 
-export function CrashPanel({ serverId, status, lastLines, restart }: { serverId: string; status: RuntimeStatus; lastLines: string[]; restart?: CrashInfo['restart'] }): ReactNode {
+interface CrashPanelProps {
+  serverId: string;
+  status: RuntimeStatus;
+  // when the server was last started: an older crash report belongs to another crash
+  startedAt: string | null;
+  lastLines: string[];
+  restart?: CrashInfo['restart'];
+}
+
+export function CrashPanel({ serverId, status, startedAt, lastLines, restart }: CrashPanelProps): ReactNode {
   const { t } = useI18n();
+  // an extra: without it the panel simply has no link
+  const logs = useQuery((signal) => logsApi.list(serverId, signal), [serverId, startedAt]);
+  const since = startedAt === null ? null : Date.parse(startedAt);
+  const report = since === null ? undefined : logs.data?.find((file) => file.kind === 'crash' && file.modifiedAt >= since);
   const [cancelled, setCancelled] = useState(false);
   const [cancelError, setCancelError] = useState<unknown>(null);
   // a new restart announcement (the next attempt) shows the cancel button again
@@ -30,6 +45,11 @@ export function CrashPanel({ serverId, status, lastLines, restart }: { serverId:
       <p className="num text-dim">
         {status.exitCode === null ? t.console.crash.noExitCode : t.console.crash.exitCode(status.exitCode)} {renderOptionalRef(status.messageRef, t, status.message) ?? ''}
       </p>
+      {report === undefined ? null : (
+        <p>
+          <Link to={`${serverPath(serverId, 'console')}?log=${report.id}`}>{t.console.crash.openReport}</Link>
+        </p>
+      )}
       {restart === undefined || cancelled ? null : restart.attempt === null ? (
         <p>{t.console.crash.gaveUp(restart.max)}</p>
       ) : (
