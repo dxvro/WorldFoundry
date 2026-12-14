@@ -73,6 +73,7 @@ export const friends = {
       password: 'Set your own password under Network and access.',
       'two-step': 'Switch on two-step login under Network and access.',
     },
+    notConnected: 'Tailscale must be connected on this machine first. The steps are above, under Connect with Tailscale.',
     firstVisit: 'After switching it on it can take a few minutes until the address works everywhere.',
     approvalTitle: 'Tailscale asks for your permission',
     approvalText: 'Allow the public link for your Tailscale network once, then try again:',

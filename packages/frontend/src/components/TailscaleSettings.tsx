@@ -104,6 +104,7 @@ function PublicLink({ state, query }: { state: TailscaleState; query: QueryState
           {p.needs} {missing.map((entry) => p.missing[entry]).join(' ')}
         </Notice>
       )}
+      {on || state.status === 'running' ? null : <Notice>{p.notConnected}</Notice>}
       {url === null ? null : (
         <div className="space-y-2">
           <Copyable text={url} />

@@ -98,6 +98,8 @@ describe('the connection with Tailscale', () => {
       const { unmount } = render(<App />);
       expect(await within(await section('Connect with Tailscale')).findByText(text), status).toBeInTheDocument();
       expect(screen.getByRole('switch', { name: 'Public link' })).toBeDisabled();
+      // the switch says why it is locked
+      expect(screen.getByText(/Tailscale must be connected on this machine first/)).toBeInTheDocument();
       unmount();
     }
   });
@@ -115,6 +117,7 @@ describe('the connection with Tailscale', () => {
     setup({ status: 'running', publicLink: { on: false, url: null, missing: ['two-step'], approvalUrl: null } });
     render(<App />);
     expect(await screen.findByText(/Switch on two-step login under Network and access/)).toBeInTheDocument();
+    expect(screen.queryByText(/Tailscale must be connected/)).not.toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Public link' })).toBeDisabled();
   });
 
