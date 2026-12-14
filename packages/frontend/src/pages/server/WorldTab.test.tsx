@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { FakeSocket } from '../../test/fakes';
+import { changeOnAppearance } from '../../test/firstInput';
 import { baseRoutes, mockApi, offline, serverFixture, type MockApi } from '../../test/mockApi';
 import { buildRows, draftPatch, fieldErrorsFrom, isValidLevelName, normalizeValue } from './WorldTab';
 import { ApiError } from '../../lib/api';
@@ -531,6 +532,16 @@ describe('world tab', () => {
     expect(notice).toHaveTextContent('The previous world "world" stays untouched on disk.');
     expect(screen.getByText('New world on the next start')).toBeInTheDocument();
     expect(putCalls()[0]?.body).toEqual({ set: { 'level-name': 'welt2' } });
+  });
+
+  it('keeps a world name that is entered as soon as the settings appear', async () => {
+    setup();
+    const entered = changeOnAppearance(() => screen.queryByLabelText('World name'), 'welt2');
+    render(ui());
+    await entered;
+    await screen.findByRole('region', { name: 'World' });
+    expect(within(rowOf('level-name')).getByLabelText('World name')).toHaveValue('welt2');
+    expect(saveButton()).toBeEnabled();
   });
 
   it('asks for a restart when the server is running', async () => {

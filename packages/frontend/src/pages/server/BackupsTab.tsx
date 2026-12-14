@@ -9,6 +9,7 @@ import { backupsApi } from '../../lib/endpoints';
 import { formatBytes, formatDateTime, plural } from '../../lib/format';
 import type { BackupKind, BackupSchedule, BackupStatus, BackupView, RestoreView, RuntimeStatus, ServerView } from '../../lib/types';
 import { useQuery } from '../../lib/useQuery';
+import { useResetOnChange } from '../../lib/useResetOnChange';
 import { useAuth } from '../../auth/AuthProvider';
 import { useLive } from '../../live/LiveProvider';
 import { GameWorldTools } from './GameWorldTools';
@@ -138,14 +139,15 @@ function ScheduleSection({
   const timeZone = schedule.mode === 'times' && schedule.timeZone ? schedule.timeZone : browserTimeZone();
   // keyed by the stored times, not the array, which is new with every refresh
   const savedTimesKey = savedTimes.join(',');
-  useEffect(() => {
+  const savedKey = JSON.stringify([savedMode, schedule.intervalHours, savedTimesKey, savedEveryDays, schedule.keepLast, schedule.includeConfig]);
+  useResetOnChange(savedKey, () => {
     setMode(savedMode);
     setIntervalHours(schedule.intervalHours ?? 6);
     setTimes(savedTimesKey === '' ? ['03:00'] : savedTimesKey.split(','));
     setEveryDays(savedEveryDays);
     setKeepText(String(schedule.keepLast));
     setIncludeConfig(schedule.includeConfig);
-  }, [savedMode, schedule.intervalHours, savedTimesKey, savedEveryDays, schedule.keepLast, schedule.includeConfig]);
+  });
 
   const changed = (): void => setSaved(false);
   const keep = parseKeepLast(keepText);

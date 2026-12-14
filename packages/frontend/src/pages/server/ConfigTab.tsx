@@ -1,7 +1,7 @@
 import { RuntimeSettingsSection } from '../../components/RuntimeSettings';
 import { useAuth } from '../../auth/AuthProvider';
 import { ExternalLink, RefreshCw, Save } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section, Toggle } from '../../components/ui';
 import { EULA_URL } from '../../lib/constants';
 import { systemApi, serversApi } from '../../lib/endpoints';
@@ -13,6 +13,7 @@ import { exactBounds, ramBounds, validateRam, withMax, withMin } from '../../lib
 import { Link, serverPath } from '../../lib/router';
 import type { PropertiesPatch, PropertiesView, RuntimeStatus, ServerView, SystemInfo, TypedProperties, UpdateServerInput } from '../../lib/types';
 import { useQuery } from '../../lib/useQuery';
+import { useResetOnChange } from '../../lib/useResetOnChange';
 import { useLive } from '../../live/LiveProvider';
 import { DeleteServerSection } from './DeleteServerSection';
 import { JavaRuntimes } from './JavaRuntimes';
@@ -92,7 +93,7 @@ function PropertiesSection({ server, view, onSaved }: { server: ServerView; view
   const [saved, setSaved] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
 
-  useEffect(() => setForm(toForm(view.properties)), [view]);
+  useResetOnChange(view, () => setForm(toForm(view.properties)));
 
   const errors = validateProperties(form);
   const patch = propertiesPatch(view.properties, form);
@@ -210,12 +211,12 @@ function JvmSection({ server, system, onRescan, rescanning, onSaved }: { server:
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
 
-  useEffect(() => {
+  useResetOnChange(JSON.stringify([server.minRamMb, server.maxRamMb, server.useAikarFlags, server.javaPath, server.extraJvmArgs]), () => {
     setRam({ minRamMb: server.minRamMb, maxRamMb: server.maxRamMb });
     setAikar(server.useAikarFlags);
     setJavaPath(server.javaPath ?? '');
     setArgs(server.extraJvmArgs);
-  }, [server.minRamMb, server.maxRamMb, server.useAikarFlags, server.javaPath, server.extraJvmArgs]);
+  });
 
   const runtimes = system?.javaRuntimes ?? [];
   const requirement = { requiredJavaMajor: server.requiredJavaMajor, loader: server.loader, mcVersion: server.mcVersion };
@@ -371,11 +372,11 @@ function GeneralSection({ server, onSaved }: { server: ServerView; onSaved: () =
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
-  useEffect(() => {
+  useResetOnChange(JSON.stringify([server.name, server.eulaAccepted, server.autoStart]), () => {
     setName(server.name);
     setEula(server.eulaAccepted);
     setAutoStart(server.autoStart);
-  }, [server.name, server.eulaAccepted, server.autoStart]);
+  });
 
   const trimmed = name.trim();
   const nameError = trimmed === '' ? t.config.validation.nameRequired : trimmed.length > 60 ? t.config.validation.nameTooLong : undefined;

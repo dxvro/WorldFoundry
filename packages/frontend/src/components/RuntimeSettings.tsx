@@ -1,11 +1,12 @@
 import { Save } from 'lucide-react';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n';
 import { serversApi, systemApi } from '../lib/endpoints';
 import { formatDateTime } from '../lib/format';
 import type { ServerView, UpdateServerInput } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
+import { useResetOnChange } from '../lib/useResetOnChange';
 import { Button, ErrorNotice, Field, Notice, Section, Toggle } from './ui';
 
 const VALID_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -91,9 +92,7 @@ export function RuntimeSettingsSection({ server }: { server: ServerView }): Reac
 
   // the stored values (also a change from another browser or account) replace the form whenever they change
   const storedKey = JSON.stringify(draftOf(server));
-  useEffect(() => {
-    setDraft(JSON.parse(storedKey) as Draft);
-  }, [storedKey]);
+  useResetOnChange(storedKey, () => setDraft(JSON.parse(storedKey) as Draft));
 
   const set = (change: Partial<Draft>): void => {
     setDraft((current) => ({ ...current, ...change }));

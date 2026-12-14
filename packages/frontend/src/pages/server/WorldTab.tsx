@@ -1,5 +1,5 @@
 import { Eye, EyeOff, Plus, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react';
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section, Toggle, cx } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import type { Dictionary } from '../../i18n';
@@ -8,6 +8,7 @@ import { propertiesApi, serversApi } from '../../lib/endpoints';
 import { isKnownPropertyKey } from '../../lib/propertyKeys';
 import type { PropertiesEntriesPatch, PropertiesEntriesResult, PropertiesView, PropertyCatalogEntry, PropertyCategory, RuntimeStatus, ServerView } from '../../lib/types';
 import { useQuery } from '../../lib/useQuery';
+import { useResetOnChange } from '../../lib/useResetOnChange';
 import { useLive } from '../../live/LiveProvider';
 
 type Category = PropertyCategory | 'other';
@@ -357,7 +358,7 @@ function Editor({ server, status, view, catalog, onSaved }: EditorProps): ReactN
   const running = status.state === 'online' || status.state === 'starting';
 
   // a fresh answer from the backend replaces the edits
-  useEffect(() => setDraft(EMPTY_DRAFT), [view]);
+  useResetOnChange(view, () => setDraft(EMPTY_DRAFT));
 
   const rows = useMemo(() => buildRows(view.entries, catalog, draft.added), [view.entries, catalog, draft.added]);
   const patch = draftPatch(rows, draft);

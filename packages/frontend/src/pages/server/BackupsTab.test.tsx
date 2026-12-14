@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { FakeSocket } from '../../test/fakes';
+import { changeOnAppearance } from '../../test/firstInput';
 import { baseRoutes, json, mockApi, offline, serverFixture, type MockApi } from '../../test/mockApi';
 import { intervalLabel, parseKeepLast } from './BackupsTab';
 
@@ -246,6 +247,15 @@ describe('backups tab', () => {
     await user.type(keep, '1');
     expect(screen.getByText('Saving deletes the 2 oldest automatic backups right away.')).toBeInTheDocument();
     expect(screen.getByText(/Only the newest automatic backup is kept/)).toBeInTheDocument();
+  });
+
+  it('keeps a number that is entered as soon as the schedule appears', async () => {
+    setup();
+    const entered = changeOnAppearance(() => screen.queryByLabelText('Automatic backups to keep'), '1');
+    render(<App />);
+    await entered;
+    await screen.findAllByTestId('backup-row');
+    expect(screen.getByLabelText('Automatic backups to keep')).toHaveValue('1');
   });
 
   it('rejects a keep-last value outside 1 to 100 without calling the backend', async () => {
