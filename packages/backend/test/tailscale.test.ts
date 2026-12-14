@@ -11,6 +11,8 @@ const owner = { authorization: `Bearer ${TOKEN}` };
 const PASSWORD = 'owner-password-1';
 const NAME = 'foundry.tail1234.ts.net';
 const totpAt = (secret: string, ms: number): string => totpCode(secret, stepAt(ms));
+// only Linux knows the right to change Tailscale as an account of its own; elsewhere no command is named
+const OPERATOR = process.platform === 'win32' || process.platform === 'darwin' ? null : 'tester';
 const LINK = '/api/system/tailscale/public-link';
 const cookieOf = (headers: Record<string, unknown>): string => String([headers['set-cookie']].flat()[0]).split(';')[0] ?? '';
 // how a visitor's request arrives through Tailscale's proxy on this machine
@@ -52,7 +54,7 @@ describe('tailscale', () => {
       version: '1.106.5',
       dnsName: NAME,
       urls: [`http://${NAME}:3999`, 'http://100.101.102.103:3999'],
-      operatorUser: 'tester',
+      operatorUser: OPERATOR,
       port: 3999,
       publicLink: { on: false, url: null, missing: ['password', 'two-step'], approvalUrl: null },
     });
@@ -202,7 +204,9 @@ describe('tailscale', () => {
   it('refuses visitors although Tailscale could not be told to stop, and tries again', async () => {
     await open();
     ts.operator = false;
-    expect((await env.call('PUT', LINK, { enabled: false }, owner)).body).toMatchObject({ error: { code: 'TAILSCALE_OPERATOR', details: { command: 'sudo tailscale set --operator=tester' } } });
+    expect((await env.call('PUT', LINK, { enabled: false }, owner)).body).toMatchObject({
+      error: { code: 'TAILSCALE_OPERATOR', ...(OPERATOR === null ? {} : { details: { command: `sudo tailscale set --operator=${OPERATOR}` } }) },
+    });
     expect(await health(visitor())).toBe(403);
     expect((await state()).publicLink.on).toBe(false);
     ts.operator = true;
