@@ -68,6 +68,7 @@ describe('password strength hint', () => {
 describe('guest access', () => {
   it('sets a guest password and turns guest access off again', async () => {
     setup();
+    window.history.replaceState(null, '', '/system/friends');
     api.set('PUT /api/auth/guest', (call) => ({ body: { enabled: (call.body as { password: string | null }).password !== null, available: true } }));
     const user = userEvent.setup();
     render(<App />);

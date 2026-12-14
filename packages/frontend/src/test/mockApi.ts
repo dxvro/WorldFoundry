@@ -91,6 +91,17 @@ export const networkFixture = (overrides: Record<string, unknown> = {}): Record<
   ...overrides,
 });
 
+export const tailscaleFixture = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  status: 'missing',
+  version: null,
+  dnsName: null,
+  urls: [],
+  operatorUser: 'worldfoundry',
+  port: 3000,
+  publicLink: { on: false, url: null, missing: [], approvalUrl: null },
+  ...overrides,
+});
+
 const game = (id: string, name: string, availability: string, disclaimer: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   id,
   name,
@@ -173,6 +184,8 @@ export const baseRoutes = (server: Record<string, unknown>, system: Record<strin
   'GET /api/auth/sessions': () => ({ body: { sessions: [] } }),
   'GET /api/system/usage/history': () => ({ body: { range: 'day', bucketMs: 300_000, from: 0, to: 0, host: [], servers: [] } }),
   'GET /api/auth/users': () => ({ body: [] }),
+  'GET /api/auth/invites': () => ({ body: [] }),
+  'GET /api/system/tailscale': () => ({ body: tailscaleFixture() }),
   'GET /api/activity': () => ({ body: { entries: [], nextBefore: null } }),
   'GET /api/system/backup-target': () => ({
     body: { target: null, status: { reachable: null, error: null }, copies: { pending: 0, failed: 0, copied: 0 }, lastCopy: null, rclone: null, database: { lastAt: null, lastError: null, lastCopied: null, directory: '/data/backups/_worldfoundry', files: [] } },

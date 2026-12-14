@@ -1,9 +1,9 @@
 export const accounts = {
-  // System > Accounts (owner)
+  // System > Friends (owner)
   title: 'Accounts for friends',
   intro:
     'Give every friend an account of their own: they sign in with their name and their own password. Operators manage servers (console, settings, mods, backups, players), guests may only start, stop and restart them. Nobody but you can create or delete servers or change WorldFoundry itself.',
-  needsLogin: 'Accounts need a login first: set your own password above.',
+  needsLogin: 'Accounts need a login first: set your own password under Network and access.',
   empty: 'No accounts yet.',
   add: 'Add account',
   name: 'Name',
@@ -27,6 +27,8 @@ export const accounts = {
   lastLogin: (when: string) => `Last sign-in: ${when}`,
   neverLoggedIn: 'Never signed in',
   edit: (name: string) => `Edit ${name}`,
+  signOut: (name: string) => `Sign ${name} out everywhere`,
+  signedOut: (name: string) => `${name} was signed out everywhere.`,
   remove: (name: string) => `Delete ${name}`,
   removeTitle: (name: string) => `Delete the account "${name}"?`,
   removeText: 'The account is signed out everywhere at once. The servers stay as they are.',
@@ -88,6 +90,12 @@ export const activity = {
     'account.created': 'Created an account',
     'account.changed': 'Changed an account',
     'account.deleted': 'Deleted an account',
+    'account.signed-out': 'Signed an account out',
+    'invite.created': 'Invited a friend',
+    'invite.removed': 'Took back an invitation',
+    'invite.accepted': 'Accepted an invitation',
+    'public-link.closed': 'Closed the public link',
+    'PUT /api/system/tailscale/public-link': 'Changed the public link',
     'sessions.ended': 'Signed out every browser',
     'console.command': 'Console command',
     'POST /api/servers': 'Created a server',

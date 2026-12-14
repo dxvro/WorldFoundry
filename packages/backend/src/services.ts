@@ -35,6 +35,8 @@ import { ArkAdapter, type Rcon } from './games/ark/adapter.js';
 import { ArkModsService } from './games/ark/mods.js';
 import { FicsitClient, FicsitService, type FicsitApi } from './games/satisfactory/ficsit.js';
 import { VRisingAdapter } from './games/vrising/adapter.js';
+import { InviteStore } from './auth/invites.js';
+import { TailscaleService, realTailscale, tailscaleCandidates, type TailscaleRunner } from './network/tailscale.js';
 import { UsageMonitor, defaultSources } from './system/usage.js';
 import { UsageHistory } from './system/usage-history.js';
 import { ThunderstoreClient, ThunderstoreService, type ThunderstoreApi } from './games/valheim/thunderstore.js';
@@ -139,6 +141,8 @@ export interface ServiceOptions {
   update?: Partial<Omit<UpdateServiceOptions, 'db' | 'config' | 'bus' | 'manager' | 'logger'>>;
   // network settings: the config-file values (defaults) and replacements for tests
   network?: { defaults?: NetworkDefaults; interfaces?: () => Interfaces; hostname?: () => string };
+  // tests: a fake tailscale program
+  tailscale?: { run?: TailscaleRunner; username?: () => string };
   // ends the process for a deliberate restart (absent for embedders and tests: no restart from the UI)
   restart?: { exit?: (code: number) => void; delayMs?: number };
   authOptions?: { cost?: ScryptCost; refreshMs?: number; now?: () => number; limiter?: LoginLimiter };
@@ -167,6 +171,8 @@ export interface ServiceOptions {
     idleCheckMs?: number;
     // how long a console player-count query waits for an answer before giving up
     countQueryTimeoutMs?: number;
+    // how often Tailscale is looked at; 0: never (tests call check())
+    tailscaleCheckMs?: number;
     // time between two automatic searches for mod updates; 0: never (tests call checkAll())
     modUpdateCheckMs?: number;
     // WebSocket heartbeat interval (tests use a shorter interval to check session expiry)
@@ -214,10 +220,12 @@ export interface Services {
   autostart: AutostartService;
   update: UpdateService;
   network: NetworkService;
+  tailscale: TailscaleService;
   restart: RestartService;
   auth: Auth;
   // accounts of friends and the log of who did what
   users: UserStore;
+  invites: InviteStore;
   activity: ActivityLog;
   // world export and import
   exports: ExportService;
@@ -508,6 +516,7 @@ export function createServices(options: ServiceOptions): Services {
     ...options.players,
   });
   const users = new UserStore(db, options.authOptions?.cost);
+  const invites = new InviteStore(db, options.authOptions?.cost);
   const activity = new ActivityLog(db, logger);
   const auth = new Auth({
     token: config.authToken,
@@ -627,6 +636,20 @@ export function createServices(options: ServiceOptions): Services {
     ...(options.network?.interfaces === undefined ? {} : { interfaces: options.network.interfaces }),
     ...(options.network?.hostname === undefined ? {} : { hostname: options.network.hostname }),
   });
+  const tailscale = new TailscaleService({
+    settings: new SettingsStore(db),
+    run: options.tailscale?.run ?? realTailscale(tailscaleCandidates(config.tailscalePath, options.platform)),
+    lock,
+    listening: () => ({ host: network.activeHost, port: network.activePort }),
+    login: () => ({ password: auth.credential === 'password', twoStep: auth.totpEnabled }),
+    refreshLogin: () => auth.refreshIfStale(),
+    activity,
+    logger,
+    ...(options.platform === undefined ? {} : { platform: options.platform }),
+    ...(options.tailscale?.username === undefined ? {} : { username: options.tailscale.username }),
+    ...(timings.tailscaleCheckMs === undefined ? {} : { checkMs: timings.tailscaleCheckMs }),
+  });
+  auth.isFromInternet = (request) => tailscale.isPublicRequest(request);
   const restart = new RestartService({
     db,
     manager,
@@ -677,5 +700,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, restart, auth, users, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, customMods };
+  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, customMods };
 }

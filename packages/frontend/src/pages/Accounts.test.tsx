@@ -30,7 +30,7 @@ describe('accounts for friends', () => {
         return { status: 201, body: created };
       },
     });
-    window.history.replaceState(null, '', '/system/access');
+    window.history.replaceState(null, '', '/system/friends');
     render(<App />);
     const section = (await screen.findByRole('heading', { name: 'Accounts for friends' })).closest('section') as HTMLElement;
     expect(await within(section).findByText('No accounts yet.')).toBeInTheDocument();

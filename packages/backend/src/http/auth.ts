@@ -30,6 +30,9 @@ export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   'POST /api/auth/login',
   'GET /api/auth/status',
   'POST /api/auth/logout',
+  // a friend with an invitation link has no account yet; the token in the body is checked
+  'POST /api/auth/invites/check',
+  'POST /api/auth/invites/accept',
   'GET /',
   'HEAD /',
   'GET /*',
@@ -347,6 +350,9 @@ export class Auth {
   // a key shown for setting up the authenticator app, until a code of it confirms it
   private pendingTotp: { secret: string; expiresAt: number } | null = null;
   readonly limiter: LoginLimiter;
+  // Requests through a public link. They may not use the access token (it has no attempt limit and no second step), and
+  // they are never the owner just because no login is set up.
+  isFromInternet: (request: FastifyRequest) => boolean = () => false;
   readonly failureDelayMs: number;
 
   constructor(options: AuthOptions) {
@@ -521,7 +527,7 @@ export class Auth {
     // accounts of friends need a login of the owner in place, like the guest password
     if (!this.enabled) return null;
     const member = this.members.find((entry) => this.memberTag(entry) === record.credential);
-    return member === undefined ? null : { role: member.role, kind: 'member', userId: member.id, name: member.name, servers: member.servers };
+    return member === undefined ? null : principalOfMember(member);
   }
 
   private isLive(record: SessionRecord): boolean {
@@ -618,6 +624,16 @@ export class Auth {
     await this.persist((store) => store.remove([id]));
     this.notifySessionEnded(id);
     return true;
+  }
+
+  // Signs an account out everywhere; returns how many browsers that were
+  async endMemberSessions(userId: string): Promise<number> {
+    await this.loadSessions();
+    const ids = [...this.sessions.values()].filter((record) => this.principalOfRecord(record)?.userId === userId).map((record) => record.id);
+    for (const id of ids) this.sessions.delete(id);
+    await this.persist((store) => store.remove(ids));
+    for (const id of ids) this.notifySessionEnded(id);
+    return ids.length;
   }
 
   // the id of the session a request carries, or null
@@ -744,9 +760,9 @@ export class Auth {
 
   // who sent the request, how it was authenticated, and the session id when a session cookie was used
   authenticate(request: FastifyRequest): { principal: Principal; sessionId: string | null; method: AuthMethod } | null {
-    if (!this.enabled) return { principal: OWNER, sessionId: null, method: 'none' };
+    if (!this.enabled) return this.isFromInternet(request) ? null : { principal: OWNER, sessionId: null, method: 'none' };
     const header = request.headers.authorization;
-    if (header !== undefined) {
+    if (header !== undefined && !this.isFromInternet(request)) {
       const match = /^Bearer\s+(.+)$/i.exec(header);
       if (match?.[1] !== undefined && this.verifyToken(match[1].trim())) return { principal: OWNER, sessionId: null, method: 'bearer' };
     }
@@ -828,6 +844,31 @@ export function actorOf(principal: Principal | null): { actorKind: 'owner' | 'gu
   return { actorKind: principal.kind, actorName: principal.name };
 }
 
+export const principalOfMember = (member: Member): Principal => ({ role: member.role, kind: 'member', userId: member.id, name: member.name, servers: member.servers });
+
+export const signedInStatus = (auth: Auth, principal: Principal): AuthStatus => ({
+  authRequired: true,
+  authenticated: true,
+  credential: auth.credential,
+  role: principal.role,
+  name: principal.name,
+  servers: principal.servers === null ? null : [...principal.servers],
+});
+
+// One attempt of this address, or 429 when it had too many failed ones
+export function acquireAttempt(limiter: LoginLimiter, request: FastifyRequest, reply: FastifyReply): LoginAttempt {
+  const result = limiter.acquire(request.ip);
+  if (result.ok) return result.attempt;
+  void reply.header('Retry-After', String(result.retryAfter));
+  throw new AppError(
+    429,
+    'TOO_MANY_ATTEMPTS',
+    `Too many failed attempts. Please try again in ${result.retryAfter} seconds.`,
+    { retryAfterSeconds: result.retryAfter },
+    { seconds: result.retryAfter },
+  );
+}
+
 export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtras = {}): void {
   const { users, activity, bus } = extras;
   // records a failed attempt and reports the one that blocks the address (with the full client IP)
@@ -895,29 +936,9 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     };
   };
 
-  const signedIn = (principal: Principal): AuthStatus => ({
-    authRequired: true,
-    authenticated: true,
-    credential: auth.credential,
-    role: principal.role,
-    name: principal.name,
-    servers: principal.servers === null ? null : [...principal.servers],
-  });
+  const signedIn = (principal: Principal): AuthStatus => signedInStatus(auth, principal);
 
-  const beginAttempt = (request: FastifyRequest, reply: FastifyReply): LoginAttempt => {
-    const result = auth.limiter.acquire(request.ip);
-    if (!result.ok) {
-      void reply.header('Retry-After', String(result.retryAfter));
-      throw new AppError(
-        429,
-        'TOO_MANY_ATTEMPTS',
-        `Too many failed sign-in attempts. Please try again in ${result.retryAfter} seconds.`,
-        { retryAfterSeconds: result.retryAfter },
-        { seconds: result.retryAfter },
-      );
-    }
-    return result.attempt;
-  };
+  const beginAttempt = (request: FastifyRequest, reply: FastifyReply): LoginAttempt => acquireAttempt(auth.limiter, request, reply);
 
   app.get('/api/auth/status', async (request): Promise<AuthStatus> => status(request));
 
@@ -931,7 +952,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
       const username = body.username?.trim() ?? '';
       if (username !== '') {
         const member = await auth.verifyMember(username, candidate);
-        if (member !== null) principal = { role: member.role, kind: 'member', userId: member.id, name: member.name, servers: member.servers };
+        if (member !== null) principal = principalOfMember(member);
       } else if (await auth.verifyLogin(candidate)) principal = OWNER;
       else if (await auth.verifyGuest(candidate)) principal = SHARED_GUEST;
       if (principal === null) {
@@ -1118,6 +1139,14 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
       await activity?.record({ actorKind: 'owner', action: 'account.deleted', detail: { name } });
       return reply.code(204).send();
     });
+    app.post('/api/auth/users/:userId/logout', async (request): Promise<{ ended: number }> => {
+      const { userId } = userParams.parse(request.params);
+      const name = (await users.all()).find((row) => row.id === userId)?.name;
+      if (name === undefined) throw new AppError(404, 'USER_NOT_FOUND', 'The account was not found.');
+      const ended = await auth.endMemberSessions(userId);
+      await activity?.record({ actorKind: 'owner', action: 'account.signed-out', detail: { name } });
+      return { ended };
+    });
     // a friend changes the password of their own account; the other sessions of the account end
     app.post('/api/auth/me/password', async (request, reply): Promise<AuthStatus> => {
       const principal = request.principal;
@@ -1139,7 +1168,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
       await activity?.record({ ...actorOf(principal), action: 'password.changed' });
       const member = (await users.members()).find((entry) => entry.id === principal.userId);
       if (member === undefined) throw new AppError(404, 'USER_NOT_FOUND', 'The account was not found.');
-      const fresh: Principal = { role: member.role, kind: 'member', userId: member.id, name: member.name, servers: member.servers };
+      const fresh = principalOfMember(member);
       void reply.header('Set-Cookie', await auth.loginCookie(request.protocol === 'https', fresh, originOf(request)));
       return signedIn(fresh);
     });

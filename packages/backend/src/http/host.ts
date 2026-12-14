@@ -1,6 +1,6 @@
 import net from 'node:net';
 import os from 'node:os';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { AppError } from './errors.js';
 import { dropUpgradeAfterResponse } from './upgrade.js';
 
@@ -44,9 +44,29 @@ export function isHostAllowed(header: string | undefined, allowedHosts: readonly
   return MACHINE_SUFFIXES.some((suffix) => hostname === `${machine}${suffix}`);
 }
 
-export function registerHostGuard(app: FastifyInstance, allowedHosts: readonly string[], machineName: string = os.hostname()): void {
+// The names this machine has in a tailnet, and how requests from the internet through Tailscale's public link are told
+// apart and whether they are let in (network/tailscale.ts)
+export interface TailnetHosts {
+  hostNames(): readonly string[];
+  isPublicRequest(request: FastifyRequest): boolean;
+  // reads again what protects the owner's login, because the public link depends on it
+  refreshLogin(): Promise<void>;
+  letsVisitorIn(hostname: string, allowedHosts: readonly string[]): boolean;
+}
+
+export function registerHostGuard(app: FastifyInstance, allowedHosts: readonly string[], tailnet: TailnetHosts | null = null, machineName: string = os.hostname()): void {
+  const isAllowed = async (request: FastifyRequest): Promise<boolean> => {
+    const { host } = request.headers;
+    const hostname = host === undefined ? null : parseHostHeader(host);
+    if (tailnet?.isPublicRequest(request) === true) {
+      // addresses and local names say nothing about a visitor from the internet
+      await tailnet.refreshLogin();
+      return hostname !== null && tailnet.letsVisitorIn(hostname, allowedHosts);
+    }
+    return (hostname !== null && (tailnet?.hostNames().includes(hostname) ?? false)) || isHostAllowed(host, allowedHosts, machineName);
+  };
   app.addHook('onRequest', async (request, reply) => {
-    if (isHostAllowed(request.headers.host, allowedHosts, machineName)) return;
+    if (await isAllowed(request)) return;
     dropUpgradeAfterResponse(request, reply);
     throw new AppError(403, 'HOST_FORBIDDEN', 'The host of the request is not allowed. Further names can be allowed via ALLOWED_HOSTS or in the web interface under System > Network & Access.');
   });

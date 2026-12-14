@@ -21,6 +21,7 @@ const AccountPage = lazy(() => import('./pages/Account').then((module) => ({ def
 const GamesPage = lazy(() => import('./pages/Games').then((module) => ({ default: module.GamesPage })));
 const ImportWizard = lazy(() => import('./pages/ImportWizard').then((module) => ({ default: module.ImportWizard })));
 const SystemPage = lazy(() => import('./pages/System').then((module) => ({ default: module.SystemPage })));
+const InvitePage = lazy(() => import('./pages/Invite').then((module) => ({ default: module.InvitePage })));
 const UsagePage = lazy(() => import('./pages/Usage').then((module) => ({ default: module.UsagePage })));
 
 function Routes(): ReactNode {
@@ -80,6 +81,7 @@ function Route(): ReactNode {
       return <ImportWizard key={visit} />;
     case 'server':
       return <ServerPage id={route.id} tab={route.tab} />;
+    case 'invite':
     case 'not-found':
       return <NotFound />;
   }
@@ -88,11 +90,20 @@ function Route(): ReactNode {
 function Gate(): ReactNode {
   const { phase, role, error, checkSession } = useAuth();
   const { t } = useI18n();
+  const { route } = useRouter();
 
   useEffect(() => {
     if (phase === 'login') document.title = t.login.documentTitle;
   }, [phase, t]);
 
+  // before the sign-in: an invited friend has no account yet
+  if (route.name === 'invite') {
+    return (
+      <LazyBoundary loadingClassName="justify-center">
+        <InvitePage />
+      </LazyBoundary>
+    );
+  }
   if (phase === 'loading') return <LoadingBlock label={t.shell.starting} className="justify-center" />;
   if (phase === 'error') {
     return (

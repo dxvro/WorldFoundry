@@ -22,13 +22,13 @@ export interface Member {
 export type MemberView = AccountView;
 
 // letters, digits, space, dot, dash and underscore; what a friend would type as their name
-const nameField = z
+export const nameField = z
   .string()
   .trim()
   .min(2)
   .max(32)
   .regex(/^[\p{L}\p{N} ._-]+$/u, 'Letters, digits, spaces, dots, dashes and underscores only.');
-const serversField = z.array(z.string().min(1).max(64)).max(200).nullable();
+export const serversField = z.array(z.string().min(1).max(64)).max(200).nullable();
 
 export const CreateMemberSchema = z.object({ name: nameField, password: z.string().max(500), role: z.enum(MEMBER_ROLES), servers: serversField.default(null) }).strict();
 export const UpdateMemberSchema = z
@@ -42,7 +42,7 @@ export type UpdateMemberInput = z.infer<typeof UpdateMemberSchema>;
 
 export const nameKeyOf = (name: string): string => name.trim().toLocaleLowerCase('en-US');
 
-function parseServers(value: string | null): string[] | null {
+export function parseServers(value: string | null): string[] | null {
   if (value === null) return null;
   try {
     const parsed: unknown = JSON.parse(value);
@@ -64,7 +64,7 @@ export const toMemberView = (row: UserRow): MemberView => ({
   lastLoginAt: row.lastLoginAt?.getTime() ?? null,
 });
 
-const weak = (password: string): void => {
+export const assertStrongPassword = (password: string): void => {
   const problem = validateNewPassword(password);
   if (problem !== null) throw new AppError(422, 'PASSWORD_TOO_WEAK', problem);
 };
@@ -101,7 +101,7 @@ export class UserStore {
   }
 
   async create(input: CreateMemberInput): Promise<MemberView> {
-    weak(input.password);
+    assertStrongPassword(input.password);
     await this.assertNameFree(input.name);
     const now = new Date(this.now());
     const row: UserRow = {
@@ -122,7 +122,7 @@ export class UserStore {
   async update(id: string, input: UpdateMemberInput): Promise<MemberView> {
     await this.row(id);
     if (input.name !== undefined) await this.assertNameFree(input.name, id);
-    if (input.password !== undefined) weak(input.password);
+    if (input.password !== undefined) assertStrongPassword(input.password);
     const passwordHash = input.password === undefined ? undefined : await hashPassword(input.password, this.cost);
     await this.db.transaction((tx) =>
       tx

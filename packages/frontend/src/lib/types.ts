@@ -1,5 +1,9 @@
 import type {
   AccountView,
+  InviteCreated,
+  InvitePreview,
+  InviteView,
+  TailscaleState,
   SessionView,
   BackupTargetView,
   DatabaseBackupInfo,
@@ -62,6 +66,10 @@ import type {
 
 export type {
   AccountView,
+  InviteCreated,
+  InvitePreview,
+  InviteView,
+  TailscaleState,
   SessionView,
   BackupTargetView,
   DatabaseBackupInfo,

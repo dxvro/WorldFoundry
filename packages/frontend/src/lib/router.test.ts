@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SYSTEM_TABS, parseRoute, serverPath, systemPath } from './router';
+import { SYSTEM_TABS, invitePath, parseRoute, serverPath, systemPath } from './router';
 
 describe('parseRoute', () => {
   it('knows the screens', () => {
@@ -16,6 +16,11 @@ describe('parseRoute', () => {
     expect(parseRoute('/servers/abc/world')).toEqual({ name: 'server', id: 'abc', tab: 'world' });
     expect(parseRoute('/servers/abc/players/')).toEqual({ name: 'server', id: 'abc', tab: 'players' });
     expect(parseRoute('/servers/abc/backups')).toEqual({ name: 'server', id: 'abc', tab: 'backups' });
+  });
+
+  it('knows the page behind an invitation link', () => {
+    expect(parseRoute('/invite')).toEqual({ name: 'invite' });
+    expect(invitePath('abc')).toBe('/invite#abc');
   });
 
   it('rejects everything else', () => {

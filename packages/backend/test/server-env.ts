@@ -174,6 +174,8 @@ export interface EnvOptions {
   authOptions?: ServiceOptions['authOptions'];
   // options of the self-update service (fake GitHub, keys, install mode, timings)
   update?: ServiceOptions['update'];
+  // a fake tailscale program; without one it counts as not installed
+  tailscale?: ServiceOptions['tailscale'];
   // runs after the database exists and before the application is built, e.g. to seed servers for the boot sequence
   prepare?: (context: { t: TestDb; config: AppConfig }) => Promise<void>;
 }
@@ -234,6 +236,7 @@ export class ServerEnv {
       ...(options.limiter === undefined ? {} : { limiter: options.limiter }),
       ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
       ...(options.idleNow === undefined ? {} : { idleNow: options.idleNow }),
+      tailscale: { run: async () => ({ code: null, stdout: '', stderr: '', missing: true }), username: () => 'tester', ...options.tailscale },
       totalMemoryMb: () => options.totalMemoryMb ?? 16_384,
       timings: {
         closeGraceMs: 300,
@@ -245,6 +248,7 @@ export class ServerEnv {
         idleCheckMs: options.idleCheckMs ?? 0,
         ...(options.countQueryTimeoutMs === undefined ? {} : { countQueryTimeoutMs: options.countQueryTimeoutMs }),
         modUpdateCheckMs: 0,
+        tailscaleCheckMs: 0,
         ...(options.installerTimeoutMs === undefined ? {} : { installerTimeoutMs: options.installerTimeoutMs }),
         ...(options.startWarningMs === undefined ? {} : { startWarningMs: options.startWarningMs }),
         ...(options.crashRestartDelaysMs === undefined ? {} : { crashRestartDelaysMs: options.crashRestartDelaysMs }),

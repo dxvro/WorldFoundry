@@ -28,6 +28,7 @@ import { usage } from './usage';
 import { hosted } from './hosted';
 import { guest } from './guest';
 import { accounts, activity } from './accounts';
+import { friends } from './friends';
 
 export const en = {
   common,
@@ -36,6 +37,7 @@ export const en = {
   guest,
   accounts,
   activity,
+  friends,
   errors,
   system,
   overview,

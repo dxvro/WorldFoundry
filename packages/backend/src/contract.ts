@@ -311,6 +311,54 @@ export interface AccountView {
   lastLoginAt: number | null;
 }
 
+// GET /api/auth/invites: an invitation that was not used yet. The link itself is shown only once, when it is made.
+export interface InviteView {
+  id: string;
+  name: string;
+  role: 'operator' | 'guest';
+  servers: string[] | null;
+  createdAt: number;
+  expiresAt: number;
+}
+
+// POST /api/auth/invites: the token belongs behind <address>/invite#
+export interface InviteCreated {
+  invite: InviteView;
+  token: string;
+}
+
+// POST /api/auth/invites/check: what the invited friend sees before choosing a password
+export interface InvitePreview {
+  name: string;
+  role: 'operator' | 'guest';
+  expiresAt: number;
+}
+
+// GET /api/system/tailscale: the connection for friends
+export interface TailscaleState {
+  // missing: no program found; stopped: its service does not answer; signed-out, needs-approval, off (tailscale down),
+  // starting; running: connected
+  status: 'missing' | 'stopped' | 'signed-out' | 'needs-approval' | 'off' | 'starting' | 'running';
+  version: string | null;
+  // name of this machine in the tailnet, without a dot at the end; null: not known (yet)
+  dnsName: string | null;
+  // how friends this machine was shared with open WorldFoundry: by name first, then by address. Empty while
+  // Tailscale does not run or WorldFoundry does not listen there.
+  urls: string[];
+  // the user account that needs the right to change Tailscale (Linux); null: not needed here
+  operatorUser: string | null;
+  // the port of the web interface, for limiting what shared friends reach
+  port: number;
+  publicLink: {
+    on: boolean;
+    url: string | null;
+    // what has to be set up before the link can be switched on
+    missing: Array<'password' | 'two-step'>;
+    // Tailscale asks the owner to allow Funnel on this page first; only in the answer to switching it on
+    approvalUrl: string | null;
+  };
+}
+
 // GET /api/activity: who did what and when
 export interface ActivityEntry {
   id: number;

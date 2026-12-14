@@ -7,8 +7,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { PasswordSection } from '../components/PasswordSettings';
 import { TwoStepSection } from '../components/TwoStepSettings';
 import { SessionsSection } from '../components/SessionsSettings';
-import { GuestSection } from '../components/GuestSettings';
-import { AccountsSection } from '../components/AccountSettings';
+import { FriendsSettings } from '../components/FriendsSettings';
 import { ActivitySection } from '../components/ActivityLog';
 import { SandboxSection } from '../components/SandboxSettings';
 import { BackupTargetSection } from '../components/BackupTargetSettings';
@@ -230,11 +229,11 @@ export function SystemPage({ tab }: { tab: SystemTab }): ReactNode {
 
         {authRequired ? <SessionsSection /> : null}
 
-        <GuestSection />
-
-        <AccountsSection />
-
         <SandboxSection />
+      </Panel>
+
+      <Panel id="friends" tab={tab}>
+        <FriendsSettings />
       </Panel>
 
       <Panel id="backups" tab={tab}>

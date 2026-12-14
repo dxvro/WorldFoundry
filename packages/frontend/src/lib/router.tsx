@@ -8,7 +8,7 @@ export const SCROLL_ID = 'app-scroll';
 export const SERVER_TABS = ['overview', 'console', 'config', 'files', 'workshop', 'ficsit', 'thunderstore', 'world', 'players', 'mods', 'store', 'backups'] as const;
 export type ServerTab = (typeof SERVER_TABS)[number];
 
-export const SYSTEM_TABS = ['general', 'access', 'backups', 'integrations', 'activity'] as const;
+export const SYSTEM_TABS = ['general', 'access', 'friends', 'backups', 'integrations', 'activity'] as const;
 export type SystemTab = (typeof SYSTEM_TABS)[number];
 
 export type Route =
@@ -19,6 +19,8 @@ export type Route =
   | { name: 'system'; tab: SystemTab }
   | { name: 'usage' }
   | { name: 'new-world' }
+  // the page behind an invitation link; its token is in the part after #
+  | { name: 'invite' }
   | { name: 'server'; id: string; tab: ServerTab }
   | { name: 'not-found' };
 
@@ -31,6 +33,7 @@ export function parseRoute(pathname: string): Route {
   // an unknown part (an address of another version) opens the first one
   if (parts.length <= 2 && parts[0] === 'system') return { name: 'system', tab: SYSTEM_TABS.find((tab) => tab === parts[1]) ?? 'general' };
   if (parts.length === 1 && parts[0] === 'usage') return { name: 'usage' };
+  if (parts.length === 1 && parts[0] === 'invite') return { name: 'invite' };
   if (parts.length === 1 && parts[0] === 'games') return { name: 'games' };
   if (parts.length === 2 && parts[0] === 'new' && parts[1] === 'world') return { name: 'new-world' };
   if (parts.length === 2 && parts[0] === 'new' && parts[1] !== undefined && isGameId(parts[1])) return { name: 'new-game', game: parts[1] };
@@ -48,6 +51,8 @@ export function parseRoute(pathname: string): Route {
 }
 
 export const serverPath = (id: string, tab: ServerTab = 'overview'): string => `/servers/${encodeURIComponent(id)}${tab === 'overview' ? '' : `/${tab}`}`;
+
+export const invitePath = (token: string): string => `/invite#${token}`;
 
 export const systemPath = (tab: SystemTab = 'general'): string => (tab === 'general' ? '/system' : `/system/${tab}`);
 

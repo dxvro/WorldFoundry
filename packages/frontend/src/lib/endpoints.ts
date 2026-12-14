@@ -4,6 +4,10 @@ import type {
   LogFileInfo,
   LogFileText,
   AccountView,
+  InviteCreated,
+  InvitePreview,
+  InviteView,
+  TailscaleState,
   SessionView,
   BackupTargetView,
   DatabaseBackupInfo,
@@ -119,6 +123,15 @@ export const authApi = {
   createUser: (input: AccountInput): Promise<AccountView> => request('/api/auth/users', { method: 'POST', body: input }),
   updateUser: (id: string, input: Partial<AccountInput>): Promise<AccountView> => request(`/api/auth/users/${enc(id)}`, { method: 'PATCH', body: input }),
   deleteUser: (id: string): Promise<void> => request(`/api/auth/users/${enc(id)}`, { method: 'DELETE' }),
+  // ends every session of an account
+  signOutUser: (id: string): Promise<{ ended: number }> => request(`/api/auth/users/${enc(id)}/logout`, { method: 'POST' }),
+  // invitation links for friends (owner only); the link is in the answer to creating one and nowhere else
+  invites: (signal?: AbortSignal): Promise<InviteView[]> => request('/api/auth/invites', signal === undefined ? {} : { signal }),
+  createInvite: (input: InviteInput): Promise<InviteCreated> => request('/api/auth/invites', { method: 'POST', body: input }),
+  removeInvite: (id: string): Promise<void> => request(`/api/auth/invites/${enc(id)}`, { method: 'DELETE' }),
+  // the page behind the link, without a sign-in
+  checkInvite: (token: string, signal?: AbortSignal): Promise<InvitePreview> => request('/api/auth/invites/check', { method: 'POST', body: { token }, ...(signal === undefined ? {} : { signal }) }),
+  acceptInvite: (token: string, password: string): Promise<AuthStatus> => request('/api/auth/invites/accept', { method: 'POST', body: { token, password } }),
   // the signed-in account changes its own password
   changeOwnPassword: (input: { currentPassword: string; newPassword: string }): Promise<AuthStatus> => request('/api/auth/me/password', { method: 'POST', body: input }),
   guestServers: (signal?: AbortSignal): Promise<{ servers: GuestServerView[] }> => request('/api/guest/servers', signal === undefined ? {} : { signal }),
@@ -141,6 +154,18 @@ export interface GuestAccess {
   // false without a login: guests need a password of the owner first
   available: boolean;
 }
+
+export interface InviteInput {
+  name: string;
+  role: 'operator' | 'guest';
+  servers: string[] | null;
+  hours: number;
+}
+
+export const tailscaleApi = {
+  state: (signal?: AbortSignal): Promise<TailscaleState> => request('/api/system/tailscale', signal === undefined ? {} : { signal }),
+  setPublicLink: (enabled: boolean): Promise<TailscaleState> => request('/api/system/tailscale/public-link', { method: 'PUT', body: { enabled } }),
+};
 
 export const networkApi = {
   state: (signal?: AbortSignal): Promise<NetworkState> => request('/api/system/network', signal === undefined ? {} : { signal }),

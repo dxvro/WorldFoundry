@@ -32,6 +32,7 @@ Optional, through environment variables or a configuration file (template: `.env
 | `MODRINTH_USER_AGENT`  | `WorldFoundry/<version>`        | User agent for Modrinth and loader requests (do not enter personal data)                  |
 | `AUTH_TOKEN`           | (empty = a password is created)  | Access token, at least 8 characters. Enables the login for the whole API. At the same time the first password of the web interface and the machine access (`Authorization: Bearer`) for scripts and the update service, see [Password](#web-interface-password) |
 | `RCLONE_PATH`          | (empty = `rclone` from `PATH`)   | The rclone program for [backup copies](#backup-copies-nas-or-cloud) to cloud storage. The remotes come from rclone's configuration of the account WorldFoundry runs under |
+| `TAILSCALE_PATH`       | (empty = `tailscale` from `PATH`) | The tailscale program for [connecting friends](#friends-outside-the-home-network). On Windows the folder of its installer is searched as well |
 | `STEAMCMD_PATH`        | (empty = download into data)     | Existing SteamCMD for Steam game servers (Project Zomboid). Without it SteamCMD is downloaded from Valve into `<DATA_DIR>/steamcmd` |
 | `ALLOWED_ORIGINS`      | (empty)                          | Comma-separated additional origins (the Vite dev proxy needs no entry)                    |
 | `TRUST_PROXY`          | (empty)                          | Comma-separated addresses of reverse proxies (IPs, CIDR ranges, or `loopback`) whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed; see [HTTPS](#https-with-a-reverse-proxy) |
@@ -165,11 +166,11 @@ If the port is already in use at start (and no fallback is possible), start abor
 
 ## Guest access
 
-Friends can get a second password under **System > Guest access** (or an account of their own, see [Accounts for friends](#accounts-for-friends)). Someone who signs in with it sees only a list of the servers with their state, the number of players and the address, and can start, stop and restart them. Every other part of the API answers `403 GUEST_FORBIDDEN`: no settings, files, console, backups, mods or passwords. Guest access needs a login of the owner (a token or a password); a new guest password signs out every guest, and **Turn guest access off** makes the guest password stop working. To reach WorldFoundry from outside the home network, see [HTTPS with a reverse proxy](#https-with-a-reverse-proxy).
+Friends can get a second password under **System > Friends > Guest access** (or an account of their own, see [Accounts for friends](#accounts-for-friends)). Someone who signs in with it sees only a list of the servers with their state, the number of players and the address, and can start, stop and restart them. Every other part of the API answers `403 GUEST_FORBIDDEN`: no settings, files, console, backups, mods or passwords. Guest access needs a login of the owner (a token or a password); a new guest password signs out every guest, and **Turn guest access off** makes the guest password stop working. To reach WorldFoundry from outside the home network, see [Friends outside the home network](#friends-outside-the-home-network).
 
 ## Accounts for friends
 
-Instead of one shared guest password, every friend can get an account of their own under **System > Accounts for friends**: a name, a password and a role. They sign in with their name and password (the name field of the sign-in page stays empty for the owner and the guest password).
+Instead of one shared guest password, every friend can get an account of their own under **System > Friends**: a name, a password and a role. They sign in with their name and password (the name field of the sign-in page stays empty for the owner and the guest password).
 
 - **Operator**: manages servers: console, settings, server properties, mods, backups, players, worlds, in-place version changes. Operators cannot create (or copy) or delete servers, change the network, notifications, CurseForge key or updates of WorldFoundry, see or change accounts, or sign other people out. The **System** page becomes an **Account** page with their own password and the activity of their servers.
 - **Guest**: like the guest password (start, stop and restart), but with a name of its own.
@@ -180,15 +181,61 @@ Each account sees either every server (also ones created later) or only the serv
 
 The **Activity** section on the System page lists who signed in (and failed sign-ins with the address and the name tried) and every change made through the web interface or the API, with the account that made it, for 90 days. Operators see only entries that belong to their servers on their Account page (never global entries such as sign-ins, account changes or system settings), even when they have access to every server.
 
+### Invitation links
+
+**System > Friends > Invite a friend** makes a link (with a QR code). You choose the name, the role, the servers and how long the link works (1 to 30 days); your friend opens it, chooses a password of their own and is signed in. Nobody but them knows the password.
+
+- After 10 wrong links within 5 minutes, the IP address has to wait (`429 TOO_MANY_ATTEMPTS`); signing in is not affected.
+- A link works once. It is shown only when it is made: WorldFoundry stores a SHA-256 of it, not the link. Whoever has the link gets the account, so send it to your friend only. Open invitations are listed and can be taken back.
+- The secret part stands behind the `#` of the address, so it reaches no log of a server or proxy on the way.
+- The link starts with the address your friend uses. WorldFoundry offers those it knows: the public link, the Tailscale name, your public address (**System > Network and access**) or the address in the home network. A link with a home network address does not work from elsewhere.
+
 ## Access from outside the home network
 
 Pick one of these, from the safest to the most open. In every case: set your own password first, give each friend an account (see [Accounts for friends](#accounts-for-friends)) instead of sharing yours, switch on **two-step login** under System (a code of an authenticator app after your password), and never forward the web port of WorldFoundry (3000) in the router.
 
-1. **A VPN into the home network (recommended).** With [Tailscale](https://tailscale.com/) (free for personal use) or a WireGuard server (many routers, such as a FRITZ!Box, have one built in), friends join your private network and open WorldFoundry under its LAN or Tailscale address, as if they were at home. Nothing is open to the internet; the VPN does the encryption. For Tailscale: install it on the WorldFoundry computer and on the friend's device, share the machine with them in the Tailscale admin page, and add the Tailscale name to `ALLOWED_HOSTS` if they use it instead of the IP address (for example `ALLOWED_HOSTS=worldfoundry.tail1234.ts.net`).
+1. **A VPN into the home network (recommended).** With [Tailscale](https://tailscale.com/) (free for personal use) or a WireGuard server (many routers, such as a FRITZ!Box, have one built in), friends join your private network and open WorldFoundry under its LAN or Tailscale address, as if they were at home. Nothing is open to the internet; the VPN does the encryption. **System > Friends** guides you through it with Tailscale, see [the next section](#friends-outside-the-home-network).
 2. **HTTPS through a reverse proxy.** WorldFoundry stays on the home network and a proxy such as Caddy answers on port 443 with a certificate; only 443 (and 80 for the certificate) is forwarded in the router. Anyone on the internet can reach the sign-in page, which is protected by the password rules, the limit of 5 wrong sign-ins per 5 minutes and address, and the activity log of failed sign-ins. See the next section.
 3. **A tunnel** (for example Cloudflare Tunnel) works like the reverse proxy without opening a port in the router; set `TRUST_PROXY` to the address the tunnel connects from (usually `loopback`) and the public name in `ALLOWED_HOSTS`.
 
 Game ports (Minecraft 25565 and so on) are separate: forward them in the router for the games friends should join, or let them join over the VPN too.
+
+## Friends outside the home network
+
+**System > Friends** connects friends with [Tailscale](https://tailscale.com/) in one of two ways. WorldFoundry uses the installed `tailscale` program; it neither installs it nor signs in. Once, on the machine WorldFoundry runs on (Linux; on Windows use the [installer](https://tailscale.com/download)):
+
+```
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+```
+
+### Share the machine (web interface and games)
+
+1. Open [Machines](https://login.tailscale.com/admin/machines) in Tailscale, choose **Share** in the menu of the machine and send your friend the link. They accept it with a Tailscale account of their own and install Tailscale on their device.
+2. Send them an [invitation link](#invitation-links) with the Tailscale address. WorldFoundry accepts its own Tailscale name without an entry in `ALLOWED_HOSTS`.
+3. In a game they connect to the Tailscale name or address of the machine (`100.x.y.z`) and the port of the server.
+
+A shared machine is reachable on **all** its ports, SSH included, unless the access rules of your Tailscale network say otherwise. Limit friends to what they need under **Access controls**: the default rule allows everything to everyone, so narrow it to your own people and add one for shared friends, with the port of WorldFoundry and those of your game servers:
+
+```
+"grants": [
+  { "src": ["autogroup:member"], "dst": ["*"], "ip": ["*"] },
+  { "src": ["autogroup:shared"], "dst": ["*"], "ip": ["tcp:3000", "tcp:25565"] }
+]
+```
+
+### Public link (web interface only)
+
+The public link ([Tailscale Funnel](https://tailscale.com/kb/1223/funnel)) makes WorldFoundry reachable for everyone at `https://<machine>.<network>.ts.net`, with a certificate and without an open port in the router. Friends need no program and no Tailscale account. It does not carry game traffic. It is off by default.
+
+- It needs your own password **and** two-step login. If either goes away later, WorldFoundry refuses visitors from the internet at once and takes the link back within a minute.
+- It needs Tailscale 1.74 or newer, and WorldFoundry must listen on all addresses or on `127.0.0.1`.
+- On Linux, WorldFoundry may change Tailscale only after you allow it once: `sudo tailscale set --operator=worldfoundry` (the account WorldFoundry runs under; the web interface shows the exact command). This account can then change all Tailscale settings of the machine.
+- Tailscale asks once for your permission in the browser; the web interface shows the link.
+- While it is on, WorldFoundry takes the address of a visitor and HTTPS from Tailscale on the same machine, without `TRUST_PROXY`. The limit of wrong sign-ins therefore counts per visitor. Other programs on this machine could claim an address the same way.
+- The access token (`AUTH_TOKEN`) is not accepted as `Authorization: Bearer` over Tailscale Funnel, also not through a Funnel you set up yourself. Without any login, WorldFoundry answers no visitor from there.
+- Accounts of friends have a password only, no two-step login. Give the operator role with care, and switch the link off when nobody needs it.
+- Forwardings you made with `tailscale serve` or `tailscale funnel` yourself stay untouched; WorldFoundry takes the first free port of 443, 8443 and 10000.
 
 ## HTTPS with a reverse proxy
 
@@ -215,9 +262,9 @@ ALLOWED_HOSTS=worldfoundry.example.org
 
 ## Security
 
-- **Host check (DNS rebinding):** Every request, also `GET` and WebSocket setup, needs a `Host` header with an IP address (IPv4/IPv6), `localhost`, `*.localhost`, the computer name (case-insensitive, also with `.local`, `.lan`, `.home`, `.home.arpa` or `.fritz.box`) or an entry from `ALLOWED_HOSTS`. Otherwise the API answers `403 HOST_FORBIDDEN`, likewise for a missing `Host`. This prevents a web page with redirected DNS resolution from reaching the API in the browser of a LAN user. The Vite dev proxy over `localhost` is allowed. Anyone who reaches the interface under a name of their own enters it in `ALLOWED_HOSTS`.
+- **Host check (DNS rebinding):** Every request, also `GET` and WebSocket setup, needs a `Host` header with an IP address (IPv4/IPv6), `localhost`, `*.localhost`, the computer name (case-insensitive, also with `.local`, `.lan`, `.home`, `.home.arpa` or `.fritz.box`) the name of this machine in Tailscale, or an entry from `ALLOWED_HOSTS`. Otherwise the API answers `403 HOST_FORBIDDEN`, likewise for a missing `Host`. This prevents a web page with redirected DNS resolution from reaching the API in the browser of a LAN user. The Vite dev proxy over `localhost` is allowed. Anyone who reaches the interface under a name of their own enters it in `ALLOWED_HOSTS`.
 - **Origin check:** For all requests except `GET`/`HEAD` and for every WebSocket setup, an existing `Origin` header must match the `Host` of the request, otherwise `403 ORIGIN_FORBIDDEN`. This prevents a foreign web page from controlling the server in the browser of a LAN user. Requests without `Origin` (curl, scripts) are allowed.
-- **Login (optional):** With `AUTH_TOKEN`, every route except `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login` and `POST /api/auth/logout` requires a login through `Authorization: Bearer <token>` or through an HttpOnly/SameSite=Strict cookie. `POST /api/auth/login` with `{ "token": "..." }` opens a session and sets its cookie (a random value; the database keeps only its SHA-256). A session ends after 30 days without use, with `POST /api/auth/logout` (for good, also for a copy of the cookie), with `POST /api/auth/logout-all` (every browser; **System > Password > Sign out on all devices**) and with every change of the password or the token. WebSockets use the same cookie or the bearer header. The token is compared in constant time. If a password is set in the web interface, it applies instead of the token for `POST /api/auth/login` (hash: scrypt, see [Password](#web-interface-password)); the bearer access with the token remains. After 5 wrong logins within 5 minutes, the IP address is blocked with `429 TOO_MANY_ATTEMPTS`. Without HTTPS the token is transmitted unencrypted on the LAN; the login protects against random access, not against eavesdroppers on the network. For HTTPS see [HTTPS with a reverse proxy](#https-with-a-reverse-proxy). Without a login, `/api/health` returns only `status` and `database`.
+- **Login (optional):** With `AUTH_TOKEN`, every route except `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login`, `POST /api/auth/logout` and the two routes behind an [invitation link](#invitation-links) requires a login through `Authorization: Bearer <token>` or through an HttpOnly/SameSite=Strict cookie. `POST /api/auth/login` with `{ "token": "..." }` opens a session and sets its cookie (a random value; the database keeps only its SHA-256). A session ends after 30 days without use, with `POST /api/auth/logout` (for good, also for a copy of the cookie), with `POST /api/auth/logout-all` (every browser; **System > Password > Sign out on all devices**) and with every change of the password or the token. WebSockets use the same cookie or the bearer header. The token is compared in constant time. If a password is set in the web interface, it applies instead of the token for `POST /api/auth/login` (hash: scrypt, see [Password](#web-interface-password)); the bearer access with the token remains. After 5 wrong logins within 5 minutes, the IP address is blocked with `429 TOO_MANY_ATTEMPTS`. Without HTTPS the token is transmitted unencrypted on the LAN; the login protects against random access, not against eavesdroppers on the network. For HTTPS see [HTTPS with a reverse proxy](#https-with-a-reverse-proxy). Without a login, `/api/health` returns only `status` and `database`.
 - The Java path of a server must point to a file named `java` or `java.exe` and answer `-version` (`422 JAVA_INVALID`), but it is executed. Whoever signs in as the owner can therefore start programs; operators cannot change the Java path, the JVM options or upload mod files of their own.
 
 ## Memory and CPU limits per server

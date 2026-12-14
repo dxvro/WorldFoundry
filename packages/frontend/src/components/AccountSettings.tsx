@@ -1,4 +1,4 @@
-import { Pencil, Plus, Trash2, UserRound } from 'lucide-react';
+import { LogOut, Pencil, Plus, Trash2, UserRound } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n';
@@ -7,31 +7,16 @@ import { formatDateTime } from '../lib/format';
 import type { AccountView } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
 import { useLive } from '../live/LiveProvider';
+import { AccessFields, isAccessComplete } from './AccountAccess';
 import { Dialog } from './Dialog';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section } from './ui';
 
-type Role = AccountInput['role'];
-
-interface Draft {
-  name: string;
-  password: string;
-  role: Role;
-  // null: every server
-  servers: string[] | null;
-}
-
-const EMPTY: Draft = { name: '', password: '', role: 'operator', servers: null };
+const EMPTY: AccountInput = { name: '', password: '', role: 'operator', servers: null };
 
 // The form of the dialog: name, password, role and the servers the account may use
-function AccountForm({ draft, onChange, editing }: { draft: Draft; onChange: (draft: Draft) => void; editing: boolean }): ReactNode {
+function AccountForm({ draft, onChange, editing }: { draft: AccountInput; onChange: (draft: AccountInput) => void; editing: boolean }): ReactNode {
   const { t } = useI18n();
   const a = t.accounts;
-  const { state } = useLive();
-  const servers = state.servers ?? [];
-  const toggleServer = (id: string, on: boolean): void => {
-    const list = draft.servers ?? [];
-    onChange({ ...draft, servers: on ? [...list, id] : list.filter((entry) => entry !== id) });
-  };
   return (
     <div className="space-y-4">
       <Field label={a.name} hint={a.nameHint}>
@@ -61,46 +46,12 @@ function AccountForm({ draft, onChange, editing }: { draft: Draft; onChange: (dr
           />
         )}
       </Field>
-      <fieldset className="space-y-2">
-        <legend className="label">{a.role}</legend>
-        {(['operator', 'guest'] as const).map((role) => (
-          <label key={role} className="flex cursor-pointer items-start gap-2">
-            <input type="radio" name="account-role" className="mt-1" checked={draft.role === role} onChange={() => onChange({ ...draft, role })} />
-            <span>
-              <span className="font-medium">{a.roles[role]}</span>
-              <span className="hint block">{a.roleHints[role]}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      <fieldset className="space-y-2">
-        <legend className="label">{a.servers}</legend>
-        <label className="flex cursor-pointer items-center gap-2">
-          <input type="radio" name="account-scope" checked={draft.servers === null} onChange={() => onChange({ ...draft, servers: null })} />
-          {a.allServers}
-        </label>
-        <label className="flex cursor-pointer items-center gap-2">
-          <input type="radio" name="account-scope" checked={draft.servers !== null} onChange={() => onChange({ ...draft, servers: draft.servers ?? [] })} />
-          {a.someServers}
-        </label>
-        {draft.servers === null ? null : servers.length === 0 ? (
-          <p className="hint pl-6">{a.noServersYet}</p>
-        ) : (
-          <div className="grid gap-1 pl-6 sm:grid-cols-2">
-            {servers.map((server) => (
-              <label key={server.id} className="flex cursor-pointer items-center gap-2">
-                <input type="checkbox" checked={draft.servers?.includes(server.id) === true} onChange={(event) => toggleServer(server.id, event.target.checked)} />
-                <span className="truncate">{server.name}</span>
-              </label>
-            ))}
-          </div>
-        )}
-      </fieldset>
+      <AccessFields value={draft} onChange={(access) => onChange({ ...draft, ...access })} />
     </div>
   );
 }
 
-// System > Accounts: the owner creates, changes and deletes the accounts of friends
+// System > Friends: the owner creates, changes and deletes the accounts of friends
 export function AccountsSection(): ReactNode {
   const { t } = useI18n();
   const a = t.accounts;
@@ -108,7 +59,7 @@ export function AccountsSection(): ReactNode {
   const { state } = useLive();
   const query = useQuery((signal) => authApi.users(signal), [], authRequired);
   const [editing, setEditing] = useState<AccountView | 'new' | null>(null);
-  const [draft, setDraft] = useState<Draft>(EMPTY);
+  const [draft, setDraft] = useState<AccountInput>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -167,6 +118,20 @@ export function AccountsSection(): ReactNode {
     }
   };
 
+  const signOut = async (account: AccountView): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await authApi.signOutUser(account.id);
+      setMessage(a.signedOut(account.name));
+    } catch (cause) {
+      setError(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const list = query.data;
   return (
     <Section
@@ -208,6 +173,7 @@ export function AccountsSection(): ReactNode {
                     </p>
                   </div>
                   <Button size="sm" variant="ghost" iconOnly icon={Pencil} aria-label={a.edit(account.name)} onClick={() => open(account)} />
+                  <Button size="sm" variant="ghost" iconOnly icon={LogOut} disabled={busy} aria-label={a.signOut(account.name)} title={a.signOut(account.name)} onClick={() => void signOut(account)} />
                   <Button size="sm" variant="danger" iconOnly icon={Trash2} aria-label={a.remove(account.name)} onClick={() => setRemoving(account)} />
                 </li>
               ))}
@@ -230,7 +196,7 @@ export function AccountsSection(): ReactNode {
               type="submit"
               variant="primary"
               loading={busy}
-              disabled={draft.name.trim().length < 2 || (editing === 'new' && draft.password === '') || (draft.servers !== null && draft.servers.length === 0)}
+              disabled={draft.name.trim().length < 2 || (editing === 'new' && draft.password === '') || !isAccessComplete(draft)}
             >
               {editing === 'new' ? a.create : a.save}
             </Button>

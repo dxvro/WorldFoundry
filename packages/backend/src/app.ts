@@ -1,4 +1,5 @@
 import { collectRoutes, registerOpenApiRoute } from './http/openapi.js';
+import { compile as compileTrust } from '@fastify/proxy-addr';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { AppConfig } from './config/env.js';
 import type { Db } from './db/client.js';
@@ -12,6 +13,8 @@ import { registerBackupRoutes } from './http/routes/backups.js';
 import { registerGameRoutes } from './http/routes/games.js';
 import { registerGameFeatureGuard } from './http/game-features.js';
 import { registerHealthRoutes } from './http/routes/health.js';
+import { registerInviteRoutes } from './http/routes/invites.js';
+import { registerTailscaleRoutes } from './http/routes/tailscale.js';
 import { registerJavaRoutes } from './http/routes/java.js';
 import { registerModRoutes } from './http/routes/mods.js';
 import { registerModpackRoutes } from './http/routes/modpacks.js';
@@ -59,6 +62,10 @@ export interface BuildAppOptions extends Omit<ServiceOptions, 'logger'> {
 
 export function buildApp(options: BuildAppOptions): FastifyInstance {
   const { db, config, logStream, ...serviceOptions } = options;
+  // Proxies whose X-Forwarded-For/-Proto are believed: those of TRUST_PROXY, and Tailscale on this machine while the
+  // public link is open. The services exist only after the application, and no request arrives before them.
+  const configuredProxy = config.trustProxy === undefined || config.trustProxy.length === 0 ? null : compileTrust(config.trustProxy);
+  let tailscaleProxy: (address: string) => boolean = () => false;
   const app = Fastify({
     logger: {
       level: config.logLevel,
@@ -67,13 +74,14 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     },
     forceCloseConnections: true,
     // behind a reverse proxy (HTTPS): the client address for the login limit and the protocol for the Secure cookie
-    ...(config.trustProxy === undefined || config.trustProxy.length === 0 ? {} : { trustProxy: config.trustProxy }),
+    trustProxy: (address, hop) => configuredProxy?.(address, hop) === true || (hop === 0 && tailscaleProxy(address)),
     // A world upload of 50 GB or more runs for hours: neither the whole request (Node's default is 5 minutes, Fastify's
     // 0) nor an idle-looking socket may be cut off. Pinned here so a changed default cannot silently break big imports.
     requestTimeout: 0,
     connectionTimeout: 0,
   });
   const services = createServices({ ...serviceOptions, db, config, logger: app.log });
+  tailscaleProxy = (address) => services.tailscale.trustsProxy(address);
   const context: AppContext = { db, config, version: readVersion(), services };
 
   // clients send POSTs without a body but with Content-Type: application/json; that must not be a 400
@@ -106,7 +114,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerApiCompression(app);
   const frontend = config.frontendDir === undefined ? null : registerFrontend(app, config.frontendDir);
   app.setNotFoundHandler(frontend === null ? notFoundHandler : frontend.notFound);
-  registerHostGuard(app, config.allowedHosts);
+  registerHostGuard(app, config.allowedHosts, services.tailscale);
   registerOriginGuard(app, config.allowedOrigins);
   registerAuth(app, services.auth, { users: services.users, activity: services.activity, bus: services.bus });
   const sockets = registerWebSocketRoutes(app, context, options.timings?.wsHeartbeatMs);
@@ -119,6 +127,8 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerGameRoutes(app);
   registerSystemRoutes(app, context);
   registerNetworkRoutes(app, context);
+  registerTailscaleRoutes(app, services.tailscale);
+  registerInviteRoutes(app, services);
   registerNotificationRoutes(app, services.notify);
   registerUpdateRoutes(app, context);
   registerJavaRoutes(app, context);
@@ -159,6 +169,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     await recover('Incomplete Java runtimes were removed', () => services.java.cleanup());
     await recover('Interrupted backups were marked as failed', () => services.backups.recoverInterrupted());
     await services.auth.refresh();
+    await services.tailscale.load();
     await recover('Old activity entries were removed', () => services.activity.prune());
     await recover('Leftovers of world export and import could not be cleaned up', async () => {
       await services.exports.recoverInterrupted();
@@ -174,6 +185,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     services.idleStop.start();
     services.modWatch.start();
     services.usage.start();
+    services.tailscale.start();
     services.notify.start();
     void services.update.start().catch((error: unknown) => app.log.error({ err: error }, 'Starting the update check failed'));
     // after a deliberate restart (network settings) the servers that ran before come back once the autostart is through
@@ -198,6 +210,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     services.usage.stop();
     await services.usage.flush();
     services.notify.stop();
+    services.tailscale.stop();
     services.update.stop();
     await services.manager.shutdown(config.stopTimeoutMs + 15_000);
     await services.clones.shutdown();

@@ -289,11 +289,13 @@ describe('system page', () => {
 
   it('does not request accounts when login is disabled, and loads them when login is required', async () => {
     setup(updateState());
-    window.history.replaceState(null, '', '/system/access');
+    window.history.replaceState(null, '', '/system/friends');
     const { unmount } = render(<App />);
     await waitFor(() => expect(FakeSocket.instances.length).toBeGreaterThan(0));
     act(() => FakeSocket.last.open());
-    expect(await screen.findByText('Accounts need a login first: set your own password above.')).toBeInTheDocument();
+    // invitations and accounts both need it
+    expect(await screen.findAllByText('Accounts need a login first: set your own password under Network and access.')).toHaveLength(2);
+    expect(api.callsTo('GET /api/auth/invites')).toHaveLength(0);
     expect(api.callsTo('GET /api/auth/users')).toHaveLength(0);
     unmount();
 

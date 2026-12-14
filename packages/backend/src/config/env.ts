@@ -72,6 +72,7 @@ const envSchema = z.object({
   MODRINTH_USER_AGENT: z.preprocess(nonEmpty, z.string().min(3).max(200).optional()),
   STEAMCMD_PATH: z.preprocess(nonEmpty, z.string().min(1).max(1024).optional()),
   RCLONE_PATH: z.preprocess(nonEmpty, z.string().min(1).max(1024).optional()),
+  TAILSCALE_PATH: z.preprocess(nonEmpty, z.string().min(1).max(1024).optional()),
   AUTH_TOKEN: z.preprocess(nonEmpty, z.string().min(8, 'at least 8 characters').max(200).optional()),
   ALLOWED_ORIGINS: z.preprocess(nonEmpty, z.string().optional()),
   ALLOWED_HOSTS: z.preprocess(nonEmpty, z.string().optional()),
@@ -111,6 +112,8 @@ export interface AppConfig {
   steamcmdPath?: string;
   // the rclone program for copies of the backups to cloud storage; default: rclone from PATH
   rclonePath?: string;
+  // the tailscale program for connecting friends; default: tailscale from PATH or where its installer puts it
+  tailscalePath?: string;
   allowedOrigins: string[];
   allowedHosts: string[];
   stopTimeoutMs: number;
@@ -205,6 +208,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env, options: Loa
     ...(env.AUTH_TOKEN === undefined ? {} : { authToken: env.AUTH_TOKEN }),
     ...(env.STEAMCMD_PATH === undefined ? {} : { steamcmdPath: path.resolve(home, env.STEAMCMD_PATH) }),
     ...(env.RCLONE_PATH === undefined ? {} : { rclonePath: env.RCLONE_PATH.includes('/') || env.RCLONE_PATH.includes('\\') ? path.resolve(home, env.RCLONE_PATH) : env.RCLONE_PATH }),
+    ...(env.TAILSCALE_PATH === undefined ? {} : { tailscalePath: env.TAILSCALE_PATH.includes('/') || env.TAILSCALE_PATH.includes('\\') ? path.resolve(home, env.TAILSCALE_PATH) : env.TAILSCALE_PATH }),
     allowedOrigins: parseOrigins(env.ALLOWED_ORIGINS),
     allowedHosts: parseHosts(env.ALLOWED_HOSTS),
     ...(env.TRUST_PROXY === undefined ? {} : { trustProxy: env.TRUST_PROXY.split(',').map((entry) => entry.trim()).filter((entry) => entry !== '') }),

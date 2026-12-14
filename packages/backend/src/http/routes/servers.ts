@@ -86,6 +86,7 @@ export function registerServerRoutes(app: FastifyInstance, { services, config }:
     }
     await servers.remove(serverId, backups);
     await services.users.forgetServer(serverId);
+    await services.invites.forgetServer(serverId);
     await services.notify.forgetServer(serverId);
     await services.auth.reloadMembers();
     return { deleted: true };

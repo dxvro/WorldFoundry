@@ -213,6 +213,23 @@ export const users = sqliteTable(
   (t) => [uniqueIndex('users_name_key_idx').on(t.nameKey)],
 );
 
+// Invitations for friends: whoever opens the link chooses a password and gets an account with this name, role and
+// server list. The id of the link is stored as a hash only; a used invitation is deleted.
+export const invites = sqliteTable(
+  'invites',
+  {
+    id: text('id').primaryKey(),
+    tokenHash: text('token_hash').notNull(),
+    name: text('name').notNull(),
+    nameKey: text('name_key').notNull(),
+    role: text('role', { enum: MEMBER_ROLES }).notNull(),
+    servers: text('servers'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (t) => [uniqueIndex('invites_token_hash_idx').on(t.tokenHash), uniqueIndex('invites_name_key_idx').on(t.nameKey)],
+);
+
 // Who did what: sign-ins and every change made through the API. Kept for ACTIVITY_KEEP_DAYS.
 export const activity = sqliteTable(
   'activity',
@@ -259,6 +276,7 @@ export type NewModUpdateLogEntry = typeof modUpdateLog.$inferInsert;
 export type Backup = typeof backups.$inferSelect;
 export type NewBackup = typeof backups.$inferInsert;
 export type UserRow = typeof users.$inferSelect;
+export type InviteRow = typeof invites.$inferSelect;
 export type ActivityRow = typeof activity.$inferSelect;
 export type UpdateHistoryRow = typeof updateHistory.$inferSelect;
 export type NewUpdateHistoryRow = typeof updateHistory.$inferInsert;

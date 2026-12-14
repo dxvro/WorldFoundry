@@ -84,6 +84,23 @@ export const errors = {
     ACCOUNT_PASSWORD_SAME: 'The password of an account must differ from the owner password.',
     USER_NAME_TAKEN: 'An account with this name already exists.',
     USER_NOT_FOUND: 'The account was not found. It may have been deleted.',
+    INVITE_INVALID: 'This invitation has expired, was already used or was taken back. Ask for a new one.',
+    INVITE_NOT_FOUND: 'The invitation was not found. It may have been used or taken back.',
+    INVITE_EXISTS: 'There is already an open invitation with this name. Take it back first.',
+    INVITE_LIMIT: 'Too many invitations are open. Take back those you no longer need.',
+    TAILSCALE_OPERATOR: (p: Details) => {
+      const command = text(opt(p, 'command'));
+      return `WorldFoundry may not change Tailscale yet.${command === undefined ? '' : ` Allow it once on this machine, then try again: ${command}`}`;
+    },
+    TAILSCALE_FAILED: (p: Details) => {
+      const detail = text(opt(p, 'detail'));
+      return detail === undefined ? 'Tailscale did not do what was asked.' : `Tailscale did not do what was asked: ${detail}`;
+    },
+    TAILSCALE_NOT_RUNNING: 'Tailscale is not connected on this machine.',
+    TAILSCALE_OUTDATED: (p: Details) => `The public link needs Tailscale ${p.minimum} or newer. Please update Tailscale.`,
+    PUBLIC_LINK_NEEDS_LOGIN: 'A public link needs your own password and two-step login. Set up both first.',
+    PUBLIC_LINK_ADDRESS: 'WorldFoundry listens on one network address only. Choose all addresses under Network and access first.',
+    PUBLIC_LINK_PORTS_TAKEN: 'Tailscale already uses all ports for public links on this machine for something else.',
     GUEST_NEEDS_LOGIN: 'Guests need a login: set a password for WorldFoundry first.',
     GUEST_PASSWORD_SAME: 'The guest password must differ from your own password.',
     BACKUP_WORLD_BUSY: 'The game kept writing its save files during the backup. Please try again in a few minutes.',
@@ -101,7 +118,7 @@ export const errors = {
     INVALID_RESPONSE: 'The response of the server is unreadable.',
     UNAUTHORIZED: 'Sign-in required. Please sign in.',
     INVALID_TOKEN: 'The password or access token is invalid.',
-    TOO_MANY_ATTEMPTS: (p: Details) => `Too many failed sign-in attempts. Please try again in ${seconds(p)} seconds.`,
+    TOO_MANY_ATTEMPTS: (p: Details) => `Too many failed attempts. Please try again in ${seconds(p)} seconds.`,
     CURRENT_PASSWORD_WRONG: 'The current password is wrong.',
     PASSWORD_UNCHANGED: 'The new password must differ from the current one.',
     PASSWORD_TOO_WEAK: 'The new password does not meet the requirements (length and at least four different characters).',

@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n';
 import { mockApi } from '../test/mockApi';
 import { qrPath } from './QrCode';
-import { TwoStepSection, type QrLoader } from './TwoStepSettings';
+import type { QrLoader } from './LazyQrCode';
+import { TwoStepSection } from './TwoStepSettings';
 
 const SECRET = 'JBSWY3DPEHPK3PXP';
 const URI = `otpauth://totp/WorldFoundry:owner?secret=${SECRET}&issuer=WorldFoundry`;
