@@ -349,6 +349,17 @@ export interface TailscaleState {
   operatorUser: string | null;
   // the port of the web interface, for limiting what shared friends reach
   port: number;
+  // setting Tailscale up from the web interface (POST /api/system/tailscale/setup)
+  setup: {
+    // whether this installation can do it (Linux, installed with install.sh); otherwise the owner does it by hand
+    available: boolean;
+    // what is being done right now
+    step: 'start' | 'install' | 'connect' | null;
+    // where the owner signs this machine in to Tailscale
+    loginUrl: string | null;
+    // the step that failed last (DOWNLOAD, INSTALL, START, CONNECT, SILENT, TIMEOUT, INTERNAL) and what was reported
+    error: { code: string; detail: string } | null;
+  };
   publicLink: {
     on: boolean;
     url: string | null;

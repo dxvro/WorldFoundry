@@ -15,7 +15,7 @@ import { ModpackUpdateSchema } from '../modpacks/update.js';
 import { GuestPasswordSchema, LoginSchema, OwnPasswordSchema, TotpDisableSchema, TotpEnableSchema, TotpSetupSchema, PasswordChangeSchema, PUBLIC_ROUTES, SESSION_COOKIE } from './auth.js';
 import { CreateMemberSchema, UpdateMemberSchema } from '../auth/users.js';
 import { AcceptInviteSchema, CheckInviteSchema, CreateInviteSchema } from '../auth/invites.js';
-import { PublicLinkSchema } from './routes/tailscale.js';
+import { PublicLinkSchema, TailscaleSetupSchema } from './routes/tailscale.js';
 import { permits, type Principal } from './permissions.js';
 import { FetchCopySchema, FetchDatabaseSchema } from '../backups/copies.js';
 import { BackupTargetSchema } from '../backups/offsite.js';
@@ -61,6 +61,7 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'POST /api/auth/invites': CreateInviteSchema,
   'POST /api/auth/invites/check': CheckInviteSchema,
   'POST /api/auth/invites/accept': AcceptInviteSchema,
+  'POST /api/system/tailscale/setup': TailscaleSetupSchema,
   'PUT /api/system/tailscale/public-link': PublicLinkSchema,
   'PUT /api/system/sandbox': SandboxSchema,
   'PUT /api/system/backup-target': BackupTargetSchema,

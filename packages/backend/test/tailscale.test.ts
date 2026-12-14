@@ -1,6 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ActivityPage, AuthStatus, InviteCreated, SessionView, TailscaleState } from '../src/contract.js';
 import { TotpStore, stepAt, totpCode } from '../src/auth/totp.js';
+import { HelperError, fileHelper, findTailscaleHelper, type HelperRequest, type TailscaleHelper } from '../src/network/tailscale-helper.js';
 import { KEY_PUBLIC_LINK, TailscaleService, realTailscale, tailscaleCandidates } from '../src/network/tailscale.js';
 import { SettingsStore } from '../src/settings/store.js';
 import { FakeTailscale } from './fake-tailscale.js';
@@ -26,7 +31,7 @@ describe('tailscale', () => {
   });
 
   const create = async (options: EnvOptions = {}): Promise<void> => {
-    env = await ServerEnv.create({ authToken: TOKEN, ...options, config: { host: '0.0.0.0', ...options.config }, tailscale: { run: ts.run } });
+    env = await ServerEnv.create({ authToken: TOKEN, ...options, config: { host: '0.0.0.0', ...options.config }, tailscale: { run: ts.run, ...options.tailscale } });
   };
   const twoStep = async (): Promise<string> => {
     await env.call('POST', '/api/auth/password', { currentPassword: TOKEN, newPassword: PASSWORD }, owner);
@@ -56,6 +61,7 @@ describe('tailscale', () => {
       urls: [`http://${NAME}:3999`, 'http://100.101.102.103:3999'],
       operatorUser: OPERATOR,
       port: 3999,
+      setup: { available: false, step: null, loginUrl: null, error: null },
       publicLink: { on: false, url: null, missing: ['password', 'two-step'], approvalUrl: null },
     });
     for (const [backend, status] of [['NeedsLogin', 'signed-out'], ['NeedsMachineAuth', 'needs-approval'], ['Stopped', 'off'], ['Starting', 'starting'], ['NoState', 'starting']] as const) {
@@ -261,7 +267,7 @@ describe('tailscale', () => {
       if (broken) throw new Error('database is locked');
       return read<T>(key);
     };
-    const next = new TailscaleService({ settings, run: ts.run, lock: env.services.lock, listening: () => ({ host: '0.0.0.0', port: 3999 }), login: () => ({ password: true, twoStep: true }) });
+    const next = new TailscaleService({ settings, run: ts.run, lock: env.services.lock, listening: () => ({ host: '0.0.0.0', port: 3999 }), login: () => ({ enabled: true, password: true, twoStep: true }) });
     await next.load();
     expect(next.linkOpen).toBe(false);
     broken = false;
@@ -277,13 +283,139 @@ describe('tailscale', () => {
       run: ts.run,
       lock: env.services.lock,
       listening: () => ({ host: '0.0.0.0', port: 3999 }),
-      login: () => ({ password: true, twoStep: true }),
+      login: () => ({ enabled: true, password: true, twoStep: true }),
     });
     expect(next.linkOpen).toBe(false);
     await next.load();
     await next.check();
     expect(next.linkOpen).toBe(true);
     expect(next.hostNames()).toEqual([NAME, 'foundry']);
+  });
+});
+
+describe('setting Tailscale up', () => {
+  const SETUP = '/api/system/tailscale/setup';
+  let env: ServerEnv;
+  let ts: FakeTailscale;
+  let asked: HelperRequest[];
+  afterEach(async () => {
+    await env.close();
+  });
+  const state = async (): Promise<TailscaleState> => (await env.call<TailscaleState>('GET', '/api/system/tailscale', undefined, owner)).body;
+  const create = async (run: TailscaleHelper['run'], authToken: string | null = TOKEN): Promise<void> => {
+    ts = new FakeTailscale();
+    asked = [];
+    const helper: TailscaleHelper = {
+      run: async (request, options) => {
+        asked.push(request);
+        return run(request, options);
+      },
+    };
+    env = await ServerEnv.create({ ...(authToken === null ? {} : { authToken }), config: { host: '0.0.0.0' }, tailscale: { run: ts.run, helper } });
+  };
+
+  it('installs and connects in the background and names the address for signing in', async () => {
+    let finish = (): void => undefined;
+    const waiting = new Promise<void>((resolve) => (finish = resolve));
+    await create(async (_request, { onStep }) => {
+      onStep?.('install');
+      await waiting;
+      ts.installed = true;
+      ts.backendState = 'NeedsLogin';
+      return { code: null, stdout: '', stderr: '\nTo authenticate, visit:\n\n\thttps://login.tailscale.com/a/abc123\n\n' };
+    });
+    ts.installed = false;
+    expect((await state()).setup).toEqual({ available: true, step: null, loginUrl: null, error: null });
+    expect((await env.call('POST', SETUP, {}, owner)).status).toBe(400);
+    expect((await env.call('POST', SETUP, { confirm: true }, owner)).status).toBe(202);
+    await expect.poll(async () => (await state()).setup.step).toBe('install');
+    // a second click does not start a second installation
+    expect((await env.call('POST', SETUP, { confirm: true }, owner)).status).toBe(202);
+    finish();
+    await expect.poll(async () => (await state()).setup).toEqual({ available: true, step: null, loginUrl: 'https://login.tailscale.com/a/abc123', error: null });
+    expect(asked).toEqual([{ action: 'setup' }]);
+    ts.backendState = 'Running';
+    expect(await state()).toMatchObject({ status: 'running', setup: { loginUrl: null } });
+    await expect.poll(async () => (await env.call<ActivityPage>('GET', '/api/activity', undefined, owner)).body.entries.map((entry) => entry.action)).toContain('tailscale.setup');
+  });
+
+  it('tells which step failed, and can be tried again', async () => {
+    await create(async () => {
+      throw new HelperError('INSTALL', 'E: Could not get lock');
+    });
+    await env.call('POST', SETUP, { confirm: true }, owner);
+    await expect.poll(async () => (await state()).setup).toEqual({ available: true, step: null, loginUrl: null, error: { code: 'INSTALL', detail: 'E: Could not get lock' } });
+    await env.call('POST', SETUP, { confirm: true }, owner);
+    await expect.poll(() => asked.length).toBe(2);
+  });
+
+  it('needs a login, and an installation that can do it', async () => {
+    await create(async () => ({ code: 0, stdout: '', stderr: '' }), null);
+    expect((await env.call('POST', SETUP, { confirm: true })).body).toMatchObject({ error: { code: 'TAILSCALE_SETUP_NEEDS_LOGIN' } });
+    expect(asked).toEqual([]);
+    await env.close();
+    env = await ServerEnv.create({ authToken: TOKEN });
+    expect((await env.call('POST', SETUP, { confirm: true }, owner)).body).toMatchObject({ error: { code: 'TAILSCALE_SETUP_UNAVAILABLE' } });
+  });
+
+  it('switches the public link through the helper when the account may not change Tailscale', async () => {
+    await create(async (request) => {
+      if (request.action === 'setup') throw new Error('not asked for');
+      ts.operator = true;
+      const result = await ts.run(request.action === 'funnel-on' ? ['funnel', '--bg', `--https=${request.httpsPort}`, `http://127.0.0.1:${request.targetPort}`] : ['funnel', `--https=${request.httpsPort}`, 'off'], { timeoutMs: 1000 });
+      ts.operator = false;
+      return result;
+    });
+    ts.operator = false;
+    await env.call('POST', '/api/auth/password', { currentPassword: TOKEN, newPassword: PASSWORD }, owner);
+    const secret = (await env.call<{ secret: string }>('POST', '/api/auth/totp/setup', { currentPassword: PASSWORD }, owner)).body.secret;
+    await env.call('POST', '/api/auth/totp/enable', { code: totpAt(secret, Date.now()) }, owner);
+    const on = await env.call<TailscaleState>('PUT', LINK, { enabled: true }, owner);
+    expect(on.body.publicLink).toMatchObject({ on: true, url: `https://${NAME}` });
+    expect((await env.call<TailscaleState>('PUT', LINK, { enabled: false }, owner)).body.publicLink.on).toBe(false);
+    expect(ts.serve?.Web).toEqual({});
+    expect(asked).toEqual([{ action: 'funnel-on', httpsPort: 443, targetPort: 3999 }, { action: 'funnel-off', httpsPort: 443 }]);
+  });
+});
+
+describe('the files shared with the helper', () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), 'wf-tailscale-'));
+    await mkdir(path.join(dir, 'request'));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+  const request = path.join('request', 'tailscale.json');
+
+  it('takes the answer to its own request only', async () => {
+    const steps: string[] = [];
+    const answer = fileHelper(dir, { pollMs: 10 }).run({ action: 'funnel-off', httpsPort: 8443 }, { timeoutMs: 10_000, onStep: (step) => steps.push(step) });
+    await expect.poll(() => existsSync(path.join(dir, request))).toBe(true);
+    const sent = JSON.parse(await readFile(path.join(dir, request), 'utf8')) as { id: string };
+    expect(sent).toEqual({ schema: 1, id: expect.any(String), action: 'funnel-off', httpsPort: 8443 });
+    const reply = (body: object): Promise<void> => writeFile(path.join(dir, 'tailscale-status.json'), JSON.stringify({ schema: 1, updatedAt: 1, ...body }));
+    await reply({ id: 'another', state: 'done', code: 1, stdout: '', stderr: 'old' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await reply({ id: sent.id, state: 'running', step: 'start' });
+    await expect.poll(() => steps).toEqual(['start']);
+    await reply({ id: sent.id, state: 'done', code: 0, stdout: 'ok', stderr: '' });
+    expect(await answer).toEqual({ code: 0, stdout: 'ok', stderr: '' });
+  });
+
+  it('takes the request back when nobody answers', async () => {
+    await expect(fileHelper(dir, { pollMs: 10, pickupMs: 50 }).run({ action: 'setup' }, { timeoutMs: 10_000 })).rejects.toMatchObject({ code: 'SILENT' });
+    expect(existsSync(path.join(dir, request))).toBe(false);
+  });
+
+  it('is offered only where install.sh put the helper', async () => {
+    expect(findTailscaleHelper(dir, dir, 'linux')).toBeNull();
+    await mkdir(path.join(dir, 'tools'));
+    await writeFile(path.join(dir, 'tools', 'tailscale-setup.mjs'), '');
+    expect(findTailscaleHelper(dir, dir, 'linux')).not.toBeNull();
+    expect(findTailscaleHelper(dir, dir, 'win32')).toBeNull();
+    expect(findTailscaleHelper(undefined, dir, 'linux')).toBeNull();
   });
 });
 

@@ -20,6 +20,8 @@ UPDATE_ROOT=/var/lib/worldfoundry-update
 UNIT_FILE=/etc/systemd/system/worldfoundry.service
 UPDATE_UNIT_FILE=/etc/systemd/system/worldfoundry-update.service
 UPDATE_PATH_FILE=/etc/systemd/system/worldfoundry-update.path
+TAILSCALE_UNIT_FILE=/etc/systemd/system/worldfoundry-tailscale.service
+TAILSCALE_PATH_FILE=/etc/systemd/system/worldfoundry-tailscale.path
 CLI_LINK=/usr/local/bin/worldfoundry
 SERVICE_USER=worldfoundry
 # Default port ranges of the games (see installer/windows/worldfoundry.iss): Minecraft, Satisfactory, Terraria and
@@ -104,7 +106,7 @@ if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ]; then die "Invalid port: $PORT"; f
 [ "$(uname -s)" = "Linux" ] || die "This package is for Linux only."
 command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] ||
   die "systemd is required (systemctl not found or not active). Alternative: start the application by hand with node/node app/backend/dist/index.js."
-for required in node/node app/backend/dist/index.js app/frontend/dist/index.html tools/setup-config.mjs tools/lan.mjs tools/updater.mjs tools/update-keys.json worldfoundry worldfoundry.service worldfoundry-update.service worldfoundry-update.path version.json; do
+for required in node/node app/backend/dist/index.js app/frontend/dist/index.html tools/setup-config.mjs tools/lan.mjs tools/updater.mjs tools/update-keys.json tools/tailscale-setup.mjs worldfoundry worldfoundry.service worldfoundry-update.service worldfoundry-update.path worldfoundry-tailscale.service worldfoundry-tailscale.path version.json; do
   [ -e "$SRC/$required" ] || die "The package is incomplete ($required is missing). Extract the archive again."
 done
 
@@ -213,7 +215,7 @@ staging="$INSTALL_DIR.new"
 rm -rf "$staging" "$INSTALL_DIR.old"
 mkdir -p "$staging"
 cp -R "$SRC/node" "$SRC/app" "$SRC/tools" "$staging/"
-for file in VERSION version.json LICENSE.txt THIRD-PARTY-NOTICES.txt README.txt uninstall.sh worldfoundry worldfoundry.service worldfoundry-update.service worldfoundry-update.path; do
+for file in VERSION version.json LICENSE.txt THIRD-PARTY-NOTICES.txt README.txt uninstall.sh worldfoundry worldfoundry.service worldfoundry-update.service worldfoundry-update.path worldfoundry-tailscale.service worldfoundry-tailscale.path; do
   [ -f "$SRC/$file" ] && cp "$SRC/$file" "$staging/$file"
 done
 chown -R root:root "$staging"
@@ -255,11 +257,14 @@ fi
 install -m 0644 -o root -g root "$INSTALL_DIR/worldfoundry.service" "$UNIT_FILE"
 install -m 0644 -o root -g root "$INSTALL_DIR/worldfoundry-update.service" "$UPDATE_UNIT_FILE"
 install -m 0644 -o root -g root "$INSTALL_DIR/worldfoundry-update.path" "$UPDATE_PATH_FILE"
+install -m 0644 -o root -g root "$INSTALL_DIR/worldfoundry-tailscale.service" "$TAILSCALE_UNIT_FILE"
+install -m 0644 -o root -g root "$INSTALL_DIR/worldfoundry-tailscale.path" "$TAILSCALE_PATH_FILE"
 systemctl daemon-reload
 systemctl enable worldfoundry.service >/dev/null 2>&1
 # The path trigger is already running when this script was started by the updater itself: do not restart it
 systemctl enable worldfoundry-update.path >/dev/null 2>&1
 systemctl start worldfoundry-update.path >/dev/null 2>&1 || warn "The update trigger worldfoundry-update.path could not be started."
+systemctl enable --now worldfoundry-tailscale.path >/dev/null 2>&1 || warn "The trigger worldfoundry-tailscale.path could not be started; Tailscale has to be set up by hand."
 
 configured_port="$(sed -n "s/^PORT=['\"]\{0,1\}\([0-9]\{1,5\}\).*/\1/p" "$CONF_FILE" | head -n 1)"
 [ -n "$configured_port" ] || configured_port=3000

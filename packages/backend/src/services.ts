@@ -36,6 +36,7 @@ import { ArkModsService } from './games/ark/mods.js';
 import { FicsitClient, FicsitService, type FicsitApi } from './games/satisfactory/ficsit.js';
 import { VRisingAdapter } from './games/vrising/adapter.js';
 import { InviteStore } from './auth/invites.js';
+import { findTailscaleHelper, type TailscaleHelper } from './network/tailscale-helper.js';
 import { TailscaleService, realTailscale, tailscaleCandidates, type TailscaleRunner } from './network/tailscale.js';
 import { UsageMonitor, defaultSources } from './system/usage.js';
 import { UsageHistory } from './system/usage-history.js';
@@ -69,6 +70,7 @@ import { realSpawner, type ProcessSpawner } from './process/spawner.js';
 import { PlayersService, type PlayersOverrides } from './players/service.js';
 import { PropertiesService } from './properties/service.js';
 import { ServerService } from './servers/service.js';
+import { installRootOf } from './update/environment.js';
 import { UpdateService, type UpdateServiceOptions } from './update/service.js';
 import { backups as backupsTable, servers as serversTable } from './db/schema.js';
 import { eq } from 'drizzle-orm';
@@ -141,8 +143,8 @@ export interface ServiceOptions {
   update?: Partial<Omit<UpdateServiceOptions, 'db' | 'config' | 'bus' | 'manager' | 'logger'>>;
   // network settings: the config-file values (defaults) and replacements for tests
   network?: { defaults?: NetworkDefaults; interfaces?: () => Interfaces; hostname?: () => string };
-  // tests: a fake tailscale program
-  tailscale?: { run?: TailscaleRunner; username?: () => string };
+  // tests: a fake tailscale program and helper
+  tailscale?: { run?: TailscaleRunner; helper?: TailscaleHelper | null; username?: () => string };
   // ends the process for a deliberate restart (absent for embedders and tests: no restart from the UI)
   restart?: { exit?: (code: number) => void; delayMs?: number };
   authOptions?: { cost?: ScryptCost; refreshMs?: number; now?: () => number; limiter?: LoginLimiter };
@@ -641,7 +643,8 @@ export function createServices(options: ServiceOptions): Services {
     run: options.tailscale?.run ?? realTailscale(tailscaleCandidates(config.tailscalePath, options.platform)),
     lock,
     listening: () => ({ host: network.activeHost, port: network.activePort }),
-    login: () => ({ password: auth.credential === 'password', twoStep: auth.totpEnabled }),
+    helper: options.tailscale?.helper ?? findTailscaleHelper(config.updateDir, installRootOf(), options.platform),
+    login: () => ({ enabled: auth.enabled, password: auth.credential === 'password', twoStep: auth.totpEnabled }),
     refreshLogin: () => auth.refreshIfStale(),
     activity,
     logger,

@@ -145,11 +145,12 @@ async function copyPlatformFiles(outDir, target) {
     await cp(path.join(dir, 'WinSW-LICENSE.txt'), path.join(outDir, 'tools', 'LICENSE-WinSW.txt'));
   } else {
     const dir = path.join(ROOT, 'installer', 'linux');
-    for (const name of ['install.sh', 'uninstall.sh', 'worldfoundry', 'worldfoundry.service', 'worldfoundry-update.service', 'worldfoundry-update.path', 'README.txt']) {
+    for (const name of ['install.sh', 'uninstall.sh', 'worldfoundry', 'worldfoundry.service', 'worldfoundry-update.service', 'worldfoundry-update.path', 'worldfoundry-tailscale.service', 'worldfoundry-tailscale.path', 'README.txt']) {
       // Shell scripts must have LF line endings, even if the checkout on Windows produced CRLF
       const text = (await readFile(path.join(dir, name), 'utf8')).replace(/\r\n/g, '\n');
       await writeFile(path.join(outDir, name), name === 'worldfoundry.service' ? unitForTarget(text, target) : text);
     }
+    await cp(path.join(dir, 'tailscale-setup.mjs'), path.join(outDir, 'tools', 'tailscale-setup.mjs'));
   }
 }
 

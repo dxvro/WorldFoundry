@@ -27,7 +27,7 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 dump() {
   printf '\n--- Diagnostics ---\n'
-  sudo journalctl -u worldfoundry -u worldfoundry-update --no-pager -n 120 2>/dev/null || true
+  sudo journalctl -u worldfoundry -u worldfoundry-update -u worldfoundry-tailscale --no-pager -n 120 2>/dev/null || true
   sudo cat /var/lib/worldfoundry-update/status.json 2>/dev/null || true
   sudo tail -n 60 /var/lib/worldfoundry-update/updater.log 2>/dev/null || true
   ls -la /var/lib/worldfoundry-update /var/lib/worldfoundry-update/request 2>/dev/null || true
@@ -151,10 +151,27 @@ test "$(cat /opt/worldfoundry/VERSION)" = "$NEXT"
 systemctl is-active worldfoundry worldfoundry-update.path
 state | jq -r '.history[0].message' | grep -q "$NEXT"
 
+log "Tailscale: the helper refuses other requests, and installs the real Tailscale"
+systemctl is-active worldfoundry-tailscale.path
+sudo -u worldfoundry sh -c 'cd /var/lib/worldfoundry-update/request && echo "{\"schema\":1,\"id\":\"0b7f7c8e-1111-4222-8333-444455556666\",\"action\":\"setup\",\"args\":[\"--ssh\"]}" > t.tmp && mv t.tmp tailscale.json'
+wait_for "Removal of the invalid request" 30 sudo test ! -e /var/lib/worldfoundry-update/request/tailscale.json
+test ! -e /var/lib/worldfoundry-update/tailscale-status.json
+tailscale_state() { call "$BASE/api/system/tailscale"; }
+tailscale_is() { tailscale_state | jq -e "$1"; }
+tailscale_is '.status == "missing" and .setup.available' >/dev/null
+call -X POST "$BASE/api/system/tailscale/setup" -d '{"confirm":true}' | jq -e '.setup.step != null' >/dev/null
+wait_for "End of the Tailscale setup" 600 tailscale_is '.setup.step == null'
+tailscale_state | jq '{status, version, error: .setup.error, login: (.setup.loginUrl != null)}'
+# the runner never signs in: the address for it is where this ends
+tailscale_is '.status == "signed-out" and .setup.error == null and (.setup.loginUrl | startswith("https://login.tailscale.com/"))' >/dev/null
+test "$(sudo stat -c '%U:%G %a' /var/lib/worldfoundry-update/tailscale-status.json)" = "root:worldfoundry 640"
+test -z "$(sudo tailscale debug prefs | jq -r '.OperatorUser // empty')"
+
 log "Uninstall keeps the data"
 sudo /opt/worldfoundry/uninstall.sh
 test -d /var/lib/worldfoundry
 test ! -e /opt/worldfoundry
 test ! -e /var/lib/worldfoundry-update
 test ! -e /etc/systemd/system/worldfoundry-update.path
+test ! -e /etc/systemd/system/worldfoundry-tailscale.path
 printf '\nUpdate test on Linux passed.\n'

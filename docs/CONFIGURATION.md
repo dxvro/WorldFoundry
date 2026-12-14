@@ -202,9 +202,15 @@ Game ports (Minecraft 25565 and so on) are separate: forward them in the router 
 
 ## Friends outside the home network
 
-**System > Friends** connects friends with [Tailscale](https://tailscale.com/) in one of two ways. WorldFoundry uses the installed `tailscale` program; it neither installs it nor signs in. Once, on the machine WorldFoundry runs on (Linux; on Windows use the [installer](https://tailscale.com/download)):
+**System > Friends** connects friends with [Tailscale](https://tailscale.com/) in one of two ways. Tailscale has to run on this machine for both.
 
-```
+**On Linux, installed with `install.sh`:** **Install Tailscale** does it for you (owner only, and only with a login set up). It runs the official script `https://tailscale.com/install.sh` with root rights, starts the service and connects the machine; then you open the link it shows and sign in with your Tailscale account. Tailscale adds its own package source, so the updates of the system keep it current. Uninstalling WorldFoundry leaves Tailscale installed.
+
+WorldFoundry itself stays without rights. A small helper (`worldfoundry-tailscale.service`, root) takes exactly three requests: set Tailscale up, switch a Funnel port on for a port of this machine, and switch it off. Everything that runs as the user `worldfoundry`, also a harmful mod, could send these requests too, but nothing beyond them. To do without it: `sudo systemctl disable --now worldfoundry-tailscale.path` (an update switches it on again).
+
+**Everywhere else** (Windows, portable, from source), install it once by hand. On Linux:
+
+```bash
 curl -fsSL https://tailscale.com/install.sh | sh
 sudo tailscale up
 ```
@@ -230,7 +236,7 @@ The public link ([Tailscale Funnel](https://tailscale.com/kb/1223/funnel)) makes
 
 - It needs your own password **and** two-step login. If either goes away later, WorldFoundry refuses visitors from the internet at once and takes the link back within a minute.
 - It needs Tailscale 1.74 or newer, and WorldFoundry must listen on all addresses or on `127.0.0.1`.
-- On Linux, WorldFoundry may change Tailscale only after you allow it once: `sudo tailscale set --operator=worldfoundry` (the account WorldFoundry runs under; the web interface shows the exact command). This account can then change all Tailscale settings of the machine.
+- With `install.sh`, the helper above switches the link, and nothing has to be allowed by hand. Without it, on Linux, WorldFoundry may change Tailscale only after `sudo tailscale set --operator=<account of WorldFoundry>`. Avoid this where the helper exists: an operator may change **every** setting of Tailscale, also switch on remote access over SSH, and mods run under the same account as WorldFoundry. `sudo tailscale set --operator=` takes the right back.
 - Tailscale asks once for your permission in the browser; the web interface shows the link.
 - While it is on, WorldFoundry takes the address of a visitor and HTTPS from Tailscale on the same machine, without `TRUST_PROXY`. The limit of wrong sign-ins therefore counts per visitor. Other programs on this machine could claim an address the same way.
 - The access token (`AUTH_TOKEN`) is not accepted as `Authorization: Bearer` over Tailscale Funnel, also not through a Funnel you set up yourself. Without any login, WorldFoundry answers no visitor from there.

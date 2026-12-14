@@ -74,7 +74,7 @@ test('File names: credentials.txt and README.txt', async () => {
   assert.match(iss, /\{#StartMenuFolder\}\\Reset Password\.lnk/, 'the shortcuts are removed on uninstall');
   const install = await read('installer', 'linux', 'install.sh');
   assert.match(install, /THIRD-PARTY-NOTICES\.txt README\.txt uninstall\.sh/);
-  for (const unit of ['worldfoundry.service', 'worldfoundry-update.service', 'worldfoundry-update.path']) {
+  for (const unit of ['worldfoundry.service', 'worldfoundry-update.service', 'worldfoundry-update.path', 'worldfoundry-tailscale.service', 'worldfoundry-tailscale.path']) {
     assert.match(await read('installer', 'linux', unit), /^Documentation=file:\/\/\/opt\/worldfoundry\/README\.txt$/m, unit);
   }
   const packager = await read('scripts', 'package.mjs');

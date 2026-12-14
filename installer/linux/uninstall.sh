@@ -14,6 +14,8 @@ FIREWALL_STATE="$CONF_DIR/firewall.state"
 UNIT_FILE=/etc/systemd/system/worldfoundry.service
 UPDATE_UNIT_FILE=/etc/systemd/system/worldfoundry-update.service
 UPDATE_PATH_FILE=/etc/systemd/system/worldfoundry-update.path
+TAILSCALE_UNIT_FILE=/etc/systemd/system/worldfoundry-tailscale.service
+TAILSCALE_PATH_FILE=/etc/systemd/system/worldfoundry-tailscale.path
 UPDATE_ROOT=/var/lib/worldfoundry-update
 SERVICE_USER=worldfoundry
 
@@ -70,7 +72,9 @@ if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   systemctl disable worldfoundry.service >/dev/null 2>&1 || true
   systemctl disable --now worldfoundry-update.path >/dev/null 2>&1 || true
   systemctl stop worldfoundry-update.service >/dev/null 2>&1 || true
-  rm -f "$UNIT_FILE" "$UPDATE_UNIT_FILE" "$UPDATE_PATH_FILE"
+  systemctl disable --now worldfoundry-tailscale.path >/dev/null 2>&1 || true
+  systemctl stop worldfoundry-tailscale.service >/dev/null 2>&1 || true
+  rm -f "$UNIT_FILE" "$UPDATE_UNIT_FILE" "$UPDATE_PATH_FILE" "$TAILSCALE_UNIT_FILE" "$TAILSCALE_PATH_FILE"
   systemctl daemon-reload || true
   systemctl reset-failed worldfoundry.service >/dev/null 2>&1 || true
 fi

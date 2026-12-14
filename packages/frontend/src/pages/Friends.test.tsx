@@ -104,6 +104,41 @@ describe('the connection with Tailscale', () => {
     }
   });
 
+  it('installs Tailscale after a question and shows where to sign in', async () => {
+    const ready = { available: true, step: null, loginUrl: null, error: null };
+    let current = tailscaleFixture({ setup: ready });
+    setup();
+    api.set('GET /api/system/tailscale', () => ({ body: current }));
+    api.set('POST /api/system/tailscale/setup', () => ({ status: 202, body: (current = tailscaleFixture({ setup: { ...ready, step: 'install' } })) }));
+    const user = userEvent.setup();
+    render(<App />);
+    const part = await section('Connect with Tailscale');
+    await user.click(await within(part).findByRole('button', { name: 'Install Tailscale' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/official installation script from tailscale.com/)).toBeInTheDocument();
+    expect(api.callsTo('POST /api/system/tailscale/setup')).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Install Tailscale' }));
+    expect(await within(part).findByRole('progressbar')).toBeInTheDocument();
+    expect(api.callsTo('POST /api/system/tailscale/setup').map((call) => call.body)).toEqual([{ confirm: true }]);
+
+    // the page follows by itself
+    current = tailscaleFixture({ status: 'signed-out', setup: { ...ready, loginUrl: 'https://login.tailscale.com/a/abc' } });
+    expect(await within(part).findByRole('link', { name: 'Sign in to Tailscale' }, { timeout: 6000 })).toHaveAttribute('href', 'https://login.tailscale.com/a/abc');
+    current = tailscaleFixture({ status: 'running', setup: ready });
+    expect(await within(part).findByText('Tailscale is connected.', {}, { timeout: 6000 })).toBeInTheDocument();
+  }, 15_000);
+
+  it('names the step that failed and connects without a question', async () => {
+    setup({ status: 'off', setup: { available: true, step: null, loginUrl: null, error: { code: 'INSTALL', detail: 'E: Could not get lock' } } });
+    api.set('POST /api/system/tailscale/setup', () => ({ status: 409, body: { error: { code: 'TAILSCALE_SETUP_NEEDS_LOGIN', message: 'x' } } }));
+    render(<App />);
+    const part = await section('Connect with Tailscale');
+    expect(await within(part).findByText('E: Could not get lock')).toBeInTheDocument();
+    expect(within(part).getByText('sudo tailscale up')).toBeInTheDocument();
+    await userEvent.click(within(part).getByRole('button', { name: 'Connect Tailscale' }));
+    expect(await within(part).findByText('Set a password for WorldFoundry first.')).toBeInTheDocument();
+  });
+
   it('names the address and how to share the machine', async () => {
     setup({ status: 'running', dnsName: 'foundry.tail1.ts.net', urls: ['http://foundry.tail1.ts.net:3000'] });
     render(<App />);

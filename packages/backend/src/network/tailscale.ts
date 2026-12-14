@@ -13,10 +13,12 @@ import type { KeyedLock } from '../lib/keyed-lock.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import { childEnv } from '../process/child-env.js';
 import type { SettingsStore } from '../settings/store.js';
+import { HelperError, type HelperRequest, type TailscaleHelper } from './tailscale-helper.js';
 
 // Tailscale connects friends in two ways: the owner shares this machine with their Tailscale account (nothing to switch
 // here, only its name and addresses matter), or a public link (Tailscale Funnel) makes the web interface reachable for
-// everyone over HTTPS. WorldFoundry only talks to the installed `tailscale` program; it never installs or signs in.
+// everyone over HTTPS. WorldFoundry reads the state with the `tailscale` program. Changes go to the privileged helper of
+// the installation (tailscale-helper.ts), unless the owner gave the account of WorldFoundry the right to make them.
 
 export const KEY_PUBLIC_LINK = 'tailscale.publicLink';
 // the ports Funnel offers
@@ -28,6 +30,8 @@ export const FUNNEL_HEADER = 'tailscale-funnel-request';
 
 const STATUS_TIMEOUT_MS = 8_000;
 const CHANGE_TIMEOUT_MS = 30_000;
+// downloading and installing with the package manager, also on a slow machine
+const SETUP_TIMEOUT_MS = 20 * 60_000;
 const OUTPUT_MAX = 4 * 1024 * 1024;
 const DEFAULT_CHECK_MS = 60_000;
 // the page where the owner allows Funnel, complete once something follows it
@@ -131,17 +135,20 @@ export interface TailscaleOptions {
   // where the web interface listens
   listening: () => { host: string; port: number };
   // what protects the owner's login right now; both are needed for a public link
-  login: () => { password: boolean; twoStep: boolean };
+  login: () => { enabled: boolean; password: boolean; twoStep: boolean };
   // reads that protection again: the reset command changes it from another process
   refreshLogin?: () => Promise<void>;
   activity?: ActivityLog;
   logger?: Logger;
+  // null: this installation cannot change the system
+  helper?: TailscaleHelper | null;
   platform?: NodeJS.Platform;
   username?: () => string;
   // how often the state is checked; 0: never (tests call check())
   checkMs?: number;
 }
 
+const ACCESS_DENIED = /access denied/i;
 const loopback = (address: string | undefined): boolean => address !== undefined && (address === '::1' || /^(::ffff:)?127\./.test(address));
 const publicUrl = (link: StoredLink): string => `https://${link.host}${link.httpsPort === 443 ? '' : `:${link.httpsPort}`}`;
 const lastLines = (result: TailscaleResult): string => {
@@ -155,6 +162,7 @@ export class TailscaleService {
   private loaded = false;
   private reading: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
+  private setupState: Omit<TailscaleState['setup'], 'available'> = { step: null, loginUrl: null, error: null };
   private readonly logger: Logger;
   private readonly platform: NodeJS.Platform;
 
@@ -314,7 +322,7 @@ export class TailscaleService {
 
   private failure(result: TailscaleResult): AppError {
     const detail = lastLines(result);
-    if (/access denied/i.test(`${result.stderr}\n${result.stdout}`)) {
+    if (ACCESS_DENIED.test(`${result.stderr}\n${result.stdout}`)) {
       const user = this.operatorUser;
       const command = user === null ? null : `sudo tailscale set --operator=${user}`;
       return new AppError(409, 'TAILSCALE_OPERATOR', `WorldFoundry may not change Tailscale yet.${command === null ? '' : ` Allow it once on this machine with: ${command}`}`, undefined, command === null ? {} : { command });
@@ -334,6 +342,8 @@ export class TailscaleService {
       urls: reachable.length === 0 ? [] : [...(dnsName === null ? [] : [urlFor(dnsName, port)]), ...reachable.map((address) => urlFor(address, port))],
       operatorUser: this.operatorUser,
       port,
+      // the address for signing in is of no use any more once that happened
+      setup: { available: this.helper !== null, ...this.setupState, loginUrl: status === 'signed-out' ? this.setupState.loginUrl : null },
       publicLink: {
         on: this.linkOpen,
         url: this.linkOpen && this.stored !== null ? publicUrl(this.stored) : null,
@@ -341,6 +351,54 @@ export class TailscaleService {
         approvalUrl,
       },
     };
+  }
+
+  private get helper(): TailscaleHelper | null {
+    return this.options.helper ?? null;
+  }
+
+  // Installs Tailscale if it is missing, starts it and connects this machine. That takes minutes, so it goes on after the
+  // answer; state() tells how far it is and where the owner signs in.
+  async setup(): Promise<TailscaleState> {
+    const { helper } = this;
+    if (helper === null) throw new AppError(409, 'TAILSCALE_SETUP_UNAVAILABLE', 'This installation cannot set up Tailscale by itself. Follow the steps by hand.');
+    await this.refreshLogin();
+    // without a login everybody in the home network could connect this machine to a Tailscale network of their own
+    if (!this.options.login().enabled) throw new AppError(409, 'TAILSCALE_SETUP_NEEDS_LOGIN', 'Set a password for WorldFoundry first.');
+    if (this.setupState.step === null) {
+      this.setupState = { step: 'start', loginUrl: null, error: null };
+      void this.runSetup(helper);
+    }
+    return this.state();
+  }
+
+  private async runSetup(helper: TailscaleHelper): Promise<void> {
+    try {
+      const result = await this.options.lock.run('tailscale', () =>
+        helper.run({ action: 'setup' }, { timeoutMs: SETUP_TIMEOUT_MS, onStep: (step) => (this.setupState = { ...this.setupState, step }) }),
+      );
+      const loginUrl = APPROVAL_URL.exec(`${result.stdout}\n${result.stderr}\n`)?.[1] ?? null;
+      this.setupState = { step: null, loginUrl, error: null };
+      this.logger.info({ signIn: loginUrl !== null }, 'Tailscale was set up');
+      await this.options.activity?.record({ actorKind: 'system', action: 'tailscale.setup' });
+    } catch (error) {
+      const code = error instanceof HelperError ? error.code : 'INTERNAL';
+      const detail = (error instanceof Error ? error.message : String(error)).slice(0, 2000);
+      // the activity log failing does not undo what was set up
+      if (this.setupState.step !== null) this.setupState = { step: null, loginUrl: null, error: { code, detail } };
+      this.logger.warn({ code, detail }, 'Setting up Tailscale failed');
+    }
+  }
+
+  // A change of the forwarding: with the right of this account where the owner gave it, otherwise through the helper
+  private async change(args: readonly string[], request: HelperRequest): Promise<TailscaleResult> {
+    const result = await this.options.run(args, { timeoutMs: CHANGE_TIMEOUT_MS, until: APPROVAL_URL });
+    if (this.helper === null || !ACCESS_DENIED.test(`${result.stderr}\n${result.stdout}`)) return result;
+    try {
+      return { ...(await this.helper.run(request, { timeoutMs: 2 * CHANGE_TIMEOUT_MS })), missing: false };
+    } catch (error) {
+      return { code: null, stdout: '', stderr: error instanceof Error ? error.message : String(error), missing: false };
+    }
   }
 
   async setPublicLink(enabled: boolean): Promise<TailscaleState> {
@@ -395,7 +453,8 @@ export class TailscaleService {
   }
 
   private forward(link: StoredLink): Promise<TailscaleResult> {
-    return this.options.run(['funnel', '--bg', `--https=${link.httpsPort}`, link.target], { timeoutMs: CHANGE_TIMEOUT_MS, until: APPROVAL_URL });
+    const targetPort = Number(new URL(link.target).port || 80);
+    return this.change(['funnel', '--bg', `--https=${link.httpsPort}`, link.target], { action: 'funnel-on', httpsPort: link.httpsPort, targetPort });
   }
 
   // From here on WorldFoundry refuses visitors from the internet, whatever Tailscale answers
@@ -415,7 +474,7 @@ export class TailscaleService {
     const serve = await this.readServe();
     if (serve === null) return { code: null, stdout: '', stderr: 'Tailscale does not answer', missing: false };
     if (!this.isFunnelOn(serve, link)) return null;
-    const result = await this.options.run(['funnel', `--https=${link.httpsPort}`, 'off'], { timeoutMs: CHANGE_TIMEOUT_MS });
+    const result = await this.change(['funnel', `--https=${link.httpsPort}`, 'off'], { action: 'funnel-off', httpsPort: link.httpsPort });
     const after = await this.readServe();
     return after !== null && !this.isFunnelOn(after, link) ? null : result;
   }
