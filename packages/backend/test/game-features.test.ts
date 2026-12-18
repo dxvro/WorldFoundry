@@ -76,4 +76,39 @@ describe('starting a Windows server through Proton\'s Wine', () => {
     await launch.kill();
     expect(calls).toEqual(['wineserver -k']);
   });
+
+  it('hands Wine the vkd3d DLLs of Proton and updates a prefix that was made without them, once', async () => {
+    const { mkdtemp, mkdir, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const path = await import('node:path');
+    const { wineLaunch } = await import('../src/games/asa/proton.js');
+    const root = await mkdtemp(path.join(tmpdir(), 'wf-wine-'));
+    const lib = path.join(root, 'GE-Proton11', 'files', 'lib');
+    const server = path.join(root, 'server');
+    const steam = path.join(root, 'steamcmd');
+    const prefix = path.join(server, 'proton-prefix', 'pfx');
+    const system32 = path.join(prefix, 'drive_c', 'windows', 'system32');
+    for (const dir of [path.join(lib, 'vkd3d', 'x86_64-windows'), path.join(steam, 'linux64'), system32]) await mkdir(dir, { recursive: true });
+    for (const name of ['libvkd3d-1.dll', 'libvkd3d-shader-1.dll', 'libvkd3d-1.a']) await writeFile(path.join(lib, 'vkd3d', 'x86_64-windows', name), '');
+    await writeFile(path.join(steam, 'linux64', 'steamclient.so'), '');
+    // the prefix of an earlier version: one of the two DLLs is missing
+    await writeFile(path.join(prefix, 'system.reg'), '');
+    await writeFile(path.join(prefix, 'user.reg'), '"Graphics"="null"\n');
+    await writeFile(path.join(system32, 'libvkd3d-1.dll'), '');
+    const calls: string[] = [];
+    const dllPaths = new Set<string | undefined>();
+    const launch = wineLaunch(path.join(root, 'GE-Proton11', 'proton'), server, steam, async (command, args, env) => {
+      calls.push([path.basename(command), ...args].join(' '));
+      dllPaths.add(env['WINEDLLPATH']);
+      if (args[0] === 'wineboot') await writeFile(path.join(system32, 'libvkd3d-shader-1.dll'), '');
+    });
+    const dllPath = `${path.join(lib, 'vkd3d')}:${path.join(lib, 'wine')}`;
+    expect(launch.env['WINEDLLPATH']).toBe(dllPath);
+    await launch.prepare();
+    expect(calls).toEqual(['wine wineboot -u', 'wineserver -w', 'wineserver -w']);
+    expect([...dllPaths]).toEqual([dllPath]);
+    calls.length = 0;
+    await launch.prepare();
+    expect(calls).toEqual(['wineserver -w']);
+  });
 });

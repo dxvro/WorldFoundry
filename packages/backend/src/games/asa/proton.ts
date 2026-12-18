@@ -87,17 +87,30 @@ export const protonVersion = async (protonScript: string): Promise<string> => (a
 //
 // `proton run` starts the game through Proton's steam.exe, which waits for a Steam client and a desktop that a
 // headless server does not have: the game never gets past loading. So the server runs through Proton's own Wine
-// (files/bin/wine) directly, in a prefix of its own, with three things a machine without a screen and without Steam
-// needs:
+// (files/bin/wine) directly, in a prefix of its own, with what Proton's script and a desktop would otherwise provide:
 // - the prefix exists (wineboot --init);
 // - Wine's "null" graphics driver, so the Windows desktop starts without a display (no Xvfb needed);
 // - the Linux steamclient.so of SteamCMD in HOME/.steam/sdk64, where Proton's Steam bridge (lsteamclient) looks for
-//   it; without it the game reports "Steamworks GameServer is not initialized".
+//   it; without it the game reports "Steamworks GameServer is not initialized";
+// - WINEDLLPATH with Proton's vkd3d folder, as the proton script sets it: wined3d.dll, and with it dxgi.dll, needs the
+//   libvkd3d DLLs from there. Wine copies them into the prefix when it creates or updates it; a prefix made without
+//   them stays broken until it is updated.
 
 export const winePaths = (protonScript: string): { wine: string; wineserver: string } => {
   const bin = path.join(path.dirname(protonScript), 'files', 'bin');
   return { wine: path.join(bin, 'wine'), wineserver: path.join(bin, 'wineserver') };
 };
+
+const libDir = (protonScript: string): string => path.join(path.dirname(protonScript), 'files', 'lib');
+
+// whether a DLL of Proton's vkd3d folder is missing in the prefix
+async function lacksVkd3d(protonScript: string, prefix: string): Promise<boolean> {
+  const names = await readdir(path.join(libDir(protonScript), 'vkd3d', 'x86_64-windows')).catch(() => []);
+  for (const name of names) {
+    if (name.endsWith('.dll') && !(await exists(path.join(prefix, 'drive_c', 'windows', 'system32', name)))) return true;
+  }
+  return false;
+}
 
 export type WineRunner = (command: string, args: string[], env: Record<string, string>, timeoutMs: number, label?: string) => Promise<void>;
 
@@ -127,7 +140,8 @@ export function wineLaunch(protonScript: string, serverDir: string, steamcmdDir:
   const prefix = path.join(serverDir, 'proton-prefix', 'pfx');
   const home = path.join(serverDir, 'proton-home');
   // fixme lines are Wine's notes about unfinished functions: thousands of them, none useful in the console
-  const env = { WINEPREFIX: prefix, HOME: home, WINEDEBUG: 'fixme-all' };
+  const lib = libDir(protonScript);
+  const env = { WINEPREFIX: prefix, HOME: home, WINEDEBUG: 'fixme-all', WINEDLLPATH: `${path.join(lib, 'vkd3d')}:${path.join(lib, 'wine')}` };
   const prepare = async (wrap: CommandWrap = (line) => line): Promise<void> => {
     const runIn = (command: string, args: string[], timeoutMs: number): Promise<void> => {
       const line = wrap({ command, args, env });
@@ -149,6 +163,10 @@ export function wineLaunch(protonScript: string, serverDir: string, steamcmdDir:
     if (!(await exists(path.join(prefix, 'system.reg')))) {
       await runIn(wine, ['wineboot', '--init'], 5 * 60_000);
       // isolated, every command has its own sandbox: the next one must not use the Wine server of this one
+      await runIn(wineserver, ['-w'], 60_000);
+    } else if (await lacksVkd3d(protonScript, prefix)) {
+      // a prefix from before WINEDLLPATH was set: the update adds the DLLs and keeps the registry and the files
+      await runIn(wine, ['wineboot', '-u'], 5 * 60_000);
       await runIn(wineserver, ['-w'], 60_000);
     }
     const userReg = await readFile(path.join(prefix, 'user.reg'), 'utf8').catch(() => '');
