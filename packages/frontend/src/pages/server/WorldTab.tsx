@@ -1,6 +1,5 @@
-import { Eye, EyeOff, Plus, RotateCcw, Save, Trash2, Undo2 } from 'lucide-react';
-import { useId, useMemo, useState, type ReactNode } from 'react';
-import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section, Toggle, cx } from '../../components/ui';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Button, ErrorNotice, LoadingBlock, Notice, Section } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import type { Dictionary } from '../../i18n';
 import { ApiError } from '../../lib/api';
@@ -10,13 +9,13 @@ import type { PropertiesEntriesPatch, PropertiesEntriesResult, PropertiesView, P
 import { useQuery } from '../../lib/useQuery';
 import { useResetOnChange } from '../../lib/useResetOnChange';
 import { useLive } from '../../live/LiveProvider';
+import { AddEntry, MAX_VALUE_LENGTH, RemovedRow, SaveBar, SettingRow, SettingsCategory, SettingsSearch, type SettingControl } from './settingsForm';
 
 type Category = PropertyCategory | 'other';
 const CATEGORY_ORDER: readonly Category[] = ['world', 'gameplay', 'players', 'network', 'advanced', 'other'];
 
-// same limits as the backend (properties/catalog.ts)
+// same limit as the backend (properties/catalog.ts)
 export const PROPERTY_KEY_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
-export const MAX_VALUE_LENGTH = 2000;
 
 export interface Row {
   key: string;
@@ -156,179 +155,36 @@ interface PropertyRowProps {
   row: Row;
   value: string;
   dirty: boolean;
-  removed: boolean;
   error: string | undefined;
   onChange: (value: string) => void;
   onRemove: (() => void) | undefined;
-  onUndo: () => void;
 }
 
-function PropertyRow({ row, value, dirty, removed, error, onChange, onRemove, onUndo }: PropertyRowProps): ReactNode {
+function controlOf(def: PropertyCatalogEntry | undefined, value: string, t: Dictionary): SettingControl {
+  if (def?.type === 'boolean') return { kind: 'boolean', checked: value.toLowerCase() === 'true' };
+  if (def?.type === 'enum') return { kind: 'enum', options: (def.options ?? []).map((option) => ({ value: option, label: enumLabel(option, t) })) };
+  if (def?.type === 'integer') return { kind: 'integer', min: def.min, max: def.max };
+  if (def?.secret === true) return { kind: 'secret' };
+  return { kind: 'text', suggestions: def?.suggestions ?? [] };
+}
+
+function PropertyRow({ row, value, dirty, error, onChange, onRemove }: PropertyRowProps): ReactNode {
   const { t } = useI18n();
-  const [reveal, setReveal] = useState(false);
-  const listId = useId();
-  const text = describe(row.key, t);
-  const label = text?.label ?? row.key;
   const { def } = row;
-
-  if (removed) {
-    return (
-      <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3" data-testid="property-row" data-key={row.key}>
-        <div className="min-w-0 flex-1 basis-56 text-dim [overflow-wrap:anywhere]">
-          <p className="num line-through">{row.key}</p>
-          <p className="hint">{t.world.field.markedForRemoval}</p>
-        </div>
-        <Button size="sm" icon={Undo2} aria-label={t.world.field.undoRemoveLabel(row.key)} onClick={onUndo}>
-          {t.world.field.undoRemove}
-        </Button>
-      </li>
-    );
-  }
-
-  const meta = (
-    <>
-      {text === undefined ? null : <span className="num">{row.key}</span>}
-      {text === undefined ? null : ' · '}
-      {def === undefined ? (row.isNew ? t.world.field.newEntry : t.world.field.unknown) : t.world.field.defaultValue(def.type === 'enum' ? enumLabel(def.default, t) : def.default)}
-      {def !== undefined && !row.inFile ? ` · ${t.world.field.notInFile}` : ''}
-      {dirty ? <span className="chip chip-accent ml-2">{t.world.field.changed}</span> : null}
-    </>
-  );
-  const hint = (
-    <>
-      {text === undefined ? null : <span className="block text-dim">{text.help}</span>}
-      <span className="block">{meta}</span>
-      {row.key === 'level-name' && dirty && error === undefined ? <span className="block text-warn">{t.world.levelNameEditedHint}</span> : null}
-    </>
-  );
-
-  let control: ((props: { id: string; 'aria-describedby': string | undefined; 'aria-invalid': true | undefined }) => ReactNode) | null = null;
-  if (def?.type === 'boolean') {
-    return (
-      <li className={cx('space-y-1 px-4 py-3', dirty && 'bg-accent/5')} data-testid="property-row" data-key={row.key}>
-        <Toggle checked={value.toLowerCase() === 'true'} onChange={(checked) => onChange(String(checked))} label={label} description={hint} />
-        {error === undefined ? null : (
-          <p role="alert" className="text-sm text-bad">
-            {error}
-          </p>
-        )}
-      </li>
-    );
-  }
-  if (def?.type === 'enum') {
-    const options = def.options ?? [];
-    control = (props) => (
-      <select {...props} className="input" value={value} onChange={(event) => onChange(event.target.value)}>
-        {options.includes(value) ? null : <option value={value}>{value}</option>}
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {enumLabel(option, t)}
-          </option>
-        ))}
-      </select>
-    );
-  } else if (def?.type === 'integer') {
-    control = (props) => (
-      <input
-        {...props}
-        className="input num"
-        type="number"
-        inputMode="numeric"
-        step={1}
-        {...(def.min === undefined ? {} : { min: def.min })}
-        {...(def.max === undefined ? {} : { max: def.max })}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
-  } else if (def?.secret === true) {
-    control = (props) => (
-      <div className="flex gap-2">
-        <input {...props} className="input min-w-0 flex-1" type={reveal ? 'text' : 'password'} autoComplete="new-password" spellCheck={false} value={value} onChange={(event) => onChange(event.target.value)} />
-        <Button iconOnly icon={reveal ? EyeOff : Eye} onClick={() => setReveal((current) => !current)} aria-pressed={reveal}>
-          {t.world.field.secretLabel(label)}
-        </Button>
-      </div>
-    );
-  } else {
-    const suggestions = def?.suggestions ?? [];
-    control = (props) => (
-      <div className="flex gap-2">
-        <input {...props} className="input min-w-0 flex-1" spellCheck={false} value={value} onChange={(event) => onChange(event.target.value)} {...(suggestions.length > 0 ? { list: listId } : {})} />
-        {suggestions.length > 0 ? (
-          <datalist id={listId}>
-            {suggestions.map((suggestion) => (
-              <option key={suggestion} value={suggestion} />
-            ))}
-          </datalist>
-        ) : null}
-        {onRemove === undefined ? null : (
-          <Button iconOnly icon={Trash2} variant="danger" onClick={onRemove}>
-            {t.world.field.removeLabel(row.key)}
-          </Button>
-        )}
-      </div>
-    );
-  }
+  const origin = def === undefined ? (row.isNew ? t.world.field.newEntry : t.world.field.unknown) : t.world.field.defaultValue(def.type === 'enum' ? enumLabel(def.default, t) : def.default);
   return (
-    <li className={cx('px-4 py-3', dirty && 'bg-accent/5')} data-testid="property-row" data-key={row.key}>
-      <Field label={label} hint={hint} error={error}>
-        {control}
-      </Field>
-    </li>
-  );
-}
-
-function AddEntry({ rows, onAdd }: { rows: readonly Row[]; onAdd: (key: string, value: string) => void }): ReactNode {
-  const { t } = useI18n();
-  const [key, setKey] = useState('');
-  const [value, setValue] = useState('');
-  const [error, setError] = useState<string | undefined>(undefined);
-  return (
-    <Section title={t.world.add.title} description={t.world.add.description}>
-      <form
-        noValidate
-        className="space-y-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const name = key.trim();
-          if (name === '') return setError(t.world.add.keyRequired);
-          if (!PROPERTY_KEY_PATTERN.test(name)) return setError(t.world.add.keyInvalid);
-          if (rows.some((row) => row.key === name)) return setError(t.world.add.keyExists);
-          if (value.length > MAX_VALUE_LENGTH) return setError(t.world.field.valueTooLong(MAX_VALUE_LENGTH));
-          onAdd(name, value);
-          setKey('');
-          setValue('');
-          setError(undefined);
-        }}
-      >
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t.world.add.keyLabel} error={error}>
-            {(props) => (
-              <input
-                {...props}
-                className="input num"
-                value={key}
-                placeholder={t.world.add.keyPlaceholder}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => {
-                  setKey(event.target.value);
-                  setError(undefined);
-                }}
-              />
-            )}
-          </Field>
-          <Field label={t.world.add.valueLabel}>
-            {(props) => <input {...props} className="input" value={value} autoComplete="off" spellCheck={false} onChange={(event) => setValue(event.target.value)} />}
-          </Field>
-        </div>
-        <p className="hint">{t.world.add.hint}</p>
-        <Button type="submit" icon={Plus}>
-          {t.world.add.submit}
-        </Button>
-      </form>
-    </Section>
+    <SettingRow
+      name={row.key}
+      text={describe(row.key, t)}
+      control={controlOf(def, value, t)}
+      value={value}
+      dirty={dirty}
+      notes={def !== undefined && !row.inFile ? [origin, t.world.field.notInFile] : [origin]}
+      warning={row.key === 'level-name' && dirty && error === undefined ? t.world.levelNameEditedHint : undefined}
+      error={error}
+      onChange={onChange}
+      onRemove={onRemove}
+    />
   );
 }
 
@@ -470,46 +326,50 @@ function Editor({ server, status, view, catalog, onSaved }: EditorProps): ReactN
       {view.exists ? null : <Notice tone="info">{t.world.noFile}</Notice>}
       <Facts view={view} catalog={catalog} />
 
-      <Section title={t.world.allTitle} description={t.world.intro}>
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-          <Field label={t.world.search.label}>
-            {(props) => <input {...props} className="input" type="search" value={search} placeholder={t.world.search.placeholder} autoComplete="off" onChange={(event) => setSearch(event.target.value)} />}
-          </Field>
-          <label className="flex min-h-11 cursor-pointer items-center gap-3">
-            <input type="checkbox" checked={onlyChanged} onChange={(event) => setOnlyChanged(event.target.checked)} className="size-5 shrink-0 accent-[var(--color-accent)]" />
-            <span>{t.world.search.onlyChanged}</span>
-          </label>
-        </div>
-      </Section>
+      <SettingsSearch description={t.world.intro} search={search} onSearch={setSearch} onlyChanged={onlyChanged} onOnlyChanged={setOnlyChanged} />
 
       {shown.length === 0 ? <p className="px-1 text-dim">{onlyChanged && needle === '' ? t.world.search.noneChanged : t.world.search.none}</p> : null}
       {CATEGORY_ORDER.map((category) => {
         const inCategory = shown.filter((row) => categoryOf(row) === category);
         if (inCategory.length === 0) return null;
         return (
-          <Section key={category} title={t.world.categories[category].title} description={t.world.categories[category].description}>
-            <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
-              {inCategory.map((row) => (
+          <SettingsCategory key={category} title={t.world.categories[category].title} description={t.world.categories[category].description}>
+            {inCategory.map((row) =>
+              isRemoved(row) ? (
+                <RemovedRow key={row.key} name={row.key} onUndo={() => undo(row)} />
+              ) : (
                 <PropertyRow
                   key={row.key}
                   row={row}
                   value={valueOf(row)}
                   dirty={isDirty(row)}
-                  removed={isRemoved(row)}
                   error={errorOf(row)}
                   onChange={(value) => edit(row, value)}
                   onRemove={row.def === undefined ? () => remove(row) : undefined}
-                  onUndo={() => undo(row)}
                 />
-              ))}
-            </ul>
-          </Section>
+              ),
+            )}
+          </SettingsCategory>
         );
       })}
 
-      <AddEntry rows={rows} onAdd={add} />
+      <AddEntry
+        description={t.world.add.description}
+        keyPlaceholder={t.world.add.keyPlaceholder}
+        hint={t.world.add.hint}
+        problemOf={(name) => (!PROPERTY_KEY_PATTERN.test(name) ? t.world.add.keyInvalid : rows.some((row) => row.key === name) ? t.world.add.keyExists : undefined)}
+        onAdd={add}
+      />
 
-      <div className="sticky bottom-2 z-10 space-y-2">
+      <SaveBar
+        summary={t.world.bar.changes(count)}
+        hasErrors={clientErrors.size > 0}
+        canSave={count > 0 && clientErrors.size === 0}
+        canDiscard={count > 0}
+        saving={saving}
+        onSave={() => void save()}
+        onDiscard={discard}
+      >
         {saveError === null ? null : <ErrorNotice error={saveError} title={t.world.saveFailed} />}
         {invalidNotice ? (
           <Notice tone="error" title={t.world.saveFailed}>
@@ -517,23 +377,7 @@ function Editor({ server, status, view, catalog, onSaved }: EditorProps): ReactN
           </Notice>
         ) : null}
         {saved && saveError === null && !invalidNotice ? <Notice tone="success">{t.world.saved}</Notice> : null}
-        <div className="panel flex flex-wrap items-center justify-between gap-3 p-3 shadow-lg shadow-black/30">
-          <div className="min-w-0">
-            <p className="num font-medium" aria-live="polite">
-              {t.world.bar.changes(count)}
-            </p>
-            {clientErrors.size > 0 ? <p className="hint text-bad">{t.world.bar.fixErrors}</p> : null}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button icon={RotateCcw} disabled={count === 0 || saving} onClick={discard}>
-              {t.world.bar.discard}
-            </Button>
-            <Button variant="primary" icon={Save} loading={saving} disabled={count === 0 || clientErrors.size > 0} onClick={() => void save()}>
-              {t.world.bar.save}
-            </Button>
-          </div>
-        </div>
-      </div>
+      </SaveBar>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from '../db/client.js';
 import { servers, type Server } from '../db/schema.js';
@@ -34,6 +34,45 @@ export interface ConfigFilesOptions {
   bus: EventBus;
   games: GameAdapters;
   guard: ServerRuntimeGuard;
+}
+
+type TextEncoding = 'utf8' | 'utf8-bom' | 'utf16le' | 'utf16be';
+
+// Unreal writes an ini file as UTF-16 with a byte order mark as soon as it holds a character outside of ASCII
+function encodingOf(head: Buffer): TextEncoding {
+  if (head[0] === 0xff && head[1] === 0xfe) return 'utf16le';
+  if (head[0] === 0xfe && head[1] === 0xff) return 'utf16be';
+  if (head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) return 'utf8-bom';
+  return 'utf8';
+}
+
+const decode = (bytes: Buffer): string => {
+  const encoding = encodingOf(bytes);
+  // the decoder removes the byte order mark
+  return new TextDecoder(encoding === 'utf16le' ? 'utf-16le' : encoding === 'utf16be' ? 'utf-16be' : 'utf-8').decode(bytes);
+};
+
+function encode(text: string, encoding: TextEncoding): Buffer {
+  if (encoding === 'utf8') return Buffer.from(text, 'utf8');
+  if (encoding === 'utf8-bom') return Buffer.from(`\ufeff${text}`, 'utf8');
+  const bytes = Buffer.from(`\ufeff${text}`, 'utf16le');
+  return encoding === 'utf16be' ? bytes.swap16() : bytes;
+}
+
+// the encoding of a file that is about to be replaced; a new one is plain UTF-8
+async function existingEncoding(file: string): Promise<TextEncoding> {
+  const handle = await open(file, 'r').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (handle === null) return 'utf8';
+  try {
+    const head = Buffer.alloc(3);
+    const { bytesRead } = await handle.read(head, 0, 3, 0);
+    return encodingOf(head.subarray(0, bytesRead));
+  } finally {
+    await handle.close();
+  }
 }
 
 // The settings files of a game as plain text. Writing needs the server stopped: the game reads them at start and may
@@ -71,12 +110,12 @@ export class ConfigFilesService {
     const file = this.find(await this.server(serverId), key);
     const info = await this.info(file);
     if (info.sizeBytes > MAX_CONFIG_BYTES) throw new AppError(413, 'CONFIG_FILE_TOO_LARGE', 'The file is too large to be edited here.');
-    const text = info.exists ? await readFile(file.file, 'utf8') : '';
+    const text = info.exists ? decode(await readFile(file.file)) : '';
     return { file: info, text };
   }
 
-  async write(serverId: string, key: string, text: string): Promise<ConfigFileText> {
-    if (Buffer.byteLength(text) > MAX_CONFIG_BYTES) throw new AppError(413, 'CONFIG_FILE_TOO_LARGE', 'The text is too large.');
+  async write(serverId: string, key: string, input: string): Promise<ConfigFileText> {
+    const text = input.replace(/^\ufeff/, '');
     if (text.includes('\u0000')) throw new AppError(422, 'CONFIG_FILE_INVALID', 'The text contains invalid characters.');
     const running = (): AppError => new AppError(409, 'SERVER_RUNNING', 'The server is running. Please stop it before changing its settings files.');
     if (this.options.guard.isRunning(serverId)) throw running();
@@ -85,11 +124,14 @@ export class ConfigFilesService {
       const server = await this.server(serverId);
       const file = this.find(server, key);
       const adapter = this.options.games.forServer(server);
+      // the size in the encoding of the file counts, so everything that is saved can be opened again
+      const bytes = encode(text, await existingEncoding(file.file));
+      if (bytes.length > MAX_CONFIG_BYTES) throw new AppError(413, 'CONFIG_FILE_TOO_LARGE', 'The text is too large.');
       const others = await this.options.db.select().from(servers);
       const columns = (await adapter.checkConfig?.(server, file, text, others)) ?? {};
       await mkdir(path.dirname(file.file), { recursive: true });
       const part = `${file.file}.part`;
-      await writeFile(part, text, 'utf8');
+      await writeFile(part, bytes);
       await rename(part, file.file);
       if (Object.keys(columns).length > 0) {
         await this.options.db.transaction((tx) => tx.update(servers).set({ ...columns, updatedAt: new Date() }).where(eq(servers.id, serverId)));

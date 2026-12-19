@@ -325,7 +325,7 @@ export class ArkAdapter implements GameAdapter {
     const display = `server/ShooterGame/Saved/Config/${this.platformDir}`;
     return [
       { key: 'gameusersettings', label: 'GameUserSettings.ini', description: 'Server settings ([ServerSettings]): difficulty, rates, PvE, passwords, ActiveMods. Created on the first start.', file: path.join(folder, 'GameUserSettings.ini'), display: `${display}/GameUserSettings.ini`, format: 'ini' },
-      { key: 'game', label: 'Game.ini', description: 'Detailed game rules (level caps, engram points, loot). Optional.', file: path.join(folder, 'Game.ini'), display: `${display}/Game.ini`, format: 'ini' },
+      { key: 'game', label: 'Game.ini', description: 'Detailed game rules (breeding, loot, level caps, engram points). Optional: the game does not create this file and runs on its defaults without it.', file: path.join(folder, 'Game.ini'), display: `${display}/Game.ini`, format: 'ini' },
     ];
   }
 }

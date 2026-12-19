@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
@@ -136,6 +136,43 @@ describe.runIf(process.platform === 'linux')('an ARK server', () => {
     expect((await call('POST', `/api/servers/${id}/backups`, { includeConfig: true })).status).toBe(202);
     await waitFor(async () => (await call<{ backups: Array<{ status: string }> }>('GET', `/api/servers/${id}/backups`)).body.backups[0]?.status === 'ok' || undefined, 10_000);
     expect((await call<{ backups: Array<{ worlds: string[]; includesConfig: boolean }> }>('GET', `/api/servers/${id}/backups`)).body.backups[0]).toMatchObject({ worlds: ['SavedArks'], includesConfig: true });
+  }, 60_000);
+
+  it('keeps the encoding of a settings file and shows its text without the byte order mark', async () => {
+    const created = await call<{ server: { id: string } }>('POST', '/api/servers', { game: 'ark', name: 'Dino Land' });
+    const id = created.body.server.id;
+    await waitFor(async () => (await call<{ server: { installState: string } }>('GET', `/api/servers/${id}`)).body.server.installState === 'installed' || undefined, 15_000);
+    const folder = path.join(t.dir, 'servers', id, 'server', 'ShooterGame', 'Saved', 'Config', 'LinuxServer');
+    await mkdir(folder, { recursive: true });
+    const file = path.join(folder, 'GameUserSettings.ini');
+    const url = `/api/servers/${id}/config-files/gameusersettings`;
+    const le = (text: string): Buffer => Buffer.from(`\ufeff${text}`, 'utf16le');
+    const before = '[SessionSettings]\r\nSessionName=Dinohöhle\r\n';
+    const after = `${before}\r\n[ServerSettings]\r\nXPMultiplier=2\r\n`;
+    const encodings: Array<[string, (text: string) => Buffer]> = [
+      ['UTF-16 LE', le],
+      ['UTF-16 BE', (text) => le(text).swap16()],
+      ['UTF-8 with a mark', (text) => Buffer.from(`\ufeff${text}`)],
+      ['UTF-8', (text) => Buffer.from(text)],
+    ];
+    for (const [name, encode] of encodings) {
+      await writeFile(file, encode(before));
+      expect((await call('GET', url)).body['text'], name).toBe(before);
+      const saved = await call('PUT', url, { text: after });
+      expect([saved.status, saved.body['text']], name).toEqual([200, after]);
+      expect((await readFile(file)).equals(encode(after)), name).toBe(true);
+      expect((await call('GET', url)).body['text'], name).toBe(after);
+    }
+
+    // what is saved can be opened again: the size counts as it is on the disk
+    await writeFile(file, le(before));
+    const tooLarge = await call<{ error: { code: string } }>('PUT', url, { text: 'a'.repeat(600 * 1024) });
+    expect([tooLarge.status, tooLarge.body.error.code]).toEqual([413, 'CONFIG_FILE_TOO_LARGE']);
+    expect((await readFile(file)).equals(le(before))).toBe(true);
+
+    // a new file is plain UTF-8
+    expect((await call('PUT', `/api/servers/${id}/config-files/game`, { text: '; für alle\n' })).status).toBe(200);
+    expect(await readFile(path.join(folder, 'Game.ini'))).toEqual(Buffer.from('; für alle\n'));
   }, 60_000);
 
   it('refuses names that would break the command line and taken ports', async () => {
