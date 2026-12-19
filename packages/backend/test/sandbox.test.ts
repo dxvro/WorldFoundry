@@ -1,12 +1,12 @@
 import { execFile, spawn } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readlink, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readlink, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { SandboxStatus } from '../src/contract.js';
 import { wineLaunch } from '../src/games/asa/proton.js';
 import { GAME_IDS } from '../src/games/types.js';
-import { probeLandlock, SandboxService, wineSocketDir, type CommandLine, type SandboxOptions } from '../src/process/sandbox.js';
+import { probeLandlock, SandboxService, steamDumpDir, wineSocketDir, type CommandLine, type SandboxOptions } from '../src/process/sandbox.js';
 import type { SettingsStore } from '../src/settings/store.js';
 import { ServerEnv } from './server-env.js';
 
@@ -68,6 +68,7 @@ const service = (overrides: Partial<SandboxOptions> = {}): SandboxService =>
     system: [path.join(root, 'etc')],
     probe: async () => ({ abi: 8 }),
     wineSocket: (prefix) => wineSocketDir(prefix, path.join(root, 'tmp')),
+    steamDumps: () => steamDumpDir(path.join(root, 'tmp')),
     ...overrides,
   });
 
@@ -131,6 +132,33 @@ describe.runIf(process.platform === 'linux')('what an isolated server may see', 
     await symlink(path.join(etc, 'ssl'), path.join(etc, 'certificates'));
     const line = parse((await service().prepare({ sandbox: null }, {}, dir, { command: 'x', javaPath: null })).wrap({ command: 'x', args: [] }));
     expect([...new Set(line.ro)].sort()).toEqual([path.join(etc, 'hosts'), path.join(etc, 'ssl')]);
+  });
+
+  it('makes the folder Steam needs for crash dumps, without letting the server in', async () => {
+    const tmp = path.join(root, 'tmp');
+    const prepare = async (adapter: { sandbox?: { steam?: boolean } }, winePrefix?: string): Promise<string[]> =>
+      parse((await service().prepare({ sandbox: null }, adapter, dir, { command: 'x', javaPath: null, ...(winePrefix === undefined ? {} : { winePrefix }) })).wrap({ command: 'x', args: [] })).rw;
+    await prepare({});
+    expect(await readdir(tmp)).toEqual([]);
+    for (const prefix of [undefined, path.join(dir, 'proton-prefix', 'pfx')]) {
+      await rm(path.join(tmp, 'dumps'), { recursive: true, force: true });
+      const rw = await prepare({ sandbox: { steam: true } }, prefix);
+      // Steam accepts no other mode
+      expect((await stat(path.join(tmp, 'dumps'))).mode & 0o7777).toBe(0o1770);
+      expect(rw.filter((entry) => within(entry, path.join(tmp, 'dumps')))).toEqual([]);
+    }
+    await chmod(path.join(tmp, 'dumps'), 0o700);
+    expect(await steamDumpDir(tmp)).toBe(path.join(tmp, 'dumps'));
+    expect((await stat(path.join(tmp, 'dumps'))).mode & 0o7777).toBe(0o1770);
+  });
+
+  it('takes the next folder for crash dumps when one is a link', async () => {
+    const tmp = path.join(root, 'tmp');
+    const before = (await stat(data)).mode;
+    await symlink(data, path.join(tmp, 'dumps'));
+    expect(await steamDumpDir(tmp)).toBe(path.join(tmp, 'dumps01'));
+    expect((await stat(data)).mode).toBe(before);
+    expect(await steamDumpDir(path.join(root, 'missing'))).toBeNull();
   });
 
   it('uses no Wine socket folder that is a link', async () => {

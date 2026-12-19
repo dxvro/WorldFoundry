@@ -289,6 +289,8 @@ An isolated server sees:
 - the files of the operating system (`/usr`, `/etc`, `/proc`, `/sys`, ...) for reading, without the configuration of WorldFoundry;
 - the programs it needs for reading: its Java, the Steam client library, Proton. Games that run through Proton (ARK: Survival Ascended, V Rising) also get the folder of their own Wine socket in `/tmp/.wine-<user>`.
 
+For Steam games WorldFoundry also makes the empty folder `/tmp/dumps`, without which Steam ends the game. An isolated server cannot write there, so Steam saves no crash dumps.
+
 Its home and temporary folder is `.sandbox/` in the server folder. Links that lead out of the server folder stop working, for example a `world` that lies on another disk.
 
 What it does not protect from:

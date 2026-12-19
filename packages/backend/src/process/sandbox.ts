@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, readdir, realpath, rm, stat, symlink } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readdir, realpath, rm, stat, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { Server } from '../db/schema.js';
@@ -74,6 +74,8 @@ export interface SandboxOptions {
   now?: () => number;
   // the folder of the Wine socket; default: wineSocketDir
   wineSocket?: (prefix: string) => Promise<string | null>;
+  // makes the folder for Steam's crash dumps; default: steamDumpDir
+  steamDumps?: () => Promise<unknown>;
 }
 
 const inside = (root: string, target: string): boolean => {
@@ -130,6 +132,24 @@ export async function wineSocketDir(prefix: string, tmp = '/tmp'): Promise<strin
   return dir;
 }
 
+// Steam's crash handler ends the game when it finds no folder for its dumps: the first of /tmp/dumps, /tmp/dumps01 to
+// /tmp/dumps09 with exactly the mode 1770. An isolated server cannot make one, and no variable moves them. It is enough
+// that the folder is there; no server is allowed into it, as the dumps of all servers would lie there together.
+export async function steamDumpDir(tmp = '/tmp'): Promise<string | null> {
+  const uid = process.getuid?.() ?? 0;
+  for (const name of ['dumps', ...Array.from({ length: 9 }, (_, index) => `dumps0${index + 1}`)]) {
+    const dir = path.join(tmp, name);
+    await mkdir(dir).catch(() => undefined);
+    const made = await lstat(dir).catch(() => null);
+    // someone else's: Steam takes the next one
+    if (made?.isDirectory() !== true || made.uid !== uid) continue;
+    // not through mkdir, where the umask takes bits away
+    if ((made.mode & 0o7777) !== 0o1770) await chmod(dir, 0o1770);
+    return dir;
+  }
+  return null;
+}
+
 export async function probeLandlock(): Promise<{ abi: number } | { reason: SandboxUnavailableReason }> {
   if (process.platform !== 'linux' || (process.arch !== 'x64' && process.arch !== 'arm64')) return { reason: 'platform' };
   if (!(await stat(PERL).catch(() => null))?.isFile()) return { reason: 'perl-missing' };
@@ -184,6 +204,7 @@ export class SandboxService {
       await ownFolder(dir, plan.winePrefix);
       socket = await (this.options.wineSocket ?? wineSocketDir)(plan.winePrefix);
     }
+    if (adapter.sandbox?.steam === true) await (this.options.steamDumps ?? steamDumpDir)();
     if (adapter.sandbox?.steam === true && !wine) await this.linkSteamClient(home);
 
     const forbidden = await this.forbiddenPaths();
