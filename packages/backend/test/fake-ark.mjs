@@ -7,6 +7,8 @@ import path from 'node:path';
 const args = process.argv.slice(2);
 writeFileSync('fake-ark-args.json', JSON.stringify(args));
 const values = Object.fromEntries(args[0].split('?').slice(1).map((part) => part.split('=')));
+// like the real Ascended server: everything behind ServerAdminPassword= counts as the password
+values.ServerAdminPassword = args[0].split('?ServerAdminPassword=').slice(1).join('?ServerAdminPassword=');
 const saved = path.join(process.cwd(), '..', '..', 'Saved');
 let savedWorld = false;
 console.log('[2026.01.01-00.00.00:000][  0]Server: "Fake" has successfully started!');

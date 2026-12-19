@@ -227,8 +227,10 @@ export class AsaAdapter implements GameAdapter {
       `Port=${server.port}`,
       'RCONEnabled=True',
       `RCONPort=${settings.rconPort}`,
-      `ServerAdminPassword=${settings.adminPassword}`,
       ...(password === '' ? [] : [`ServerPassword=${password}`]),
+      // must stay last: the game takes everything behind it, with the "?", as part of the admin password, and RCON
+      // then refuses the real one
+      `ServerAdminPassword=${settings.adminPassword}`,
     ].join('?');
     const flags = [`-WinLiveMaxPlayers=${settings.maxPlayers}`, '-NoBattlEye', '-log', ...(settings.mods.length > 0 ? [`-mods=${settings.mods.join(',')}`] : [])];
     const common = {

@@ -505,7 +505,7 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
 
   it('ARK: Survival Ascended: Windows files from SteamCMD, RCON for readiness and players, mods as -mods=', async () => {
     const rconPort = await freePort();
-    const created = await create({ game: 'asa', name: 'Dino Land', map: 'Ragnarok_WP' });
+    const created = await create({ game: 'asa', name: 'Dino Land', map: 'Ragnarok_WP', password: 'join!me' });
     expect(await readFile(dir(created.id, 'platform-type.txt'), 'utf8')).toBe('windows');
     // the fake RCON listens where the settings say; move it to a port free on this machine
     const settings = JSON.parse(created.gameSettings) as Record<string, unknown>;
@@ -518,7 +518,7 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
       expect((await call('POST', `/api/servers/${created.id}/game-players/kick`, { name: 'Alice Smith' })).body).toEqual({ sent: 'KickPlayer 76561198000000002' });
     });
     const args = JSON.parse(await readFile(dir(created.id, 'server', 'ShooterGame', 'Binaries', 'Linux', 'fake-ark-args.json'), 'utf8')) as string[];
-    expect(args[0]).toMatch(/^Ragnarok_WP\?listen\?SessionName=Dino Land\?Port=7777\?RCONEnabled=True\?RCONPort=\d+\?ServerAdminPassword=/);
+    expect(args[0]).toMatch(/^Ragnarok_WP\?listen\?SessionName=Dino Land\?Port=7777\?RCONEnabled=True\?RCONPort=\d+\?ServerPassword=join!me\?ServerAdminPassword=[\w-]+$/);
     expect(args.slice(1)).toEqual(['-WinLiveMaxPlayers=20', '-NoBattlEye', '-log', '-mods=928793,900062']);
   }, 60_000);
 
@@ -716,7 +716,7 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
     await runOnce(asa.id, async () => undefined);
     const asaArgs = JSON.parse(await readFile(dir(asa.id, 'server', 'ShooterGame', 'Binaries', 'Linux', 'fake-ark-args.json'), 'utf8')) as string[];
     expect(asaArgs[0]).toBe(
-      `TheIsland_WP?listen?SessionName=DinoPort=9999?Port=${asa.port}?RCONEnabled=True?RCONPort=${asaRcon}?ServerAdminPassword=${String(asaSettings['adminPassword'])}?ServerPassword=secServerAdminPassword=evil`,
+      `TheIsland_WP?listen?SessionName=DinoPort=9999?Port=${asa.port}?RCONEnabled=True?RCONPort=${asaRcon}?ServerPassword=secServerAdminPassword=evil?ServerAdminPassword=${String(asaSettings['adminPassword'])}`,
     );
 
     // Valheim: rename refused when the new name contains the password or disallowed characters
