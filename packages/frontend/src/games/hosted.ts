@@ -20,6 +20,8 @@ export interface HostedField {
   // asked when the server is created / changeable later
   create: boolean;
   edit: boolean;
+  // can be changed only when WorldFoundry runs on Windows; off everywhere else
+  windowsOnly?: true;
   // shown only when another field has this value (7 Days to Die: seed and size for random worlds)
   when?: { key: string; value: FieldValue };
 }
@@ -32,6 +34,7 @@ export const HOSTED_FIELDS: Record<HostedGame, readonly HostedField[]> = {
     { key: 'map', kind: 'select', options: ['TheIsland_WP', 'ScorchedEarth_WP', 'TheCenter_WP', 'Aberration_WP', 'Extinction_WP', 'Astraeos_WP', 'Ragnarok_WP', 'Valguero_WP'], optionsKey: 'asaMap', default: 'TheIsland_WP', create: true, edit: true },
     players(20, 127),
     password(),
+    { key: 'battleye', kind: 'toggle', default: false, create: false, edit: true, windowsOnly: true },
   ],
   valheim: [
     { key: 'world', kind: 'text', default: 'Dedicated', create: true, edit: true },

@@ -3,10 +3,11 @@ import { Eye, EyeOff, Save } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Button, ErrorNotice, Notice, Section, Toggle } from '../../components/ui';
 import { HostedFieldInput } from '../../games/HostedField';
-import { HOSTED_FIELDS, hostedSettings, visible, type FieldValue, type HostedGame } from '../../games/hosted';
+import { HOSTED_FIELDS, hostedSettings, visible, type FieldValue, type HostedField, type HostedGame } from '../../games/hosted';
 import { useI18n } from '../../i18n';
-import { serversApi } from '../../lib/endpoints';
+import { serversApi, systemApi } from '../../lib/endpoints';
 import type { RuntimeStatus, ServerView } from '../../lib/types';
+import { useQuery } from '../../lib/useQuery';
 import { useLive } from '../../live/LiveProvider';
 import { DeleteServerSection } from './DeleteServerSection';
 import { GameUpdateSection } from './GameUpdateSection';
@@ -26,6 +27,11 @@ export function HostedSettingsTab({ server, status, game }: { server: ServerView
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [autoStart, setAutoStart] = useState(server.autoStart);
+  const system = useQuery((signal) => systemApi.system(false, signal), [], fields.some((field) => field.windowsOnly));
+  // why a field for Windows hosts cannot be changed
+  const windowsNote = system.data === undefined ? (system.error === null ? t.hosted.windowsOnly.loading : t.hosted.windowsOnly.failed) : system.data.platform === 'win32' ? '' : t.hosted.windowsOnly.unavailable;
+  const noteOf = (field: HostedField): string => (field.windowsOnly ? windowsNote : '');
+  const shown = (field: HostedField): FieldValue => (field.windowsOnly && system.data !== undefined && system.data.platform !== 'win32' ? field.default : (values[field.key] ?? field.default));
   const stopped = !runningStates.has(status.state);
   const admin = typeof current['adminPassword'] === 'string' ? current['adminPassword'] : null;
 
@@ -34,7 +40,7 @@ export function HostedSettingsTab({ server, status, game }: { server: ServerView
     setSaved(false);
     setError(null);
     try {
-      const changed = Object.fromEntries(fields.filter((field) => values[field.key] !== current[field.key]).map((field) => [field.key, values[field.key]]));
+      const changed = Object.fromEntries(fields.filter((field) => noteOf(field) === '' && values[field.key] !== (current[field.key] ?? field.default)).map((field) => [field.key, values[field.key]]));
       if (Object.keys(changed).length > 0) await serversApi.updateGameSettings(server.id, changed);
       if (autoStart !== server.autoStart) await serversApi.update(server.id, { autoStart });
       await refresh();
@@ -54,7 +60,7 @@ export function HostedSettingsTab({ server, status, game }: { server: ServerView
           {fields
             .filter((field) => visible(field, values))
             .map((field) => (
-              <HostedFieldInput key={field.key} game={game} field={field} value={values[field.key] ?? field.default} disabled={!stopped} onChange={(value) => setValues((before) => ({ ...before, [field.key]: value }))} />
+              <HostedFieldInput key={field.key} game={game} field={field} value={shown(field)} disabled={!stopped || noteOf(field) !== ''} note={noteOf(field)} onChange={(value) => setValues((before) => ({ ...before, [field.key]: value }))} />
             ))}
           {admin === null ? null : (
             <div className="space-y-1">

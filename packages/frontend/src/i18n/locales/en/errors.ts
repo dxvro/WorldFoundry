@@ -71,6 +71,7 @@ export const errors = {
     PROTON_VULKAN_MISSING: 'Proton needs the Vulkan loader (libvulkan.so.1). On Debian or Ubuntu install it with: sudo apt install libvulkan1',
     PROTON_STEAMCLIENT_MISSING: 'The server needs steamclient.so from SteamCMD. Please start the installation again.',
     PROTON_PREFIX_FAILED: 'Wine could not prepare the Windows environment of the server. Please try the start again.',
+    BATTLEYE_WINDOWS_ONLY: 'BattlEye works only when WorldFoundry runs on Windows.',
     GUEST_FORBIDDEN: 'Guests can only start, stop and restart servers.',
     ACCOUNT_FORBIDDEN: 'Your account may not do this. Ask the owner of WorldFoundry.',
     SERVER_FORBIDDEN: 'Your account has no access to this server.',

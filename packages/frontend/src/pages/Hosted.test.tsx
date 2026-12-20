@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { FakeSocket } from '../test/fakes';
-import { baseRoutes, mockApi, offline, serverFixture, type MockApi } from '../test/mockApi';
+import { baseRoutes, mockApi, offline, serverFixture, systemFixture, type Handler, type MockApi } from '../test/mockApi';
 
 let api: MockApi;
 beforeEach(() => {
@@ -111,5 +111,58 @@ describe('the newer games', () => {
     await waitFor(() => expect(api.callsTo('PATCH /api/servers/srv-1/game-settings')[0]?.body).toEqual({ mods: ['928793', '900062'] }));
     await user.type(within(section).getByLabelText('CurseForge project id'), 'abc');
     expect(within(section).getByText('A project id has digits only.')).toBeInTheDocument();
+  });
+
+  describe('BattlEye of ARK: Survival Ascended', () => {
+    const NAME = 'BattlEye (anti-cheat)';
+    // system null: the request is never answered
+    const open = (settings: Record<string, unknown>, system: Handler | null): void => {
+      const asa = serverFixture({ game: 'asa', loader: 'vanilla', mcVersion: '', loaderVersion: null, port: 7777, gameSettings: JSON.stringify({ map: 'TheIsland_WP', maxPlayers: 20, password: '', adminPassword: 'admin-pw-123', rconPort: 27020, mods: [], ...settings }), status: offline });
+      api = mockApi({ ...baseRoutes(asa), ...(system === null ? {} : { 'GET /api/system': system }), 'PATCH /api/servers/srv-1/game-settings': () => ({ body: { server: asa } }) });
+      const answer = globalThis.fetch;
+      if (system === null) vi.stubGlobal('fetch', (input: string, init?: RequestInit) => (/^\/api\/system(\?|$)/.test(input) ? new Promise(() => undefined) : answer(input, init)));
+      window.history.replaceState(null, '', '/servers/srv-1/config');
+      render(<App />);
+    };
+    const save = async (user: ReturnType<typeof userEvent.setup>): Promise<unknown> => {
+      await user.click(screen.getByRole('button', { name: 'Save settings' }));
+      await waitFor(() => expect(api.callsTo('PATCH /api/servers/srv-1/game-settings')).toHaveLength(1));
+      return api.callsTo('PATCH /api/servers/srv-1/game-settings')[0]?.body;
+    };
+
+    it('can be switched on when WorldFoundry runs on Windows', async () => {
+      open({}, () => ({ body: systemFixture({ platform: 'win32' }) }));
+      const user = userEvent.setup();
+      const toggle = await screen.findByRole('switch', { name: NAME });
+      await waitFor(() => expect(toggle).toBeEnabled());
+      expect(toggle).not.toBeChecked();
+      expect(screen.getByText(/Every player then has to start the game with BattlEye/)).toBeInTheDocument();
+      expect(screen.queryByText(/Not available here/)).not.toBeInTheDocument();
+      await user.click(toggle);
+      expect(await save(user)).toEqual({ battleye: true });
+    });
+
+    it.each([{}, { battleye: true }])('is off and locked with the reason on Linux, and the other fields can be saved (stored: %o)', async (settings) => {
+      open(settings, () => ({ body: systemFixture({ platform: 'linux' }) }));
+      const user = userEvent.setup();
+      expect(await screen.findByText(/Not available here: this WorldFoundry does not run on a Windows computer/)).toBeInTheDocument();
+      const toggle = screen.getByRole('switch', { name: NAME });
+      expect(toggle).toBeDisabled();
+      expect(toggle).not.toBeChecked();
+      await user.selectOptions(screen.getByLabelText('Map'), 'Ragnarok_WP');
+      expect(await save(user)).toEqual({ map: 'Ragnarok_WP' });
+    });
+
+    it('is locked while the system is unknown', async () => {
+      open({}, () => ({ status: 500, body: { error: { code: 'INTERNAL_ERROR', message: 'x' } } }));
+      expect(await screen.findByText(/could not find out whether it runs on Windows/)).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: NAME })).toBeDisabled();
+    });
+
+    it('is locked while the system is loading', async () => {
+      open({}, null);
+      expect(await screen.findByText(/Checking whether WorldFoundry runs on Windows/)).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: NAME })).toBeDisabled();
+    });
   });
 });

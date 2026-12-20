@@ -50,6 +50,8 @@ export const AsaSettingsSchema = z
     rconPort: z.number().int(),
     // CurseForge project ids; the server downloads them itself
     mods: z.array(z.string().regex(MOD_ID)).max(200),
+    // the anti-cheat; servers created before this setting do not have the field
+    battleye: z.boolean().default(false),
   })
   .strict();
 export type AsaSettings = z.infer<typeof AsaSettingsSchema>;
@@ -66,7 +68,7 @@ export const CreateAsaSchema = z
   .strict();
 
 export const EditAsaSchema = z
-  .object({ map: z.enum(MAP_IDS), maxPlayers: z.number().int().min(1).max(127), password: z.string().max(64), mods: z.array(z.string().regex(MOD_ID)).max(200) })
+  .object({ map: z.enum(MAP_IDS), maxPlayers: z.number().int().min(1).max(127), password: z.string().max(64), mods: z.array(z.string().regex(MOD_ID)).max(200), battleye: z.boolean() })
   .partial()
   .strict();
 
@@ -179,12 +181,13 @@ export class AsaAdapter implements GameAdapter {
     const port = allocatePorts(input.port, DEFAULT_PORT, [0], taken);
     taken.add(port);
     const rconPort = allocateSingle(undefined, DEFAULT_RCON_PORT, taken);
-    const settings: AsaSettings = { map: input.map, maxPlayers: input.maxPlayers, password: input.password, adminPassword: randomBytes(12).toString('base64url'), rconPort, mods: [] };
+    const settings: AsaSettings = { map: input.map, maxPlayers: input.maxPlayers, password: input.password, adminPassword: randomBytes(12).toString('base64url'), rconPort, mods: [], battleye: false };
     return { name: input.name, loader: 'vanilla', mcVersion: '', port, maxRamMb: 16_384, minRamMb: 1024, eulaAccepted: true, gameSettings: JSON.stringify(settings) };
   }
 
   async applySettings(server: Server, raw: unknown): Promise<Partial<Server>> {
     const patch = EditAsaSchema.parse(raw);
+    if (patch.battleye === true && this.platform !== 'win32') throw new AppError(422, 'BATTLEYE_WINDOWS_ONLY', 'BattlEye works only when WorldFoundry runs on Windows.');
     const next = { ...parseAsaSettings(server), ...patch };
     if (patch.password !== undefined && patch.password !== '') checkAsaText(patch.password, 'password');
     return { gameSettings: JSON.stringify(AsaSettingsSchema.parse({ ...next, mods: [...new Set(next.mods)] })) };
@@ -232,7 +235,9 @@ export class AsaAdapter implements GameAdapter {
       // then refuses the real one
       `ServerAdminPassword=${settings.adminPassword}`,
     ].join('?');
-    const flags = [`-WinLiveMaxPlayers=${settings.maxPlayers}`, '-NoBattlEye', '-log', ...(settings.mods.length > 0 ? [`-mods=${settings.mods.join(',')}`] : [])];
+    // BattlEye does not work under Proton; a data folder moved from Windows can still have it switched on
+    const battleye = settings.battleye && this.platform === 'win32';
+    const flags = [`-WinLiveMaxPlayers=${settings.maxPlayers}`, ...(battleye ? [] : ['-NoBattlEye']), '-log', ...(settings.mods.length > 0 ? [`-mods=${settings.mods.join(',')}`] : [])];
     const common = {
       port: server.port,
       startLine: msg('SERVER_STARTING_GAME', { game: 'ARK: Survival Ascended', port: server.port }),

@@ -9,6 +9,7 @@ import { buildApp } from '../src/app.js';
 import { servers, type Server } from '../src/db/schema.js';
 import type { TarSource } from '../src/archive/tar.js';
 import { writeZip } from '../src/archive/zip-writer.js';
+import { AsaAdapter } from '../src/games/asa/adapter.js';
 import { PalworldAdapter, setOptions } from '../src/games/palworld/adapter.js';
 import type { WorldImportContext } from '../src/games/types.js';
 import { classifySevenDaysLine, setProperties, SevenDaysAdapter } from '../src/games/sevendays/adapter.js';
@@ -238,6 +239,51 @@ describe('helpers of the newer games', () => {
       text = given;
       expect(await days.playerList(columns)).toEqual(expected);
     }
+  });
+
+  describe('BattlEye of ARK: Survival Ascended', () => {
+    const stored = { map: 'TheIsland_WP', maxPlayers: 20, password: '', adminPassword: 'admin-password', rconPort: 27020, mods: [] };
+    const server = (settings: Record<string, unknown>): Server => ({ id: 'asa', name: 'Dino', port: 7777, gameSettings: JSON.stringify(settings) }) as Server;
+    const adapterOn = (platform: NodeJS.Platform): AsaAdapter => new AsaAdapter({ steam: {} as SteamCmd, protonRoot: '', platform });
+    const settingsAfter = async (platform: NodeJS.Platform, before: Record<string, unknown>, patch: unknown): Promise<unknown> =>
+      JSON.parse((await adapterOn(platform).applySettings(server(before), patch)).gameSettings ?? '');
+
+    it.each([
+      ['win32', undefined, true],
+      ['win32', false, true],
+      ['win32', true, false],
+      ['linux', undefined, true],
+      ['linux', false, true],
+      // a data folder moved from Windows
+      ['linux', true, true],
+    ] as const)('starts on %s with battleye %s: -NoBattlEye %s', async (platform, battleye, switchedOff) => {
+      const dir = await scratchDir('wf-asa-');
+      const adapter = adapterOn(platform);
+      const executable = platform === 'win32' ? adapter.windowsExecutable(dir) : adapter.linuxExecutable(dir);
+      await mkdir(path.dirname(executable), { recursive: true });
+      await writeFile(executable, 'exe');
+      const start = await adapter.planStart(server(battleye === undefined ? stored : { ...stored, battleye }), dir);
+      if (start.kind !== 'launch') throw new Error(start.kind);
+      expect(start.plan.args).toEqual([
+        'TheIsland_WP?listen?SessionName=Dino?Port=7777?RCONEnabled=True?RCONPort=27020?ServerAdminPassword=admin-password',
+        '-WinLiveMaxPlayers=20',
+        ...(switchedOff ? ['-NoBattlEye'] : []),
+        '-log',
+      ]);
+    });
+
+    it('can be switched on only on Windows and off everywhere', async () => {
+      expect(await settingsAfter('win32', stored, { battleye: true })).toEqual({ ...stored, battleye: true });
+      await expect(adapterOn('linux').applySettings(server(stored), { battleye: true })).rejects.toMatchObject({ statusCode: 422, code: 'BATTLEYE_WINDOWS_ONLY' });
+      for (const platform of ['win32', 'linux'] as const) {
+        expect(await settingsAfter(platform, { ...stored, battleye: true }, { battleye: false })).toEqual({ ...stored, battleye: false });
+      }
+    });
+
+    it('keeps the other settings changeable, with the field missing or switched on', async () => {
+      expect(await settingsAfter('linux', stored, { maxPlayers: 30 })).toEqual({ ...stored, maxPlayers: 30, battleye: false });
+      expect(await settingsAfter('linux', { ...stored, battleye: true }, { maxPlayers: 30 })).toEqual({ ...stored, maxPlayers: 30, battleye: true });
+    });
   });
 
   it('parses the Steam query answer', () => {
@@ -510,6 +556,8 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
     // the fake RCON listens where the settings say; move it to a port free on this machine
     const settings = JSON.parse(created.gameSettings) as Record<string, unknown>;
     await call('PATCH', `/api/servers/${created.id}/game-settings`, { mods: ['928793', '900062'] });
+    expect(settings['battleye']).toBe(false);
+    expect(await call('PATCH', `/api/servers/${created.id}/game-settings`, { battleye: true })).toMatchObject({ status: 422, body: { error: { code: 'BATTLEYE_WINDOWS_ONLY' } } });
     const next = { ...settings, rconPort, mods: ['928793', '900062'] };
     await t.db.update(servers).set({ gameSettings: JSON.stringify(next) }).where(eq(servers.id, created.id));
     await runOnce(created.id, async () => {

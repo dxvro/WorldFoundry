@@ -4,10 +4,10 @@ import { useI18n } from '../i18n';
 import type { FieldValue, HostedField, HostedGame } from './hosted';
 
 // One field of the create wizard or the settings page of a newer game
-export function HostedFieldInput({ game, field, value, onChange, disabled = false }: { game: HostedGame; field: HostedField; value: FieldValue; onChange: (value: FieldValue) => void; disabled?: boolean }): ReactNode {
+export function HostedFieldInput({ game, field, value, onChange, disabled = false, note = '' }: { game: HostedGame; field: HostedField; value: FieldValue; onChange: (value: FieldValue) => void; disabled?: boolean; note?: string }): ReactNode {
   const { t } = useI18n();
   const texts = (t.hosted[game].fields as Record<string, { label: string; hint: string }>)[field.key] ?? { label: field.key, hint: '' };
-  const hint = texts.hint === '' ? undefined : texts.hint;
+  const hint = [texts.hint, note].filter((text) => text !== '').join(' ') || undefined;
   if (field.kind === 'toggle') {
     return <Toggle checked={value === true} onChange={onChange} disabled={disabled} label={texts.label} {...(hint === undefined ? {} : { description: hint })} />;
   }

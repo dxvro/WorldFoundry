@@ -36,6 +36,11 @@ export const hosted = {
   stopToEdit: 'Stop the server to change these settings.',
   settingsTitle: 'Game settings',
   settingsIntro: 'Set when the server was created; the change applies on the next start. Everything else is in the settings files.',
+  windowsOnly: {
+    unavailable: 'Not available here: this WorldFoundry does not run on a Windows computer, so the switch stays off.',
+    loading: 'Checking whether WorldFoundry runs on Windows …',
+    failed: 'Cannot be changed now: WorldFoundry could not find out whether it runs on Windows. Reload the page to try again.',
+  },
   adminPassword: 'Admin password',
   adminPasswordHint: 'For admin commands in the game. WorldFoundry also uses it to talk to the server.',
   show: 'Show',
@@ -54,7 +59,13 @@ export const hosted = {
     documentTitle: 'New ARK: Survival Ascended server · WorldFoundry',
     intro: 'SteamCMD downloads the dedicated server (about 13 GB). It needs a lot of memory: plan 16 GB or more.',
     linuxNote: 'ARK: Survival Ascended has only a Windows server. On Linux WorldFoundry runs it through GE-Proton (open source, downloaded once from GitHub, about 0.6 GB). This works for many hosts, but it is new in WorldFoundry and not tested on every system.',
-    fields: { name, map: { label: 'Map', hint: 'Can be changed later.' }, maxPlayers, password },
+    fields: {
+      name,
+      map: { label: 'Map', hint: 'Can be changed later.' },
+      maxPlayers,
+      password,
+      battleye: { label: 'BattlEye (anti-cheat)', hint: 'Checks the players for cheats. Every player then has to start the game with BattlEye. Works only when WorldFoundry runs on Windows.' },
+    },
   },
   valheim: {
     title: 'New Valheim server',
