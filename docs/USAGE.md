@@ -24,7 +24,7 @@ The interface is a dark operations dashboard for phone, tablet and desktop. It o
 - **Overview** with status, CPU, memory, players, join address with one-click copy (using the configured public address when set, else LAN or browser host), and start/stop/restart/force-stop per server, live through `/api/events`. The status filter, the game filter and the sort order are remembered in the browser, and **Stop all** stops every running server after a question. Global search opens with `Ctrl+K` / `Cmd+K`.
 - **Wizard** for new servers: loader, version with a snapshot switch, loader version, port, a memory slider up to the real maximum of the computer, a Java warning and an EULA checkbox that is empty by default. A live installation log and a retry option for failures follow.
 - **Mods:** a switch per entry (switched-off entries are dimmed, filter All/Active/Disabled and a search box over name and file name), dialogs for "disable anyway" and a message listing the dependencies that were enabled along with a mod, "Disabled" with "Enable" in the store, and the view "Update backups" with "Clean up".
-- **Backups:** a separate area per server with list, create (with an optional note), editing notes, download, restore with confirmation, delete and schedule; the owner can also bring copies back from the [backup target](CONFIGURATION.md#backup-copies-nas-or-cloud); when a server with backups is deleted, you choose whether to delete or keep them.
+- **Backups:** a separate area per server with list, create (with an optional note), editing notes, download, restore with confirmation, delete and schedule, and [resetting the world](#resetting-the-world); the owner can also bring copies back from the [backup target](CONFIGURATION.md#backup-copies-nas-or-cloud); when a server with backups is deleted, you choose whether to delete or keep them.
 - **Java:** progress in the wizard, in the installation area and on the server page, a list of runtimes with their origin in the configuration including "Install Java N" and "Remove"; instead of the dead end "set Java runtime", a start error offers "Install Java N". The warning about missing Java in the wizard now appears only with `JAVA_AUTO_INSTALL=false`.
 - **Server page** with the areas Console (history, live lines, command history, filter, copy and download of the shown lines, reconnecting without gaps or duplicates; **Log files** next to it shows the logs and crash reports in the server folder with a search and a download, and after a crash the server page links to the new crash report), Configuration (`server.properties`, Java, memory, EULA, rename, delete with name confirmation), Mods or Plugins (Paper), and Mod store or Plugin store.
 - **Settings files** (all games except Minecraft, which has its own forms): a text editor with a search (Ctrl+F), Ctrl+S to save, the position of the cursor and a question before unsaved changes are lost. For `GameUserSettings.ini` and `Game.ini` of both ARK games there is also a form with explanations, defaults and a search; **Form** and **Text** show the same unsaved changes.
@@ -74,6 +74,18 @@ The "…" menu beside the start button has **Clone server** (owner only, for eve
 - Without **Copy the world too**, the new server starts with a new world; the configuration and the mods come along. Satisfactory keeps the settings of a running game inside the save game, so those start anew as well. On Windows all Satisfactory servers of one account share the folder with the save games.
 - Logs, crash reports and temporary files are left out, and so are links that lead out of the server folder: both servers would write to the same files.
 - If something goes wrong, nothing of the copy stays. On btrfs and XFS the copy shares its space with the original until files change.
+
+### Resetting the world
+
+Backups > **Reset world** removes the world of a stopped server, and the game creates a new one at the next start (Satisfactory: see below). Settings, mods, passwords, ports and existing backups stay. You choose whether the world is backed up first (recommended; it can be restored from the list) or not; without a backup the name of the server has to be typed. While the reset runs, the server cannot be started, backed up, restored, exported, changed to another version or deleted; a scheduled backup follows afterwards.
+
+- A fixed seed in the settings (`level-seed` of Minecraft, the seed of 7 Days to Die) creates the same terrain again. For a different world, change it; that of Minecraft can also be emptied.
+- Minecraft: the Nether and the End go too, and so does everything inside the world folder, such as data packs and the `serverconfig` folder of Forge mods.
+- Project Zomboid: the accounts of the players, the whitelist, admin rights and bans lie in the player database and go with the world. The administrator is created again. The server also gets a new `ResetID` and `ServerPlayerID`, so the game clients do not take the new world for the old one.
+- Satisfactory: the server stays claimed, but create a new game in the Server Manager. On Windows this is not available, because all Satisfactory servers of one account share the folder with the save games.
+- Palworld: the new world keeps the id of the old one, so backups of both can be restored. The players therefore still see the parts of the map they explored before.
+- Valheim and Terraria: the characters lie on the computers of the players and stay.
+- A world behind a link to another folder is not reset, also when the server folder itself is the link.
 
 ### Supported loaders
 

@@ -77,6 +77,7 @@ import { eq } from 'drizzle-orm';
 import { ExportService } from './worldio/export-service.js';
 import { ImportService } from './worldio/import-service.js';
 import { GameWorldService } from './worldio/game-world.js';
+import { WorldResetService } from './worldio/reset-service.js';
 import { CustomModsService } from './games/custom-mods.js';
 import { AsaAdapter } from './games/asa/adapter.js';
 import { ValheimAdapter } from './games/valheim/adapter.js';
@@ -233,6 +234,7 @@ export interface Services {
   exports: ExportService;
   imports: ImportService;
   gameWorlds: GameWorldService;
+  worldResets: WorldResetService;
   customMods: CustomModsService;
 }
 
@@ -412,6 +414,12 @@ export function createServices(options: ServiceOptions): Services {
   const secrets = SecretBox.inDataDir(config.dataDir);
   const curseforge = new CurseForgeService(db, options.curseforgeApi ?? new CurseForgeClient({ userAgent, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) }), secrets);
 
+  const otherTask = (id: string): AppError | null => {
+    if (backups.isBusy(id)) return new AppError(409, 'BACKUP_IN_PROGRESS', 'A backup is currently running for this server.');
+    if (clones.isBusy(id) || imports.isBusy(id) || gameWorlds.isBusy(id) || versions.isBusy(id) || modpackUpdates.isBusy(id)) return serverBusy();
+    return null;
+  };
+  const serverBusy = (): AppError => new AppError(409, 'SERVER_BUSY', 'Another task is changing this server right now. Please try again when it has ended.');
   const install = new InstallService({
     db,
     serversDir: config.serversDir,
@@ -420,13 +428,7 @@ export function createServices(options: ServiceOptions): Services {
     games,
     guard: manager,
     safetyBackup: (serverId, note) => backups.safetyBackupLocked(serverId, note, true),
-    busy: (id) => {
-      if (backups.isBusy(id)) return new AppError(409, 'BACKUP_IN_PROGRESS', 'A backup is currently running for this server.');
-      if (clones.isBusy(id) || imports.isBusy(id) || gameWorlds.isBusy(id) || versions.isBusy(id) || modpackUpdates.isBusy(id)) {
-        return new AppError(409, 'SERVER_BUSY', 'Another task is changing this server right now. Please try again when it has ended.');
-      }
-      return null;
-    },
+    busy: otherTask,
     logger,
   });
   const offsite = new OffsiteService({
@@ -547,6 +549,7 @@ export function createServices(options: ServiceOptions): Services {
     db,
     serversDir: config.serversDir,
     tmpDir: path.join(tmpDir, 'game-imports'),
+    lock,
     games,
     backups,
     manager,
@@ -592,6 +595,16 @@ export function createServices(options: ServiceOptions): Services {
     logger,
     ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
   });
+  const worldResets = new WorldResetService({
+    db,
+    serversDir: config.serversDir,
+    lock,
+    games,
+    backups,
+    manager,
+    busy: (id) => otherTask(id) ?? (install.isBusy(id) ? new AppError(409, 'INSTALL_IN_PROGRESS', 'The installation is already running.') : null),
+    logger,
+  });
   const idleStop = new IdleStopService({
     db,
     manager,
@@ -617,6 +630,7 @@ export function createServices(options: ServiceOptions): Services {
       if (java.activeInstalls().length > 0) return msg('UPDATE_WAIT_JAVA');
       if (exportsService.busy) return msg('UPDATE_WAIT_EXPORT');
       if (imports.busy || gameWorlds.busy) return msg('UPDATE_WAIT_IMPORT');
+      if (worldResets.busy) return msg('UPDATE_WAIT_RESET');
       return null;
     },
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
@@ -703,5 +717,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, customMods };
+  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, worldResets, customMods };
 }

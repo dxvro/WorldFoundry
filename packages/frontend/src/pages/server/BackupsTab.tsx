@@ -13,6 +13,7 @@ import { useResetOnChange } from '../../lib/useResetOnChange';
 import { useAuth } from '../../auth/AuthProvider';
 import { useLive } from '../../live/LiveProvider';
 import { GameWorldTools } from './GameWorldTools';
+import { ResetWorldSection } from './ResetWorldSection';
 import { WorldTools } from './WorldTools';
 
 const KIND_CHIP: Record<BackupKind, string> = { manual: 'chip-accent', auto: '', safety: 'chip-warn' };
@@ -608,6 +609,7 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
       ) : (
         <GameWorldTools server={server} status={status} exportBackup={exportTarget} onCloseBackupExport={() => setExportTarget(null)} onImported={reloadIfOffline} />
       )}
+      <ResetWorldSection server={server} status={status} onReset={reloadIfOffline} />
 
       {data === undefined ? null : (
         <ScheduleSection

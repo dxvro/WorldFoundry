@@ -4,7 +4,9 @@ import { z } from 'zod';
 import type { AppContext } from '../../app.js';
 import { LOADERS } from '../../db/enums.js';
 import { ManualServerSchema } from '../../servers/schemas.js';
+import type { WorldResetResponse } from '../../contract.js';
 import type { ExportJobDto } from '../../worldio/dto.js';
+import { ResetWorldSchema } from '../../worldio/reset-service.js';
 import { AppError } from '../errors.js';
 import { seesServer, type Principal } from '../permissions.js';
 
@@ -48,7 +50,7 @@ const replaceBody = z.object({ importId: z.string().min(1).max(100), acknowledge
 const headerName = (name: string): string => name.replace(/[^A-Za-z0-9._-]/g, '_');
 
 export function registerWorldIoRoutes(app: FastifyInstance, { services }: AppContext): void {
-  const { exports: exporter, imports, gameWorlds, update } = services;
+  const { exports: exporter, imports, gameWorlds, worldResets, update } = services;
   // like starting a server: no new work on servers and worlds while an update is stopping and replacing everything
   const guardUpdate = (): void => {
     const blocked = update.startGuard();
@@ -190,5 +192,15 @@ export function registerWorldIoRoutes(app: FastifyInstance, { services }: AppCon
     const { serverId } = serverParams.parse(request.params);
     const body = replaceBody.parse(request.body);
     return reply.status(202).send({ import: await imports.replaceWorld(serverId, body.importId, { acknowledged: body.acknowledged }) });
+  });
+
+  // ---- reset --------------------------------------------------------------------------------
+
+  // every game, so not below /world, which only Minecraft has (http/game-features.ts)
+  app.post('/api/servers/:serverId/reset-world', async (request): Promise<WorldResetResponse> => {
+    guardUpdate();
+    const { serverId } = serverParams.parse(request.params);
+    const { backup } = ResetWorldSchema.parse(request.body);
+    return worldResets.reset(serverId, backup);
   });
 }

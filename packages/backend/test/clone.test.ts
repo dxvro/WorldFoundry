@@ -218,6 +218,18 @@ describe('cloning servers of every game', () => {
     expect(await readdir(path.join(dir, 'data', 'Saves'))).toEqual(['serveradmin.xml']);
   });
 
+  it('keeps the map a 7 Days to Die server is set to, which it would not create again', async () => {
+    env = await ServerEnv.create();
+    const source = await anyGame('sevendays');
+    const gameSettings = JSON.stringify({ ...(JSON.parse(source.gameSettings) as object), world: 'Old Valley' });
+    await env.t.db.update(servers).set({ gameSettings });
+    const generated = path.join(env.serverDir(source.id), 'data', 'GeneratedWorlds');
+    await put(path.join(generated, 'Old Valley', 'dtm.raw'), 'map');
+    await put(path.join(generated, 'Other', 'dtm.raw'), 'map');
+    const { dir } = await cloned(source.id, { name: 'Empty', world: false });
+    expect(await readdir(path.join(dir, 'data', 'GeneratedWorlds'), { recursive: true })).toEqual(['Old Valley', path.join('Old Valley', 'dtm.raw')]);
+  });
+
   it('gives the copy of a Palworld, 7 Days to Die or Terraria server its own ports and paths in the settings files', async () => {
     env = await ServerEnv.create();
     const config = ['Config', process.platform === 'win32' ? 'WindowsServer' : 'LinuxServer'];

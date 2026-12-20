@@ -97,6 +97,7 @@ const TEMPLATES = {
   UPDATE_WAIT_JAVA: () => 'A Java runtime is currently being installed. The update is possible afterwards.',
   UPDATE_WAIT_EXPORT: () => 'A world is currently being exported. The update is possible afterwards.',
   UPDATE_WAIT_IMPORT: () => 'A world import is currently running. The update is possible afterwards.',
+  UPDATE_WAIT_RESET: () => 'A world is currently being reset. The update is possible afterwards.',
   UPDATE_PROGRESS_DOWNLOADING: (p: { version: string }) => `Downloading update to ${p.version} …`,
   UPDATE_PROGRESS_VERIFYING: () => 'Verifying signature and checksum …',
   UPDATE_PROGRESS_NO_SERVERS: () => 'No servers are running. Handing over the update …',
@@ -240,6 +241,7 @@ const TEMPLATES = {
   SAVE_ON_UNCONFIRMED: () => 'The server did not confirm save-on; please check that automatic saving is active again.',
   BACKUP_NOTE_BEFORE_RESTORE: (p: { fileName: string }) => `Created automatically before restoring ${p.fileName}.`,
   BACKUP_NOTE_BEFORE_IMPORT: () => 'Created automatically before the world was replaced by an import.',
+  BACKUP_NOTE_BEFORE_RESET: () => 'Created automatically before the world was reset.',
   BACKUP_NOTE_BEFORE_VERSION: (p: { from: string; to: string }) => `Created automatically before the change from Minecraft ${p.from} to ${p.to}.`,
   BACKUP_NOTE_FETCHED: () => 'Brought back from the backup target.',
   BACKUP_NOTE_FETCHED_FROM: (p: { server: string }) => `Brought back from the backup target; made on the server ${p.server}.`,
@@ -261,6 +263,10 @@ const TEMPLATES = {
     `The imported world is named ${p.found}, but this server loads ${p.current}. Choose the imported name in the settings of the server to play it.`,
   GAME_IMPORT_ARK_MAP: (p: { found: string; map: string }) =>
     `The save is for the map ${p.found}, but this server runs ${p.map}. Choose the same map under Configuration, otherwise the server starts a new world.`,
+  // ---- world reset ----
+  WORLD_RESETTING: () => 'Resetting the world ...',
+  WORLD_RESET_DONE: () => 'The world was removed.',
+  WORLD_RESET_FAILED_REASON: (p: { reason: Msg }) => `The world was not reset, it is kept: ${p.reason.text}`,
   BACKUP_RESTORED: () => 'Backup restored.',
   RESTORE_FAILED_REASON: (p: { reason: Msg }) => `Restore failed, the previous world is kept: ${p.reason.text}`,
   UNEXPECTED_ERROR: () => 'unexpected error',

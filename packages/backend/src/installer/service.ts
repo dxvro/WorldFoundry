@@ -126,6 +126,7 @@ export class InstallService {
 
   private async queue(serverId: string, validate: () => Promise<void>, execute: () => Promise<void>): Promise<void> {
     if (this.jobs.has(serverId)) throw new AppError(409, 'INSTALL_IN_PROGRESS', 'The installation is already running.');
+    this.options.lock.assertFree(serverId);
     // reserved before the first await, so a concurrent call cannot pass the same checks
     let release: () => void = () => undefined;
     this.jobs.set(

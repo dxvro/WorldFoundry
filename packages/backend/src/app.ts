@@ -168,6 +168,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     await recover('Interrupted installations were marked as failed', () => services.install.recoverInterrupted());
     await recover('Incomplete Java runtimes were removed', () => services.java.cleanup());
     await recover('Interrupted backups were marked as failed', () => services.backups.recoverInterrupted());
+    await recover('Worlds of interrupted resets were put back', () => services.worldResets.recoverInterrupted());
     await services.auth.refresh();
     await services.tailscale.load();
     await recover('Old activity entries were removed', () => services.activity.prune());

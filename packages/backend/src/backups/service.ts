@@ -351,6 +351,7 @@ export class BackupService {
   ): Promise<BackupDto> {
     if (this.abort.signal.aborted) throw new AppError(503, 'SHUTTING_DOWN', 'The application is shutting down.');
     if (this.jobs.has(serverId)) throw new AppError(409, 'BACKUP_IN_PROGRESS', 'A backup is already running for this server.');
+    this.options.lock.assertFree(serverId);
     let release: () => void = () => undefined;
     const reservation = new Promise<void>((resolve) => {
       release = resolve;
@@ -860,7 +861,8 @@ export class BackupService {
     let started = 0;
     for (const server of rows) {
       if (this.abort.signal.aborted) break;
-      if (this.jobs.has(server.id) || !this.hasSchedule(server)) continue;
+      // a server whose world is being reset has its turn in a later pass
+      if (this.jobs.has(server.id) || this.options.lock.isClaimed(server.id) || !this.hasSchedule(server)) continue;
       const due = this.dueAt(server, await this.lastAutomatic(server.id), now);
       if (due === null || now < due) continue;
       const status = this.options.manager.status(server.id);
@@ -868,6 +870,7 @@ export class BackupService {
       if (BUSY_STATES.has(state)) continue;
       try {
         if (state !== 'online' && !(await this.changedSinceLastBackup(server))) {
+          if (this.options.lock.isClaimed(server.id)) continue;
           await this.options.db.transaction((tx) => tx.update(servers).set({ backupScheduleSince: new Date(now) }).where(eq(servers.id, server.id)));
           continue;
         }
@@ -881,11 +884,14 @@ export class BackupService {
           }
         }
         this.postponed.delete(server.id);
+        if (this.options.lock.isClaimed(server.id)) continue;
         await this.options.lock.run(server.id, () => this.makeRoomForAutomatic(server));
         await this.startAndWait(server.id, 'auto', { restart: true });
         started++;
         await this.options.lock.run(server.id, () => this.pruneAutomatic(server.id));
       } catch (error) {
+        // a reset began in between: the backup stays due
+        if (error instanceof AppError && error.code === 'WORLD_RESET_IN_PROGRESS') continue;
         // already recorded and announced by process(); a failure before that (nothing to save yet) is only logged
         this.logger.warn({ serverId: server.id, err: error }, 'Scheduled backup was not run');
         await this.options.db
@@ -970,6 +976,7 @@ export class BackupService {
     this.assertStopped(serverId);
     await this.serverRow(serverId);
     if (this.isBusy(serverId)) throw new AppError(409, 'BACKUP_IN_PROGRESS', 'A backup is currently running for this server.');
+    this.options.lock.assertFree(serverId);
     this.restoring.add(serverId);
     try {
       return await this.restoreLocked(serverId, backupId);

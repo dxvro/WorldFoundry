@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -271,10 +272,14 @@ export class SevenDaysAdapter implements GameAdapter {
     if (await exists(configPath(dir))) await this.writeConfig(clone, dir);
   }
 
-  // the admins, the whitelist and the bans lie beside the saves
-  withoutWorld(_server: Server, dir: string): { leaveOut: string[]; keep: string[] } {
+  // The admins, the whitelist and the bans lie beside the saves. A map the settings name is needed to start: the game
+  // only creates one by itself for "RWG"; what was played on it lies in Saves.
+  withoutWorld(server: Server, dir: string): { leaveOut: string[]; keep: string[] } {
     const saves = path.join(dataDir(dir), 'Saves');
-    return { leaveOut: [saves, path.join(dataDir(dir), 'GeneratedWorlds')], keep: [path.join(saves, 'serveradmin.xml')] };
+    const generated = path.join(dataDir(dir), 'GeneratedWorlds');
+    const { world } = parseSevenDaysSettings(server);
+    const map = path.join(generated, world);
+    return { leaveOut: [saves, generated], keep: [path.join(saves, 'serveradmin.xml'), ...(world !== 'RWG' && existsSync(map) ? [map] : [])] };
   }
 
   // Saves holds the games and serveradmin.xml, GeneratedWorlds the random worlds; serverconfig.xml is the configuration

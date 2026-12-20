@@ -718,6 +718,11 @@ export interface RestoreResponse {
   warningRefs: Array<MessageRef | null>;
 }
 
+export interface WorldResetResponse {
+  // the backup made first; null when none was asked for
+  safety: BackupDto | null;
+}
+
 export interface ScanReport {
   scanned: number;
   added: number;

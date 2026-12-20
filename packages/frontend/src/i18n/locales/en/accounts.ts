@@ -130,6 +130,7 @@ export const activity = {
     'POST /api/servers/:serverId/mods/updates/apply': 'Updated mods',
     'POST /api/servers/:serverId/world/replace': 'Replaced the world',
     'POST /api/servers/:serverId/game-world/import': 'Imported a world',
+    'POST /api/servers/:serverId/reset-world': 'Reset the world',
     'POST /api/servers/:serverId/players/whitelist': 'Added a player to the whitelist',
     'DELETE /api/servers/:serverId/players/whitelist/:name': 'Removed a player from the whitelist',
     'POST /api/servers/:serverId/players/ops': 'Made a player operator',

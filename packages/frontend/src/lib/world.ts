@@ -10,6 +10,7 @@ import type {
   MessageRef,
   ModMatchDto,
   ServerDto,
+  WorldResetResponse,
 } from '@worldfoundry/backend/contract';
 import { getCurrentDictionary } from '../i18n/current';
 import type { Dictionary } from '../i18n/types';
@@ -63,6 +64,7 @@ export const worldApi = {
     request(`/api/imports/${enc(id)}/create-server`, { method: 'POST', body }),
   replaceWorld: async (serverId: string, importId: string, acknowledged: string[]): Promise<ImportJobView> =>
     (await request<{ import: ImportJobView }>(`/api/servers/${enc(serverId)}/world/replace`, { method: 'POST', body: { importId, acknowledged } })).import,
+  reset: (serverId: string, backup: boolean): Promise<Wire<WorldResetResponse>> => request(`/api/servers/${enc(serverId)}/reset-world`, { method: 'POST', body: { backup } }),
 };
 
 const abortError = (): DOMException => new DOMException(getCurrentDictionary().import.aborted, 'AbortError');

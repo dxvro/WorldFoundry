@@ -284,6 +284,7 @@ export class ProcessManager implements ServerRuntimeGuard {
     if (this.isRunning(serverId)) throw this.alreadyRunning();
     // answered before queueing on the lock, so a running installation gives an immediate error instead of a wait
     this.assertInstalled(await this.loadServer(serverId));
+    this.options.lock.assertFree(serverId);
     return this.options.lock.run(serverId, () => this.startLocked(serverId, null));
   }
 

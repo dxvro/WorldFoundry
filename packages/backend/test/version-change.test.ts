@@ -116,6 +116,7 @@ describe('changing the server itself', () => {
 describe('a copy on the new version', () => {
   it('creates a new server with world and settings on its own port, leaves the original as it was', async () => {
     const server = await oldServer();
+    await mkdir(path.join(env.serverDir(server.id), '.reset-done-1'));
     const res = await change(server.id, { mcVersion: '1.21.1', mode: 'copy' });
     expect(res.status).toBe(202);
     const job = await finished(server.id);
@@ -132,6 +133,7 @@ describe('a copy on the new version', () => {
     expect(root).toEqual(expect.arrayContaining(['world', 'config', 'ops.json', 'server.properties', 'server.jar']));
     expect(root).not.toContain('libraries');
     expect(root).not.toContain('logs');
+    expect(root).not.toContain('.reset-done-1');
     expect(await readdir(path.join(dir, 'world'))).not.toContain('lss-lod');
     expect(await readFile(path.join(dir, 'world', 'region', 'r.0.0.mca'), 'utf8')).toBe('region');
     const properties = await readFile(path.join(dir, 'server.properties'), 'utf8');

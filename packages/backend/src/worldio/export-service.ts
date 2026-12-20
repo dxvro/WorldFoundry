@@ -236,6 +236,7 @@ export class ExportService {
     if ((await lstat(path.join(dir, level)).catch(() => null)) === null) {
       throw new AppError(409, 'EXPORT_NOTHING', `There is no world data to export yet (folder "${level}" is missing). The server must have been started once.`, undefined, { levelName: level });
     }
+    this.options.lock.assertFree(server.id);
     const job = this.register(server, 'server', effective);
     this.launch(job, () => this.options.lock.run(serverId, () => this.buildServerExport(job, server)));
     return job.dto;
@@ -442,6 +443,7 @@ export class ExportService {
     if (!(await hasLayoutData(layout, layout.levelName, false))) {
       throw new AppError(409, 'EXPORT_NOTHING', 'There is no world data to export yet. The server must have been started once.', undefined, { levelName: layout.levelName });
     }
+    this.options.lock.assertFree(server.id);
     const job = this.register(server, 'server', { format: options.format, mods: 'none', includeConfig: options.includeConfig });
     this.launch(job, () =>
       this.options.lock.run(server.id, async () => {

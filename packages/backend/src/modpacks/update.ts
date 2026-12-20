@@ -208,6 +208,7 @@ export class ModpackUpdateService {
     if (this.options.isVersionChangeBusy?.(serverId) === true) {
       throw new AppError(409, 'VERSION_CHANGE_IN_PROGRESS', 'A version change of this server is already running.');
     }
+    this.options.lock.assertFree(serverId);
 
     let release: () => void = () => undefined;
     const reservation = new Promise<void>((resolve) => {

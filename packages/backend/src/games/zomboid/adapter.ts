@@ -55,6 +55,12 @@ export const CreateZomboidSchema = z
 
 export const parseZomboidSettings = (server: Pick<Server, 'gameSettings'>): ZomboidSettings => parseGameSettings(ZomboidSettingsSchema, server);
 
+// The game tells servers and worlds apart by these two numbers: with the same ones, a player would share one character
+// between two servers, or keep the character and the map of a world that is gone.
+function newIds(values: ReadonlyMap<string, string>): Record<string, string> {
+  return Object.fromEntries(['ServerPlayerID', 'ResetID'].filter((key) => values.has(key)).map((key) => [key, String(randomInt(1, 1_000_000_000))]));
+}
+
 const exists = (file: string): Promise<boolean> =>
   access(file).then(
     () => true,
@@ -145,18 +151,26 @@ export class ZomboidAdapter implements GameAdapter {
       throw error;
     });
     const values = readIniValues(current);
-    const id = (): string => String(randomInt(1, 1_000_000_000));
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(
       file,
       setIniValues(current, {
         DefaultPort: String(clone.port),
         UDPPort: String(settings.udpPort),
-        // the game tells servers apart by these two numbers; with the same ones, a player would share one character
-        ...(values.has('ServerPlayerID') ? { ServerPlayerID: id() } : {}),
-        ...(values.has('ResetID') ? { ResetID: id() } : {}),
+        ...newIds(values),
       }),
     );
+  }
+
+  // The backup made before holds the settings file with the old numbers, so a restored world gets them back
+  async afterReset(server: Server, dir: string): Promise<void> {
+    const file = iniFile(dir, parseZomboidSettings(server).profile);
+    const current = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return '';
+      throw error;
+    });
+    const ids = newIds(readIniValues(current));
+    if (Object.keys(ids).length > 0) await writeFile(file, setIniValues(current, ids));
   }
 
   // Server/ (settings), Saves/ (the world) and db/ (players) belong together; the game has no "pause saving",

@@ -13,6 +13,7 @@ import type { EventBus } from '../events/bus.js';
 import type { GameAdapters } from '../games/adapters.js';
 import { nextMinecraftPort, withPortsOf } from '../games/ports.js';
 import type { GameAdapter, LogSource } from '../games/types.js';
+import { inside, worldPaths } from '../games/world-paths.js';
 import { AppError, errorMsg } from '../http/errors.js';
 import { INSTALL_LOG_FILE } from '../installer/install-log.js';
 import type { InstallService } from '../installer/service.js';
@@ -48,8 +49,8 @@ const LEFT_OUT_AT_ROOT: ReadonlySet<string> = new Set([
   INSTALL_LOG_FILE,
   MARKER,
 ]);
-// staging folders of an import, a restore or a backup that was interrupted
-const STAGING = /^\.(import|restore|backup)-/;
+// staging folders of an import, a restore, a backup or a world reset that was interrupted
+export const STAGING = /^\.(import|restore|backup|reset)-/;
 const UUID_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RESERVE_BYTES = 64 * 1024 * 1024;
 
@@ -73,11 +74,6 @@ interface Walk {
   wanted: (abs: string, entry: Dirent) => boolean;
   keepInside: (abs: string) => boolean;
 }
-
-const inside = (root: string, target: string): boolean => {
-  const relative = path.relative(root, target);
-  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
-};
 
 // A second server from an existing one: its files, settings and mods, with ports of its own. The row of the new server
 // exists from the beginning but counts as "installing" until the last file is in place, so it can neither be started
@@ -141,6 +137,7 @@ export class CloneService {
   // Checks the request and creates the row; the files are copied in the background, `job` tells how far it is.
   async start(serverId: string, input: CloneServerInput): Promise<CloneJob> {
     if (this.isBusy(serverId)) throw new AppError(409, 'CLONE_IN_PROGRESS', 'This server is already being copied.');
+    this.options.lock.assertFree(serverId);
     this.starting.add(serverId);
     try {
       const source = await this.row(serverId);
@@ -264,21 +261,13 @@ export class CloneService {
   private async walkOf(server: Server, dir: string, world: boolean): Promise<Walk> {
     const adapter = this.options.games.forServer(server);
     const logs = adapter.logSources?.(server, dir) ?? [];
-    let leaveOut: string[] = [];
-    let keep: string[] = [];
-    if (!world) {
-      if (adapter.withoutWorld === undefined) {
-        const layout = await adapter.backupLayout(server, dir);
-        leaveOut = layout.worlds(layout.levelName).map((name) => path.join(layout.root, name));
-      } else ({ leaveOut, keep } = adapter.withoutWorld(server, dir));
-    }
-    const kept = new Set(keep);
+    const { leaveOut, keep } = world ? { leaveOut: [], keep: [] } : await worldPaths(adapter, server, dir);
     return {
       wanted: (abs, entry) => {
         const name = entry.name;
         if (path.dirname(abs) === dir && (LEFT_OUT_AT_ROOT.has(name) || STAGING.test(name))) return false;
         if (leftOut(name, entry.isDirectory())) return false;
-        if (kept.has(abs)) return true;
+        if (keep.some((kept) => inside(kept, abs))) return true;
         if (leaveOut.some((root) => inside(root, abs))) return false;
         return !(entry.isFile() && logs.some((source) => isLog(source, abs)));
       },

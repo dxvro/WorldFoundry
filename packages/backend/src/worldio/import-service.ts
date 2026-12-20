@@ -607,6 +607,7 @@ export class ImportService {
     const review = await this.review(importId, null);
     const notices = review.notices;
     this.assertAcknowledged(notices, input.acknowledged);
+    this.options.lock.assertFree(serverId);
     job.dto.status = 'applying';
     job.dto.phase = 'prepare';
     setMessage(job, msg('IMPORT_STEP_REPLACE'));

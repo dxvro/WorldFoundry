@@ -1,3 +1,5 @@
+import type { GameId } from '@worldfoundry/backend/contract';
+
 export const server = {
   documentTitle: (name: string) => `${name} · WorldFoundry`,
   documentTitleFallback: 'Server',
@@ -104,6 +106,37 @@ export const server = {
       replace: 'Replace world',
       replaceLocked: 'Only possible while the server is stopped',
       replaced: 'The world was replaced.',
+    },
+    reset: {
+      title: 'Reset world',
+      description: (next: string) => `Removes the world. ${next}`,
+      newWorld: 'The game creates a new one at the next start.',
+      open: 'Reset world …',
+      locked: 'Only possible while the server is stopped',
+      dialogTitle: 'Reset the world of this server?',
+      lostTitle: 'This world is removed',
+      lost: 'The world with everything built in it, and the characters and progress of the players stored with it.',
+      stays: 'What stays: the server with its settings, passwords, ports and mods, and all existing backups.',
+      // what a game keeps elsewhere than one would think
+      gameNotes: {
+        minecraft: 'Data packs and settings of mods inside the world folder go with it.',
+        zomboid: 'The accounts of the players go as well, with their admin rights, the whitelist and the bans.',
+        satisfactory: 'After the next start, create a new game in the Server Manager of the game.',
+        valheim: 'The characters stay: they are stored on the computers of the players.',
+        terraria: 'The characters stay: they are stored on the computers of the players.',
+      } as Partial<Record<GameId, string>>,
+      question: 'Keep a copy of the world?',
+      withBackup: 'Back up the world first (recommended)',
+      withBackupHint: 'The world can be restored from the Backups list later. If the backup fails, nothing is removed.',
+      withoutBackup: 'Without a backup',
+      withoutBackupHint: 'The world is gone for good.',
+      confirmWithBackup: 'Back up and reset world',
+      confirmWithoutBackup: 'Reset world without a backup',
+      workingWithBackup: 'Backing up and removing the world … A large world takes a few minutes.',
+      working: 'Removing the world …',
+      doneTitle: 'The world was reset',
+      doneWithBackup: 'The previous world is in the Backups list as a safety backup.',
+      failedTitle: 'The world was not reset',
     },
     // mods uploaded as a file (every game)
     customMods: {

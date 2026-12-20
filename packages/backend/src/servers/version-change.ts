@@ -25,6 +25,7 @@ import type { ProcessManager } from '../process/manager.js';
 import { moveProperties } from '../properties/move-ports.js';
 import { compareWorldToTarget } from '../worldio/data-versions.js';
 import { parseLevelDat } from '../worldio/level-dat.js';
+import { STAGING } from './clone.js';
 import { ServerNameSchema, stripControlChars } from './schemas.js';
 import type { ServerService } from './service.js';
 
@@ -51,9 +52,6 @@ const VERSION_BOUND_DIRS: ReadonlySet<string> = new Set(['libraries', 'versions'
 const VERSION_BOUND_FILES: ReadonlySet<string> = new Set(['install.log', 'run.sh', 'run.bat', 'user_jvm_args.txt', 'session.lock']);
 // the start files of every loader lie directly in the server folder: server.jar, fabric-server-launch.jar, paper-*.jar ...
 const ROOT_JAR = /\.jar$/i;
-// staging folders of a running import or restore
-const STAGING = /^\.(import|restore|backup)-/;
-
 
 export interface VersionChangeOptions {
   db: Db;
@@ -147,6 +145,7 @@ export class VersionChangeService {
       );
     }
 
+    this.options.lock.assertFree(serverId);
     const job: VersionJob = { serverId, mode: input.mode, status: 'running', phase: input.mode === 'copy' ? 'copy' : 'backup', result: null, error: null, errorRef: null };
     this.jobs.set(serverId, job);
     const work = input.mode === 'copy' ? this.copy(job, server, input, plan) : this.inPlace(job, server, input.mcVersion, plan);

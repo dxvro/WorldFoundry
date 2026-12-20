@@ -19,6 +19,7 @@ import { PublicLinkSchema, TailscaleSetupSchema } from './routes/tailscale.js';
 import { permits, type Principal } from './permissions.js';
 import { FetchCopySchema, FetchDatabaseSchema } from '../backups/copies.js';
 import { BackupTargetSchema } from '../backups/offsite.js';
+import { ResetWorldSchema } from '../worldio/reset-service.js';
 
 // GET /api/openapi.json: an OpenAPI 3.1 description built from the routes the application really registers, so it
 // cannot fall behind them. Request bodies are described where a route checks its body with one shared schema;
@@ -32,6 +33,7 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'PATCH /api/servers/:serverId': UpdateServerSchema,
   'POST /api/servers/:serverId/update': ProgramUpdateSchema,
   'POST /api/servers/:serverId/clone': CloneServerSchema,
+  'POST /api/servers/:serverId/reset-world': ResetWorldSchema,
   'POST /api/servers/:serverId/version': VersionChangeSchema,
   'POST /api/servers/:serverId/modpack/preview': ModpackUpdateSchema,
   'POST /api/servers/:serverId/modpack/update': ModpackUpdateSchema,

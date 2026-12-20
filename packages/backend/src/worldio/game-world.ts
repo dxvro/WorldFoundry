@@ -13,6 +13,7 @@ import { gameDefinition } from '../games/registry.js';
 import { GAME_IDS, type PreparedWorld, type WorldImportContext } from '../games/types.js';
 import { AppError } from '../http/errors.js';
 import { assertFreeSpace, freeBytes, sizeText, type FreeSpaceReader } from '../lib/disk.js';
+import type { KeyedLock } from '../lib/keyed-lock.js';
 import { receiveToFile } from '../lib/receive.js';
 import { msg, type Msg } from '../messages.js';
 import type { ProcessManager } from '../process/manager.js';
@@ -100,6 +101,7 @@ export interface GameWorldServiceOptions {
   db: Db;
   serversDir: string;
   tmpDir: string;
+  lock: KeyedLock;
   games: GameAdapters;
   backups: BackupService;
   manager: ProcessManager;
@@ -168,6 +170,7 @@ export class GameWorldService {
     const server = await this.serverRow(serverId);
     this.assertReady(server);
     if (this.running.has(serverId)) throw new AppError(409, 'IMPORT_IN_PROGRESS', 'An import is already running for this server.');
+    this.options.lock.assertFree(serverId);
     this.running.add(serverId);
     const work = path.join(this.options.tmpDir, randomUUID());
     try {
