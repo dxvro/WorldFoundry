@@ -165,4 +165,65 @@ describe('the newer games', () => {
       expect(screen.getByRole('switch', { name: NAME })).toBeDisabled();
     });
   });
+
+  describe('Crossplay of ARK: Survival Ascended', () => {
+    const NAME = 'Allow crossplay';
+    const open = (settings: Record<string, unknown> = {}, overrides: Record<string, unknown> = {}): void => {
+      const asa = serverFixture({
+        game: 'asa',
+        loader: 'vanilla',
+        mcVersion: '',
+        loaderVersion: null,
+        port: 7777,
+        gameSettings: JSON.stringify({ map: 'TheIsland_WP', maxPlayers: 20, password: '', adminPassword: 'admin-pw-123', rconPort: 27020, mods: [], ...settings }),
+        status: offline,
+        ...overrides,
+      });
+      api = mockApi({ ...baseRoutes(asa), 'PATCH /api/servers/srv-1/game-settings': () => ({ body: { server: asa } }) });
+      window.history.replaceState(null, '', '/servers/srv-1/crossplay');
+      render(<App />);
+    };
+
+    it('is on when the field is missing and switching it off sends { crossplay: false }', async () => {
+      open();
+      const user = userEvent.setup();
+      const toggle = await screen.findByRole('switch', { name: NAME });
+      const nav = screen.getByRole('navigation', { name: 'Server sections' });
+      expect(within(nav).getByRole('link', { name: 'Crossplay' })).toHaveAttribute('href', '/servers/srv-1/crossplay');
+      expect(toggle).toBeChecked();
+      expect(screen.getByText(/Steam, Microsoft Store\/Game Pass PC, Xbox and PlayStation 5/)).toBeInTheDocument();
+      expect(screen.getByText(/every mod of the server is also available for their console/)).toBeInTheDocument();
+      await user.click(toggle);
+      expect(toggle).not.toBeChecked();
+      expect(screen.getByText(/Only players on Steam can join/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Save settings' }));
+      await waitFor(() => expect(api.callsTo('PATCH /api/servers/srv-1/game-settings')).toHaveLength(1));
+      expect(api.callsTo('PATCH /api/servers/srv-1/game-settings')[0]?.body).toEqual({ crossplay: false });
+      expect(await screen.findByText('Saved. The change applies on the next start.')).toBeInTheDocument();
+      await user.click(toggle);
+      expect(screen.queryByText('Saved. The change applies on the next start.')).not.toBeInTheDocument();
+    });
+
+    it('shows stored false as off', async () => {
+      open({ crossplay: false });
+      const toggle = await screen.findByRole('switch', { name: NAME });
+      expect(toggle).not.toBeChecked();
+      expect(screen.getByText(/Only players on Steam can join/)).toBeInTheDocument();
+    });
+
+    it('locks the switch and save button while the server runs', async () => {
+      open({}, { status: { ...offline, state: 'online', pid: 1, startedAt: 1, port: 7777 } });
+      expect(await screen.findByText('Stop the server to change these settings.')).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: NAME })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled();
+    });
+
+    it('does not show a Crossplay area for a Valheim server', async () => {
+      mockApi(baseRoutes(valheim()));
+      window.history.replaceState(null, '', '/servers/srv-1/config');
+      render(<App />);
+      const nav = await screen.findByRole('navigation', { name: 'Server sections' });
+      expect(within(nav).queryByRole('link', { name: 'Crossplay' })).not.toBeInTheDocument();
+    });
+  });
 });

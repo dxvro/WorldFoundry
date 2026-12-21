@@ -151,7 +151,7 @@ export const GAME_UI: Record<GameId, GameUi> = {
     },
   },
   asa: {
-    tabs: { overview, console, players, workshop: tab(loadGameModsTabs, (module) => module.AsaModsTab), backups, config: hostedConfig('asa'), files },
+    tabs: { overview, console, players, workshop: tab(loadGameModsTabs, (module) => module.AsaModsTab), crossplay: tab(loadGameSettingsTabs, (module) => module.AsaCrossplayTab), backups, config: hostedConfig('asa'), files },
     Wizard: hostedWizard('asa'),
     facts: (server, t) => {
       const map = setting(server, 'map');

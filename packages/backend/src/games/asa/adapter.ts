@@ -52,6 +52,8 @@ export const AsaSettingsSchema = z
     mods: z.array(z.string().regex(MOD_ID)).max(200),
     // the anti-cheat; servers created before this setting do not have the field
     battleye: z.boolean().default(false),
+    // all platforms may join unless switched off (-ServerPlatform=PC); servers created before this setting lack the field
+    crossplay: z.boolean().default(true),
   })
   .strict();
 export type AsaSettings = z.infer<typeof AsaSettingsSchema>;
@@ -68,7 +70,7 @@ export const CreateAsaSchema = z
   .strict();
 
 export const EditAsaSchema = z
-  .object({ map: z.enum(MAP_IDS), maxPlayers: z.number().int().min(1).max(127), password: z.string().max(64), mods: z.array(z.string().regex(MOD_ID)).max(200), battleye: z.boolean() })
+  .object({ map: z.enum(MAP_IDS), maxPlayers: z.number().int().min(1).max(127), password: z.string().max(64), mods: z.array(z.string().regex(MOD_ID)).max(200), battleye: z.boolean(), crossplay: z.boolean() })
   .partial()
   .strict();
 
@@ -181,7 +183,7 @@ export class AsaAdapter implements GameAdapter {
     const port = allocatePorts(input.port, DEFAULT_PORT, [0], taken);
     taken.add(port);
     const rconPort = allocateSingle(undefined, DEFAULT_RCON_PORT, taken);
-    const settings: AsaSettings = { map: input.map, maxPlayers: input.maxPlayers, password: input.password, adminPassword: randomBytes(12).toString('base64url'), rconPort, mods: [], battleye: false };
+    const settings: AsaSettings = { map: input.map, maxPlayers: input.maxPlayers, password: input.password, adminPassword: randomBytes(12).toString('base64url'), rconPort, mods: [], battleye: false, crossplay: true };
     return { name: input.name, loader: 'vanilla', mcVersion: '', port, maxRamMb: 16_384, minRamMb: 1024, eulaAccepted: true, gameSettings: JSON.stringify(settings) };
   }
 
@@ -237,7 +239,13 @@ export class AsaAdapter implements GameAdapter {
     ].join('?');
     // BattlEye does not work under Proton; a data folder moved from Windows can still have it switched on
     const battleye = settings.battleye && this.platform === 'win32';
-    const flags = [`-WinLiveMaxPlayers=${settings.maxPlayers}`, ...(battleye ? [] : ['-NoBattlEye']), '-log', ...(settings.mods.length > 0 ? [`-mods=${settings.mods.join(',')}`] : [])];
+    const flags = [
+      `-WinLiveMaxPlayers=${settings.maxPlayers}`,
+      ...(settings.crossplay ? [] : ['-ServerPlatform=PC']),
+      ...(battleye ? [] : ['-NoBattlEye']),
+      '-log',
+      ...(settings.mods.length > 0 ? [`-mods=${settings.mods.join(',')}`] : []),
+    ];
     const common = {
       port: server.port,
       startLine: msg('SERVER_STARTING_GAME', { game: 'ARK: Survival Ascended', port: server.port }),

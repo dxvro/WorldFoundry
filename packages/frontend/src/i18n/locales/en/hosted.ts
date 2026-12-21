@@ -54,6 +54,14 @@ export const hosted = {
     empty: 'No mods yet.',
     invalid: 'A project id has digits only.',
   },
+  crossplay: {
+    title: 'Crossplay',
+    intro: 'Choose which platforms can join this server. The change applies on the next start.',
+    label: 'Allow crossplay',
+    on: 'Players on Steam, Microsoft Store/Game Pass PC, Xbox and PlayStation 5 can join.',
+    off: 'Only players on Steam can join.',
+    modsHint: 'Console players can only join if every mod of the server is also available for their console.',
+  },
   asa: {
     title: 'New ARK: Survival Ascended server',
     documentTitle: 'New ARK: Survival Ascended server · WorldFoundry',

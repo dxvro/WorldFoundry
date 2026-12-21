@@ -45,7 +45,7 @@ The interface needs no internet access: fonts are bundled and there are no CDN s
 | Satisfactory | SteamCMD (app 1690800) | Settings files, Players (count), Mods (ficsit.app), Backups | Claim the server in the game after the first start. Linux keeps each server apart; on Windows saves are shared. |
 | ARK: Survival Evolved | SteamCMD (app 376030) | Settings files, Players, Steam Workshop, Backups | Commands, players and the clean stop go through RCON with the admin password WorldFoundry creates. |
 
-For ARK: Survival Ascended, the game settings (Configuration) have a switch for BattlEye, the anti-cheat; it is off by default and works only when WorldFoundry runs on Windows.
+For ARK: Survival Ascended, the game settings (Configuration) have a switch for BattlEye, the anti-cheat; it is off by default and works only when WorldFoundry runs on Windows. Its Crossplay tab switches crossplay on (default, all platforms) or off (Steam only, `-ServerPlatform=PC`).
 
 SteamCMD is downloaded from Valve on first use and always logs in anonymously. On 64-bit Linux it needs 32-bit libraries (`sudo apt install lib32gcc-s1` on Debian or Ubuntu). The sections below describe Minecraft in detail.
 

@@ -20,8 +20,8 @@ import { preloadOnHover } from './preload';
 import { contentNames } from './server/contentNames';
 
 
-type Group = 'overview' | 'console' | 'players' | 'mods' | 'backups' | 'settings';
-const GROUPS: readonly Group[] = ['overview', 'console', 'players', 'mods', 'backups', 'settings'];
+type Group = 'overview' | 'console' | 'players' | 'mods' | 'crossplay' | 'backups' | 'settings';
+const GROUPS: readonly Group[] = ['overview', 'console', 'players', 'mods', 'crossplay', 'backups', 'settings'];
 const GROUP_OF: Record<ServerTab, Group> = {
   overview: 'overview',
   console: 'console',
@@ -31,6 +31,7 @@ const GROUP_OF: Record<ServerTab, Group> = {
   workshop: 'mods',
   ficsit: 'mods',
   thunderstore: 'mods',
+  crossplay: 'crossplay',
   backups: 'backups',
   config: 'settings',
   files: 'settings',
@@ -87,6 +88,7 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
     workshop: t.server.tabs.workshop,
     ficsit: t.server.tabs.ficsit,
     thunderstore: t.server.tabs.thunderstore,
+    crossplay: t.server.tabs.crossplay,
     backups: t.server.tabs.backups,
     config: t.server.tabs.config,
     files: t.server.tabs.files,
