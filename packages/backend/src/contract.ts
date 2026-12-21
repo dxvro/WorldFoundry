@@ -240,6 +240,16 @@ export interface DiskInfo {
   backups: Array<{ serverId: string; bytes: number; count: number }>;
 }
 
+// GET /api/system/storage: disk usage of every server folder and its backups, plus the volume of serversDir
+export interface StorageResponse {
+  measuredAt: number;
+  // the volume of config.serversDir; null when the platform cannot tell
+  disk: { totalBytes: number; freeBytes: number } | null;
+  backupsOnSameDisk: boolean;
+  // filesBytes is null when the folder could not be read; a missing folder counts as 0
+  servers: Array<{ serverId: string; filesBytes: number | null; backupsBytes: number }>;
+}
+
 export interface ManagedJavaDto {
   major: number;
   version: string;

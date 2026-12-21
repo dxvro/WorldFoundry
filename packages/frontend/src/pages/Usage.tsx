@@ -1,9 +1,11 @@
-import { AlertTriangle, Cpu, HardDrive, MemoryStick, Server as ServerIcon } from 'lucide-react';
+import { Cpu, HardDrive, MemoryStick, Server as ServerIcon } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
+import { HIGH, HighBadge, Meter, ShareBar } from '../components/meters';
 import { Sparkline, type SparkPoint } from '../components/Sparkline';
 import { StatusChip } from '../components/status';
+import { StorageUsageSection } from '../components/StorageUsage';
 import { UsageHistorySection } from '../components/UsageHistory';
-import { Button, ErrorNotice, LoadingBlock, Section, cx } from '../components/ui';
+import { Button, ErrorNotice, LoadingBlock, Section } from '../components/ui';
 import { useGames } from '../games/GamesProvider';
 import { useI18n } from '../i18n';
 import { useLive } from '../live/LiveProvider';
@@ -15,28 +17,6 @@ import type { ServerView, UsageResponse } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
 import { useVisibleInterval } from '../lib/useVisibleInterval';
 import { preloadOnHover, preloadServer } from './preload';
-
-const HIGH = 85;
-
-function HighBadge(): ReactNode {
-  const { t } = useI18n();
-  return (
-    <span className="chip chip-warn">
-      <AlertTriangle aria-hidden className="size-3" />
-      {t.usage.high}
-    </span>
-  );
-}
-
-// A filled share of a whole: the bar of disk and per-server memory
-function Meter({ value, max, label }: { value: number; max: number; label: string }): ReactNode {
-  const percent = max <= 0 ? 0 : Math.min(100, (value / max) * 100);
-  return (
-    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} className="h-2 overflow-hidden rounded-full bg-line">
-      <div className={cx('h-full rounded-full', percent >= HIGH ? 'bg-warn' : 'bg-accent')} style={{ width: `${percent}%` }} />
-    </div>
-  );
-}
 
 function Tile({ icon: Icon, title, value, detail, high, children }: { icon: typeof Cpu; title: string; value: string; detail: string; high: boolean; children: ReactNode }): ReactNode {
   return (
@@ -70,25 +50,7 @@ function MemoryShare({ data, servers }: { data: UsageResponse; servers: number }
     { key: 'other', label: u.shareOther, bytes: other, className: 'bg-faint' },
     { key: 'free', label: u.shareFree, bytes: Math.max(0, total - used), className: 'bg-line' },
   ];
-  return (
-    <div className="space-y-2">
-      <p className="label">{u.share}</p>
-      <div className="flex h-3 gap-0.5 overflow-hidden rounded-full" role="img" aria-label={parts.map((part) => `${part.label}: ${formatBytes(part.bytes)}`).join(', ')}>
-        {parts.map((part) =>
-          part.bytes <= 0 ? null : <div key={part.key} className={cx('h-full first:rounded-l-full last:rounded-r-full', part.className)} style={{ width: `${(part.bytes / total) * 100}%` }} />,
-        )}
-      </div>
-      <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-        {parts.map((part) => (
-          <li key={part.key} className="flex items-center gap-2">
-            <span aria-hidden className={cx('size-2.5 rounded-full', part.className)} />
-            <span className="text-dim">{part.label}</span>
-            <span className="num font-semibold">{formatBytes(part.bytes)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+  return <ShareBar title={u.share} total={total} parts={parts} />;
 }
 
 function ServerRow({ server, data, limitsAvailable }: { server: ServerView; data: UsageResponse; limitsAvailable: boolean }): ReactNode {
@@ -250,6 +212,8 @@ export function UsagePage(): ReactNode {
           )}
         </div>
       </Section>
+
+      <StorageUsageSection servers={servers} />
 
       <UsageHistorySection servers={servers} totalMemoryBytes={host.totalMemoryBytes} />
     </div>

@@ -184,6 +184,7 @@ export const baseRoutes = (server: Record<string, unknown>, system: Record<strin
   'GET /api/auth/totp': () => ({ body: { enabled: false, available: true } }),
   'GET /api/auth/sessions': () => ({ body: { sessions: [] } }),
   'GET /api/system/usage/history': () => ({ body: { range: 'day', bucketMs: 300_000, from: 0, to: 0, host: [], servers: [] } }),
+  'GET /api/system/storage': () => ({ body: { measuredAt: 0, disk: { totalBytes: 100 * 1024 ** 3, freeBytes: 60 * 1024 ** 3 }, backupsOnSameDisk: true, servers: [] } }),
   'GET /api/auth/users': () => ({ body: [] }),
   'GET /api/auth/invites': () => ({ body: [] }),
   'GET /api/system/tailscale': () => ({ body: tailscaleFixture() }),

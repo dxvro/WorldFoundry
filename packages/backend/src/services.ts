@@ -40,6 +40,7 @@ import { findTailscaleHelper, type TailscaleHelper } from './network/tailscale-h
 import { TailscaleService, realTailscale, tailscaleCandidates, type TailscaleRunner } from './network/tailscale.js';
 import { UsageMonitor, defaultSources } from './system/usage.js';
 import { UsageHistory } from './system/usage-history.js';
+import { StorageUsage, type StorageUsageOptions } from './system/storage.js';
 import { ThunderstoreClient, ThunderstoreService, type ThunderstoreApi } from './games/valheim/thunderstore.js';
 import { SteamCmd } from './steam/steamcmd.js';
 import { JavaDetector, type JavaProbe } from './java/detect.js';
@@ -153,6 +154,7 @@ export interface ServiceOptions {
   offsite?: Pick<OffsiteOptions, 'driverFor' | 'runRclone' | 'now' | 'secrets'>;
   // tests: clock for the idle-stop service
   idleNow?: () => number;
+  storage?: Pick<StorageUsageOptions, 'cacheMs' | 'now' | 'reader'>;
   totalMemoryMb?: () => number;
   timings?: {
     startWarningMs?: number;
@@ -197,6 +199,7 @@ export interface Services {
   thunderstore: ThunderstoreService;
   usage: UsageMonitor;
   usageHistory: UsageHistory;
+  storage: StorageUsage;
   notify: NotifyService;
   gamePlayers: GamePlayersService;
   arkMods: ArkModsService;
@@ -701,6 +704,7 @@ export function createServices(options: ServiceOptions): Services {
     ...(options.thunderstoreFetch === undefined ? {} : { fetch: options.thunderstoreFetch }),
   });
   const usageHistory = new UsageHistory(db, Date.now, logger);
+  const storage = new StorageUsage({ db, serversDir: config.serversDir, backupsDir, ...options.storage });
   const usage = new UsageMonitor(
     defaultSources(config.dataDir, () =>
       manager.statuses().map(({ serverId, status }) => ({
@@ -717,5 +721,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, notify, gamePlayers, arkMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, worldResets, customMods };
+  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, storage, notify, gamePlayers, arkMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, worldResets, customMods };
 }

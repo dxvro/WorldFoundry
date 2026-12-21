@@ -220,3 +220,137 @@ describe('usage history', () => {
     expect(await screen.findByText('Nothing recorded in this period yet.')).toBeInTheDocument();
   });
 });
+
+describe('usage storage', () => {
+  it('orders servers largest first then by name, shows sizes, disk share, High badge and bar label', async () => {
+    const alpha = serverFixture({ id: 'srv-a', name: 'Alpha', game: 'minecraft' });
+    const zeta = serverFixture({ id: 'srv-z', name: 'Zeta', game: 'zomboid', loader: 'vanilla', mcVersion: '' });
+    const beta = serverFixture({ id: 'srv-b', name: 'Beta', game: 'minecraft' });
+    const gamma = serverFixture({ id: 'srv-g', name: 'Gamma', game: 'minecraft' });
+    mockApi({
+      ...baseRoutes(alpha),
+      'GET /api/servers': () => ({ body: { servers: [alpha, zeta, beta, gamma] } }),
+      'GET /api/system/usage': () => ({ body: { ...usage, servers: [] } }),
+      'GET /api/system/storage': () => ({
+        body: {
+          measuredAt: at(0),
+          disk: { totalBytes: 100 * GB, freeBytes: 10 * GB },
+          backupsOnSameDisk: true,
+          servers: [
+            { serverId: 'srv-a', filesBytes: 2 * GB, backupsBytes: 1 * GB },
+            { serverId: 'srv-z', filesBytes: 10 * GB, backupsBytes: 5 * GB },
+            { serverId: 'srv-b', filesBytes: 3 * GB, backupsBytes: 0 },
+          ],
+        },
+      }),
+    });
+    render(<App />);
+    const section = (await screen.findByRole('heading', { name: 'Storage' })).closest('section') as HTMLElement;
+    expect(await within(section).findByText('90 GB of 100 GB in use')).toBeInTheDocument();
+    expect(within(section).getByText('90 %')).toBeInTheDocument();
+    expect(within(section).getByText('High')).toBeInTheDocument();
+    expect(within(section).getByRole('img', { name: 'Server files: 15 GB, Backups: 6 GB, Everything else: 69 GB, Free: 10 GB' })).toBeInTheDocument();
+
+    const list = within(section).getByRole('list', { name: 'Storage per server' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items.map((item) => within(item).getByRole('link').textContent)).toEqual(['Zeta', 'Alpha', 'Beta', 'Gamma']);
+
+    const zetaRow = items[0] as HTMLElement;
+    expect(await within(zetaRow).findByText('Project Zomboid')).toBeInTheDocument();
+    expect(within(zetaRow).getByText('15 GB')).toBeInTheDocument();
+    expect(within(zetaRow).getByText('files 10 GB · backups 5 GB')).toBeInTheDocument();
+    expect(within(zetaRow).getByText('15 % of the disk')).toBeInTheDocument();
+    expect(within(zetaRow).getByRole('meter', { name: 'Storage of Zeta' })).toHaveAttribute('aria-valuenow', String(15 * GB));
+
+    const gammaRow = items[3] as HTMLElement;
+    expect(within(gammaRow).getByText('–')).toBeInTheDocument();
+    expect(within(gammaRow).queryByRole('meter')).not.toBeInTheDocument();
+  });
+
+  it('marks an unreadable server folder without hiding backup size', async () => {
+    mockApi({
+      ...baseRoutes(serverFixture({ id: 'srv-1', name: 'Survival' })),
+      'GET /api/system/usage': () => ({ body: usage }),
+      'GET /api/system/storage': () => ({
+        body: {
+          measuredAt: at(0),
+          disk: { totalBytes: 100 * GB, freeBytes: 50 * GB },
+          backupsOnSameDisk: true,
+          servers: [{ serverId: 'srv-1', filesBytes: null, backupsBytes: 2 * GB }],
+        },
+      }),
+    });
+    render(<App />);
+    const list = await screen.findByRole('list', { name: 'Storage per server' });
+    expect(within(list).getByText('files – · backups 2 GB')).toBeInTheDocument();
+    expect(within(list).getByText('The server folder could not be read.')).toBeInTheDocument();
+    expect(within(list).queryByRole('meter')).not.toBeInTheDocument();
+  });
+
+  it('omits backups from the disk bar and shows a hint when backups are on another disk', async () => {
+    mockApi({
+      ...baseRoutes(serverFixture({ id: 'srv-1', name: 'Survival' })),
+      'GET /api/system/usage': () => ({ body: usage }),
+      'GET /api/system/storage': () => ({
+        body: {
+          measuredAt: at(0),
+          disk: { totalBytes: 100 * GB, freeBytes: 50 * GB },
+          backupsOnSameDisk: false,
+          servers: [{ serverId: 'srv-1', filesBytes: 10 * GB, backupsBytes: 5 * GB }],
+        },
+      }),
+    });
+    render(<App />);
+    const section = (await screen.findByRole('heading', { name: 'Storage' })).closest('section') as HTMLElement;
+    expect(await within(section).findByRole('img', { name: 'Server files: 10 GB, Everything else: 40 GB, Free: 50 GB' })).toBeInTheDocument();
+    expect(within(section).getByText(/another disk/i)).toBeInTheDocument();
+    const list = within(section).getByRole('list', { name: 'Storage per server' });
+    expect(within(list).getByText('15 GB')).toBeInTheDocument();
+    expect(within(list).getByText('10 % of the disk')).toBeInTheDocument();
+  });
+
+  it('still shows the server list when the disk size is unknown', async () => {
+    mockApi({
+      ...baseRoutes(serverFixture({ id: 'srv-1', name: 'Survival' })),
+      'GET /api/system/usage': () => ({ body: usage }),
+      'GET /api/system/storage': () => ({
+        body: {
+          measuredAt: at(0),
+          disk: null,
+          backupsOnSameDisk: true,
+          servers: [{ serverId: 'srv-1', filesBytes: 4 * GB, backupsBytes: 1 * GB }],
+        },
+      }),
+    });
+    render(<App />);
+    const section = (await screen.findByRole('heading', { name: 'Storage' })).closest('section') as HTMLElement;
+    expect(await within(section).findByText('The size of the disk is unknown on this system.')).toBeInTheDocument();
+    const list = within(section).getByRole('list', { name: 'Storage per server' });
+    expect(within(list).getByText('5 GB')).toBeInTheDocument();
+    expect(within(list).getByText('files 4 GB · backups 1 GB')).toBeInTheDocument();
+    expect(within(list).queryByRole('meter')).not.toBeInTheDocument();
+  });
+
+  it('keeps the rest of the page working when the storage request fails and allows retrying', async () => {
+    let fail = true;
+    mockApi({
+      ...baseRoutes(serverFixture({ id: 'srv-1', name: 'Survival', status: running })),
+      'GET /api/system/usage': () => ({ body: usage }),
+      'GET /api/system/storage': () =>
+        fail
+          ? { status: 500, body: { error: { code: 'INTERNAL', message: 'disk scan failed' } } }
+          : { body: { measuredAt: at(0), disk: { totalBytes: 100 * GB, freeBytes: 60 * GB }, backupsOnSameDisk: true, servers: [{ serverId: 'srv-1', filesBytes: 8 * GB, backupsBytes: 0 }] } },
+    });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Hardware usage' })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'CPU' })).getByText('22 %')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Servers' })).getByRole('link', { name: 'Survival' })).toBeInTheDocument();
+
+    const section = screen.getByRole('heading', { name: 'Storage' }).closest('section') as HTMLElement;
+    expect(await within(section).findByText('The storage usage could not be read')).toBeInTheDocument();
+
+    fail = false;
+    fireEvent.click(within(section).getByRole('button', { name: 'Try again' }));
+    expect(await within(section).findByText('40 GB of 100 GB in use')).toBeInTheDocument();
+  });
+});

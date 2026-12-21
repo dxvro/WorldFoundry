@@ -70,6 +70,7 @@ import type {
   SearchIndex,
   SearchResponse,
   ServerView,
+  StorageResponse,
   SystemInfo,
   SystemUpdateState,
   ToggleView,
@@ -196,6 +197,7 @@ export const systemApi = {
   system: (rescan = false, signal?: AbortSignal): Promise<SystemInfo> =>
     request('/api/system', { query: rescan ? { rescan: true } : {}, ...(signal === undefined ? {} : { signal }) }),
   disk: (signal?: AbortSignal): Promise<DiskInfo> => request('/api/system/disk', signal === undefined ? {} : { signal }),
+  storage: (signal?: AbortSignal): Promise<StorageResponse> => request('/api/system/storage', signal === undefined ? {} : { signal }),
   usage: (signal?: AbortSignal): Promise<UsageResponse> => request('/api/system/usage', signal === undefined ? {} : { signal }),
   usageHistory: (range: UsageRange, signal?: AbortSignal): Promise<UsageHistoryResponse> => request('/api/system/usage/history', { query: { range }, ...(signal === undefined ? {} : { signal }) }),
   loaders: async (): Promise<LoaderInfo[]> => (await request<{ loaders: LoaderInfo[] }>('/api/loaders')).loaders,
