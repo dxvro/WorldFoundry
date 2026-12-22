@@ -1,3 +1,4 @@
+import type { Member } from '../auth/users.js';
 import type { AuthRole } from '../contract.js';
 
 // Who is behind a request. The owner signs in with the password or AUTH_TOKEN; friends either share the guest password
@@ -14,7 +15,7 @@ export interface Principal {
 export const OWNER: Principal = { role: 'owner', kind: 'owner', userId: null, name: null, servers: null };
 export const SHARED_GUEST: Principal = { role: 'guest', kind: 'guest', userId: null, name: null, servers: null };
 
-// Keys are "METHOD route-pattern", never the requested path (see PUBLIC_ROUTES in auth.ts).
+// Keys are "METHOD route-pattern", never the requested path (see PUBLIC_ROUTES in access.ts).
 // A guest may see the servers (without settings) and start, stop or restart them.
 export const GUEST_ROUTES: ReadonlySet<string> = new Set([
   'GET /api/guest/servers',
@@ -91,3 +92,10 @@ export function permits(principal: Principal, method: string, routeUrl: string):
 // whether a principal may see a server
 export const seesServer = (principal: Principal | null, serverId: string): boolean =>
   principal !== null && (principal.servers === null || principal.servers.includes(serverId));
+
+export function actorOf(principal: Principal | null): { actorKind: 'owner' | 'guest' | 'member' | 'anonymous'; actorName: string | null } {
+  if (principal === null) return { actorKind: 'anonymous', actorName: null };
+  return { actorKind: principal.kind, actorName: principal.name };
+}
+
+export const principalOfMember = (member: Member): Principal => ({ role: member.role, kind: 'member', userId: member.id, name: member.name, servers: member.servers });

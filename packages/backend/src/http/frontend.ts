@@ -2,7 +2,7 @@ import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { targetsApi } from './auth.js';
+import { targetsApi } from './access.js';
 import { notFoundHandler } from './errors.js';
 import { IMAGE_HOSTS } from '../lib/images.js';
 
@@ -29,7 +29,7 @@ function isPrecompressedSidecarPath(url: string): boolean {
 }
 
 const HINT_PAGE = `<!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

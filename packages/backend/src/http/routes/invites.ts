@@ -3,13 +3,16 @@ import { z } from 'zod';
 import type { ActivityLog } from '../../activity/log.js';
 import { AcceptInviteSchema, CheckInviteSchema, CreateInviteSchema, type InviteStore } from '../../auth/invites.js';
 import type { AuthStatus, InviteCreated, InvitePreview, InviteView } from '../../contract.js';
-import { LoginLimiter, acquireAttempt, actorOf, originOf, principalOfMember, signedInStatus, type Auth } from '../auth.js';
+import { signedInStatus, type Auth } from '../auth.js';
 import { AppError } from '../errors.js';
+import { LoginLimiter, acquireAttempt } from '../login-limiter.js';
+import { actorOf, principalOfMember } from '../permissions.js';
+import { originOf } from '../sessions.js';
 
 const inviteParams = z.object({ inviteId: z.string().min(1).max(64) });
 
 // Invitation links for friends. The owner makes and takes them back; checking and accepting one is public, because the
-// friend has no account yet (PUBLIC_ROUTES in auth.ts).
+// friend has no account yet (PUBLIC_ROUTES in access.ts).
 export function registerInviteRoutes(app: FastifyInstance, { auth, invites, activity }: { auth: Auth; invites: InviteStore; activity: ActivityLog }): void {
   const needsLogin = (): void => {
     if (!auth.enabled) throw new AppError(409, 'ACCOUNTS_NEED_LOGIN', 'Accounts need a login: set a password for WorldFoundry first.');

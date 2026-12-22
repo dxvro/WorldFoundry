@@ -1,7 +1,7 @@
 import type { ActivityPage, AuthStatus } from '../src/contract.js';
 import { buildApp } from '../src/app.js';
 import { afterEach, describe, expect, it } from 'vitest';
-import { LoginLimiter } from '../src/http/auth.js';
+import { LoginLimiter } from '../src/http/login-limiter.js';
 import type { ErrorBody } from '../src/http/errors.js';
 import { isLocalAddress } from '../src/lib/network.js';
 import { TotpStore, stepAt, totpCode } from '../src/auth/totp.js';

@@ -3,7 +3,9 @@ import { stepAt, totpCode } from '../src/auth/totp.js';
 import { ConfigError, loadConfig } from '../src/config/env.js';
 import type { ActivityPage } from '../src/contract.js';
 import { servers } from '../src/db/schema.js';
-import { Auth, limiterKey, LoginLimiter, parseCookies } from '../src/http/auth.js';
+import { Auth } from '../src/http/auth.js';
+import { limiterKey, LoginLimiter } from '../src/http/login-limiter.js';
+import { parseCookies } from '../src/http/sessions.js';
 import { isOriginAllowed } from '../src/http/origin.js';
 import { ServerEnv, waitFor } from './server-env.js';
 

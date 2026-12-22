@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AccountView, SessionView } from '../src/contract.js';
-import { MAX_SESSIONS, SESSION_COOKIE } from '../src/http/auth.js';
+import { MAX_SESSIONS, SESSION_COOKIE } from '../src/http/sessions.js';
 import { OWNER, SHARED_GUEST, type Principal } from '../src/http/permissions.js';
 import { ServerEnv } from './server-env.js';
 

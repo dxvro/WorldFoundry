@@ -268,6 +268,7 @@ describe('frontend not built', () => {
     expect(page.headers['content-type']).toContain('text/html');
     expect(page.headers['x-frame-options']).toBe('DENY');
     expect(page.body).toContain('npm run build');
+    expect(page.body).toContain('<html lang="en">');
     expect((await rawRequest(port, '/servers/x')).body).toContain('npm run build');
     expect((await rawRequest(port, '/api/health')).status).toBe(200);
     expect((await rawRequest(port, '/api/nope')).status).toBe(404);

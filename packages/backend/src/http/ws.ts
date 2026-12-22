@@ -1,5 +1,5 @@
-import { actorOf, type AuthMethod } from './auth.js';
-import { seesServer, type Principal } from './permissions.js';
+import type { AuthMethod } from './auth.js';
+import { actorOf, seesServer, type Principal } from './permissions.js';
 import websocket, { type WebSocket } from '@fastify/websocket';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';

@@ -7,7 +7,9 @@ import { PasswordStore } from '../src/auth/store.js';
 import { runCli, type CliIo } from '../src/cli.js';
 import { openDb } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrate.js';
-import { Auth, LoginLimiter, SESSION_IDLE_MS, SESSION_MAX_LIFETIME_MS, type SessionRecord, type SessionSource } from '../src/http/auth.js';
+import { Auth } from '../src/http/auth.js';
+import { LoginLimiter } from '../src/http/login-limiter.js';
+import { SESSION_IDLE_MS, SESSION_MAX_LIFETIME_MS, type SessionRecord, type SessionSource } from '../src/http/sessions.js';
 import { ServerEnv, scratchDir, waitFor } from './server-env.js';
 
 interface ErrorBody {
@@ -356,7 +358,7 @@ describe('sessions', () => {
       this.rows.clear();
     };
   }
-  const request = (cookie: string) => ({ headers: { cookie } }) as unknown as Parameters<Auth['isAuthenticated']>[0];
+  const request = (cookie: string) => ({ headers: { cookie } }) as unknown as Parameters<Auth['authenticate']>[0];
   const cookieValue = (header: string): string => (header.split(';')[0] ?? '').split('=')[1] ?? '';
 
   it('survives a restart, ends after 30 idle days, and use moves the end', async () => {
@@ -370,14 +372,14 @@ describe('sessions', () => {
 
     const second = new Auth({ token: TOKEN, sessions: store, now: () => now });
     await second.refreshIfStale();
-    expect(second.isAuthenticated(request(`cm_session=${value}`))).toBe(true);
+    expect(second.authenticate(request(`cm_session=${value}`))).not.toBeNull();
 
     now += SESSION_IDLE_MS - 1000;
-    expect(second.isAuthenticated(request(`cm_session=${value}`))).toBe(true);
+    expect(second.authenticate(request(`cm_session=${value}`))).not.toBeNull();
     now += SESSION_IDLE_MS - 1000;
-    expect(second.isAuthenticated(request(`cm_session=${value}`))).toBe(true);
+    expect(second.authenticate(request(`cm_session=${value}`))).not.toBeNull();
     now += SESSION_IDLE_MS + 1;
-    expect(second.isAuthenticated(request(`cm_session=${value}`))).toBe(false);
+    expect(second.authenticate(request(`cm_session=${value}`))).toBeNull();
   });
 
   it('ends 90 days after the sign-in however much it is used, also after a restart and for open sockets', async () => {
@@ -391,14 +393,14 @@ describe('sessions', () => {
     const id = [...store.rows.keys()][0] ?? '';
     for (let day = 20; day < 90; day += 20) {
       now = start + day * 24 * 3_600_000;
-      expect(auth.isAuthenticated(request(`cm_session=${value}`)), String(day)).toBe(true);
+      expect(auth.authenticate(request(`cm_session=${value}`)), String(day)).not.toBeNull();
     }
     expect(store.rows.get(id)?.expiresAt).toBe(end);
     now = end - 1;
     expect(auth.isSessionLive(id)).toBe(true);
     now = end;
     expect(auth.isSessionLive(id)).toBe(false);
-    expect(auth.isAuthenticated(request(`cm_session=${value}`))).toBe(false);
+    expect(auth.authenticate(request(`cm_session=${value}`))).toBeNull();
 
     // a session an older version stored with a later end
     const row = store.rows.get(id);
@@ -407,7 +409,7 @@ describe('sessions', () => {
     auth = new Auth({ token: TOKEN, sessions: store, now: () => now });
     await auth.refreshIfStale();
     expect(auth.isSessionLive(id)).toBe(false);
-    expect(auth.isAuthenticated(request(`cm_session=${value}`))).toBe(false);
+    expect(auth.authenticate(request(`cm_session=${value}`))).toBeNull();
     expect(await auth.listSessions()).toEqual([]);
     // the next sign-in removes it
     await auth.loginCookie();
@@ -419,7 +421,7 @@ describe('sessions', () => {
     const value = cookieValue(await new Auth({ token: TOKEN, sessions: store }).loginCookie());
     const changed = new Auth({ token: 'another-token-123', sessions: store });
     await changed.refreshIfStale();
-    expect(changed.isAuthenticated(request(`cm_session=${value}`))).toBe(false);
+    expect(changed.authenticate(request(`cm_session=${value}`))).toBeNull();
   });
 });
 

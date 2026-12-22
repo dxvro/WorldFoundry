@@ -12,7 +12,9 @@ import { CreateServerSchema, ProgramUpdateSchema, UpdateServerSchema } from '../
 import { CloneServerSchema } from '../servers/clone.js';
 import { VersionChangeSchema } from '../servers/version-change.js';
 import { ModpackUpdateSchema } from '../modpacks/update.js';
-import { GuestPasswordSchema, LoginSchema, OwnPasswordSchema, TotpDisableSchema, TotpEnableSchema, TotpSetupSchema, PasswordChangeSchema, PUBLIC_ROUTES, SESSION_COOKIE } from './auth.js';
+import { PUBLIC_ROUTES } from './access.js';
+import { GuestPasswordSchema, LoginSchema, OwnPasswordSchema, TotpDisableSchema, TotpEnableSchema, TotpSetupSchema, PasswordChangeSchema } from './routes/auth.js';
+import { SESSION_COOKIE } from './sessions.js';
 import { CreateMemberSchema, UpdateMemberSchema } from '../auth/users.js';
 import { AcceptInviteSchema, CheckInviteSchema, CreateInviteSchema } from '../auth/invites.js';
 import { PublicLinkSchema, TailscaleSetupSchema } from './routes/tailscale.js';

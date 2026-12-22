@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { hashPassword } from '../src/auth/password.js';
 import { PasswordStore } from '../src/auth/store.js';
 import type { ActivityPage, SessionView } from '../src/contract.js';
-import { SESSION_IDLE_MS } from '../src/http/auth.js';
+import { SESSION_IDLE_MS } from '../src/http/sessions.js';
 import { MAX_BUFFERED_BYTES, safeSend, type SendTarget } from '../src/http/ws.js';
 import { ServerEnv, wait, waitFor } from './server-env.js';
 

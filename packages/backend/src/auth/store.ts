@@ -1,7 +1,8 @@
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { sessions } from '../db/schema.js';
-import type { CredentialSource, SessionRecord, SessionSource } from '../http/auth.js';
+import type { CredentialSource } from '../http/auth.js';
+import type { SessionRecord, SessionSource } from '../http/sessions.js';
 import { SettingsStore } from '../settings/store.js';
 
 export const KEY_PASSWORD = 'auth.password';
