@@ -47,8 +47,8 @@ function StepIndicator({ current }: { current: Step }): ReactNode {
         const active = step.id === current;
         const done = position < index;
         return (
-          <li key={step.id} aria-current={active ? 'step' : undefined} className={cx('flex items-center gap-2 rounded-full px-3 py-1 text-sm', active ? 'bg-accent text-on-accent font-semibold' : done ? 'bg-raised text-ink' : 'text-faint')}>
-            <span className="num grid size-5 place-items-center rounded-full border border-current text-xs">{done ? <Check aria-hidden className="size-3" /> : position + 1}</span>
+          <li key={step.id} aria-current={active ? 'step' : undefined} data-done={done} className="step">
+            <span className="num grid size-5 place-items-center rounded-sm border border-current text-xs">{done ? <Check aria-hidden className="size-3" /> : position + 1}</span>
             {step.label}
           </li>
         );

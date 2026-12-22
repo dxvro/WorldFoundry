@@ -26,8 +26,8 @@ function StepIndicator({ steps, current, reached }: { steps: readonly WizardStep
         const active = step === current;
         const done = index < reached && !active;
         return (
-          <li key={step} aria-current={active ? 'step' : undefined} className={cx('flex items-center gap-2 rounded-full px-3 py-1 text-sm', active ? 'bg-accent text-on-accent font-semibold' : done ? 'bg-raised text-ink' : 'text-faint')}>
-            <span className="num grid size-5 place-items-center rounded-full border border-current text-xs">{done ? <Check aria-hidden className="size-3" /> : index + 1}</span>
+          <li key={step} aria-current={active ? 'step' : undefined} data-done={done} className="step">
+            <span className="num grid size-5 place-items-center rounded-sm border border-current text-xs">{done ? <Check aria-hidden className="size-3" /> : index + 1}</span>
             {t.wizard.steps[step]}
           </li>
         );
@@ -46,7 +46,7 @@ function LoaderChoice({ loaders, value, onChange, error }: { loaders: LoaderInfo
           const selected = value === loader.id;
           return (
             <label key={loader.id} className={cx('relative flex cursor-pointer gap-3 rounded-lg border p-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent', selected ? 'border-accent bg-accent/8' : 'border-line-strong bg-canvas hover:border-faint')}>
-              <input type="radio" name="loader" value={loader.id} checked={selected} onChange={() => onChange(loader.id)} className="mt-0.5 size-5 accent-[var(--color-accent)]" />
+              <input type="radio" name="loader" value={loader.id} checked={selected} onChange={() => onChange(loader.id)} className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]" />
               <span className="min-w-0">
                 <span className="block font-medium">{LOADER_LABEL[loader.id]}</span>
                 <span className="hint block">{t.wizard.loaderHints[loader.id]}</span>
@@ -79,7 +79,7 @@ function SourceChoice({ value, onChange }: { value: WizardSource; onChange: (sou
           const selected = value === id;
           return (
             <label key={id} className={cx('relative flex cursor-pointer gap-3 rounded-lg border p-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent', selected ? 'border-accent bg-accent/8' : 'border-line-strong bg-canvas hover:border-faint')}>
-              <input type="radio" name="source" value={id} checked={selected} onChange={() => onChange(id)} className="mt-0.5 size-5 accent-[var(--color-accent)]" />
+              <input type="radio" name="source" value={id} checked={selected} onChange={() => onChange(id)} className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]" />
               <span className="min-w-0">
                 <span className="flex items-center gap-1.5 font-medium">
                   <Icon aria-hidden className="size-4" />

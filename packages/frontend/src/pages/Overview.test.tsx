@@ -65,6 +65,24 @@ describe('filters of the overview', () => {
   });
 });
 
+describe('server cards', () => {
+  it('leave the whole line to the name and put the state below it', async () => {
+    const name = 'The Long Winter Expedition Season 4';
+    setup([serverFixture({ id: 'a', name, installState: 'pending' })]);
+    render(<App />);
+    const card = await screen.findByTestId('server-card');
+    const title = within(card).getByTestId('server-card-name');
+    expect(title).toHaveTextContent(name);
+    expect(title).toHaveAttribute('title', name);
+    const state = within(card).getByTestId('server-card-status');
+    expect(within(state).getByText('Waiting for installation')).toBeInTheDocument();
+    // not beside the name, where the chip would take its room
+    const link = title.closest('a') as HTMLElement;
+    expect(link.parentElement).toBe(card);
+    expect(state.previousElementSibling).toBe(link);
+  });
+});
+
 describe('stopping all servers', () => {
   it('lists the running servers with their players, also the hidden ones, and stops exactly those', async () => {
     window.localStorage.setItem(KEY, JSON.stringify({ game: 'valheim' }));

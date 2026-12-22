@@ -20,7 +20,7 @@ function Stat({ label, title, children }: { label: string; title?: string; child
   return (
     <div className="panel p-4">
       <p className="text-xs text-faint">{label}</p>
-      <p className="num mt-1.5 truncate text-xl font-semibold text-ink" {...(title === undefined ? {} : { title })}>
+      <p className="num mt-1.5 truncate text-lg font-semibold text-ink" {...(title === undefined ? {} : { title })}>
         {children}
       </p>
     </div>
@@ -123,7 +123,7 @@ export function OverviewTab({ server, status, modsTab }: { server: ServerView; s
         {(lines.data?.lines ?? []).length === 0 ? (
           <p className="px-4 py-3 text-dim">{s.recentEmpty}</p>
         ) : (
-          <pre className="num overflow-x-auto px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-dim">{(lines.data?.lines ?? []).map((line) => line.text).join('\n')}</pre>
+          <pre className="log-ground num overflow-x-auto px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">{(lines.data?.lines ?? []).map((line) => line.text).join('\n')}</pre>
         )}
       </section>
 

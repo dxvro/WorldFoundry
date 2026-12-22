@@ -63,7 +63,7 @@ export function CrashPanel({ serverId, status, lastLines, restart }: CrashPanelP
       {lastLines.length === 0 ? null : (
         <>
           <p className="label">{t.console.crash.lastLines}</p>
-          <pre tabIndex={0} aria-label={t.console.crash.lastLinesLabel} className="console-body max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-line bg-canvas p-2 text-dim">
+          <pre tabIndex={0} aria-label={t.console.crash.lastLinesLabel} className="console-body max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-line log-ground p-2">
             {lastLines.join('\n')}
           </pre>
         </>

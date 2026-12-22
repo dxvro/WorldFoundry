@@ -126,7 +126,7 @@ interface EmptyStateProps {
 export function EmptyState({ icon: Icon, title, children, action }: EmptyStateProps): ReactNode {
   return (
     <div className="panel flex flex-col items-center gap-3 px-6 py-12 text-center">
-      <span className="grid size-12 place-items-center rounded-full bg-raised text-accent">
+      <span className="grid size-12 place-items-center rounded-xl border border-line bg-raised text-accent">
         <Icon aria-hidden className="size-6" />
       </span>
       <h2 className="text-lg">{title}</h2>
@@ -249,12 +249,12 @@ export function ProgressBar({ percent, label }: { percent: number | null; label:
       aria-valuemin={0}
       aria-valuemax={100}
       {...(percent === null ? {} : { 'aria-valuenow': Math.round(percent) })}
-      className="relative h-2 overflow-hidden rounded-full bg-line"
+      className="relative h-2 overflow-hidden rounded-full bg-track"
     >
       {percent === null ? (
         <span className="absolute inset-y-0 left-0 w-1/3 animate-slide rounded-full bg-accent" />
       ) : (
-        <span className="absolute inset-y-0 left-0 rounded-full bg-accent transition-[width] duration-300" style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
+        <span className="absolute inset-0 rounded-full bg-accent transition-transform duration-200" style={{ transform: `translateX(${Math.min(100, Math.max(0, percent)) - 100}%)` }} />
       )}
     </div>
   );

@@ -16,21 +16,23 @@ export const LOADER_LABEL: Record<Loader, string> = {
 export const stateLabel = (state: ServerState): string => getCurrentDictionary().common.serverState[state];
 export const installLabel = (state: InstallState): string => getCurrentDictionary().common.installState[state];
 
-type Look = { chip: string; led: string; pulse: boolean };
+// Each state has a colour and a shape, so that the dot in the sidebar can be told apart without seeing the colour.
+type Shape = 'online' | 'half' | 'arrow' | 'ring' | 'diamond';
+type Look = { chip: string; led: string; shape: Shape; pulse: boolean };
 
 const STATE_LOOK: Record<ServerState, Look> = {
-  offline: { chip: '', led: 'text-idle', pulse: false },
-  preparing: { chip: 'chip-accent', led: 'text-accent', pulse: true },
-  starting: { chip: 'chip-warn', led: 'text-warn', pulse: true },
-  online: { chip: 'chip-ok', led: 'text-ok', pulse: false },
-  stopping: { chip: 'chip-busy', led: 'text-busy', pulse: true },
-  crashed: { chip: 'chip-bad', led: 'text-bad', pulse: false },
+  offline: { chip: '', led: 'text-idle', shape: 'ring', pulse: false },
+  preparing: { chip: 'chip-info', led: 'text-info', shape: 'arrow', pulse: true },
+  starting: { chip: 'chip-warn', led: 'text-warn', shape: 'half', pulse: true },
+  online: { chip: 'chip-ok', led: 'text-ok', shape: 'online', pulse: false },
+  stopping: { chip: 'chip-busy', led: 'text-busy', shape: 'half', pulse: true },
+  crashed: { chip: 'chip-bad', led: 'text-bad', shape: 'diamond', pulse: false },
 };
 
 const INSTALL_LOOK: Record<Exclude<InstallState, 'installed'>, Look> = {
-  pending: { chip: 'chip-accent', led: 'text-accent', pulse: true },
-  installing: { chip: 'chip-accent', led: 'text-accent', pulse: true },
-  failed: { chip: 'chip-bad', led: 'text-bad', pulse: false },
+  pending: { chip: 'chip-info', led: 'text-info', shape: 'arrow', pulse: true },
+  installing: { chip: 'chip-info', led: 'text-info', shape: 'arrow', pulse: true },
+  failed: { chip: 'chip-bad', led: 'text-bad', shape: 'diamond', pulse: false },
 };
 
 // Install problems take precedence over the runtime state: a server that is not installed cannot be anything else.
@@ -39,12 +41,14 @@ export function displayState(server: Pick<ServerView, 'installState'>, status: P
   return { label: stateLabel(status.state), look: STATE_LOOK[status.state] };
 }
 
+const Led = ({ look }: { look: Look }): ReactNode => <span aria-hidden data-shape={look.shape} className={cx('led', look.led, look.pulse && 'led-pulse')} />;
+
 export function StatusChip({ server, status }: { server: Pick<ServerView, 'installState'>; status: Pick<RuntimeStatus, 'state'> }): ReactNode {
   useI18n();
   const { label, look } = displayState(server, status);
   return (
     <span className={cx('chip', look.chip)}>
-      <span aria-hidden className={cx('led', look.led, look.pulse && 'led-pulse')} />
+      <Led look={look} />
       {label}
     </span>
   );
@@ -52,7 +56,7 @@ export function StatusChip({ server, status }: { server: Pick<ServerView, 'insta
 
 export function StatusLed({ server, status }: { server: Pick<ServerView, 'installState'>; status: Pick<RuntimeStatus, 'state'> }): ReactNode {
   const { look } = displayState(server, status);
-  return <span aria-hidden className={cx('led', look.led, look.pulse && 'led-pulse')} />;
+  return <Led look={look} />;
 }
 
 const SEGMENTS = 12;

@@ -56,7 +56,7 @@ export function InvitePage(): ReactNode {
         <BrandMark round className="size-8" />
         <span className="text-lg font-semibold tracking-tight">WorldFoundry</span>
       </div>
-      <div className="panel w-full max-w-sm space-y-5 rounded-2xl p-5 shadow-xl shadow-black/20 sm:p-7">
+      <div className="panel w-full max-w-sm space-y-5 p-5 sm:p-7">
         {token === '' || preview.error !== null ? (
           <>
             <h1 className="text-xl">{p.invalidTitle}</h1>

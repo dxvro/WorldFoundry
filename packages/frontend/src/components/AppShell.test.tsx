@@ -43,6 +43,43 @@ describe('AppShell', () => {
     expect(within(nav).queryByRole('link', { name: 'Creative' })).not.toBeInTheDocument();
   });
 
+  it('keeps the pages above the list of servers and says the state of each server in words', async () => {
+    setup();
+    render(<App />);
+    const nav = await screen.findByRole('navigation', { name: 'Main navigation' });
+    const creative = await within(nav).findByRole('link', { name: 'Creative' });
+    expect(creative).toHaveAccessibleDescription('Creative: Crashed');
+    const system = within(nav).getByRole('link', { name: 'System' });
+    expect(system.compareDocumentPosition(creative) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('marks the edges of the sidebar behind which it goes on', async () => {
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900);
+    const client = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    try {
+      setup();
+      render(<App />);
+      const box = (await screen.findByRole('navigation', { name: 'Main navigation' })).parentElement as HTMLElement;
+      await waitFor(() => expect(box).toHaveAttribute('data-below', 'true'));
+      expect(box).toHaveAttribute('data-above', 'false');
+      box.scrollTop = 600;
+      act(() => void box.dispatchEvent(new Event('scroll')));
+      expect(box).toHaveAttribute('data-below', 'false');
+      expect(box).toHaveAttribute('data-above', 'true');
+    } finally {
+      height.mockRestore();
+      client.mockRestore();
+    }
+  });
+
+  it('keeps the legal note in the sidebar, with the full text one click away', async () => {
+    setup();
+    render(<App />);
+    const summary = (await screen.findByText('Not an official product of any game publisher')).closest('summary');
+    expect(summary?.parentElement?.tagName).toBe('DETAILS');
+    expect(summary?.parentElement).toHaveTextContent(/independent open-source project/);
+  });
+
   it('hides the sidebar with the menu button and remembers it', async () => {
     setup();
     const user = userEvent.setup();

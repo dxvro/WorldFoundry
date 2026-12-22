@@ -31,7 +31,7 @@ const playerCount = (status: RuntimeStatus): number => (status.players.length > 
 // one figure of the summary: a small label above a large number
 function Metric({ label, value, delay }: { label: string; value: number; delay: number }): ReactNode {
   return (
-    <div className="panel flex min-w-40 flex-1 flex-col gap-1 px-5 py-4" style={{ animationDelay: `${delay}ms` }}>
+    <div className="panel flex min-w-24 flex-1 flex-col gap-1 px-4 py-3 sm:min-w-40 sm:px-5 sm:py-4" style={{ animationDelay: `${delay}ms` }}>
       <dt className="text-sm font-semibold text-dim">{label}</dt>
       <dd className="num m-0 text-3xl leading-tight font-extrabold text-ink">{formatInt(value)}</dd>
     </div>
@@ -84,8 +84,8 @@ function StatusDetail({ server, status, install, crash }: Omit<RowProps, 'host'>
     return (
       <div className="space-y-1">
         {install.percent === null ? null : (
-          <div className="h-1.5 w-40 max-w-full overflow-hidden rounded-full bg-line" aria-hidden>
-            <div className="h-full bg-warn" style={{ width: `${Math.max(2, Math.round(install.percent))}%` }} />
+          <div className="h-1.5 w-40 max-w-full overflow-hidden rounded-full bg-track" aria-hidden>
+            <div className="h-full bg-info" style={{ width: `${Math.max(2, Math.round(install.percent))}%` }} />
           </div>
         )}
         <p className="num text-xs text-dim">
@@ -105,7 +105,7 @@ function StatusDetail({ server, status, install, crash }: Omit<RowProps, 'host'>
       </p>
     );
   }
-  if (status.state === 'preparing') return <p className="num text-xs text-accent">{renderOptionalRef(status.messageRef, t, status.message) ?? t.overview.preparing}</p>;
+  if (status.state === 'preparing') return <p className="num text-xs text-info">{renderOptionalRef(status.messageRef, t, status.message) ?? t.overview.preparing}</p>;
   if ((status.state === 'online' || status.state === 'starting') && status.startedAt !== null) {
     return <p className="num text-xs text-faint">{t.overview.runningFor(formatDuration(Date.now() - status.startedAt))}</p>;
   }
@@ -123,27 +123,30 @@ function ServerCard({ server, status, install, crash, host, delay }: RowProps & 
   const subtitle = GAME_UI[server.game].cardTitle?.(server, t) ?? nameOf(server.game);
   return (
     <li data-testid="server-card" className={cx('panel server-card flex min-w-0 flex-col gap-4 p-5', online && 'server-card-online')} style={{ animationDelay: `${delay}ms` }}>
-      <div className="flex items-start gap-3">
-        <Link
-          to={serverPath(server.id)}
-          {...preloadOnHover(() => preloadServer('overview', server.game))}
-          className="flex min-w-0 flex-1 items-center gap-3 text-ink no-underline hover:text-accent"
-        >
-          <GameTile game={server.game} />
-          <span className="min-w-0">
-            <span className="block truncate text-base font-extrabold">{server.name}</span>
-            <span className="block truncate text-sm text-faint">{subtitle}</span>
+      <Link
+        to={serverPath(server.id)}
+        {...preloadOnHover(() => preloadServer('overview', server.game))}
+        className="flex min-w-0 items-center gap-3 rounded-lg text-ink no-underline hover:text-accent"
+      >
+        <GameTile game={server.game} />
+        <span className="min-w-0 flex-1">
+          {/* the whole width of the card belongs to the name; the state has a line of its own below */}
+          <span data-testid="server-card-name" title={server.name} className="line-clamp-2 text-base leading-snug font-extrabold">
+            {server.name}
           </span>
-        </Link>
+          <span className="block truncate text-sm text-faint">{subtitle}</span>
+        </span>
+      </Link>
+      <div data-testid="server-card-status" className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <StatusChip server={server} status={status} />
+        <StatusDetail server={server} status={status} install={install} crash={crash} />
       </div>
-      <StatusDetail server={server} status={status} install={install} crash={crash} />
       <dl className="m-0 mt-auto grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
         <dt className="text-dim">{t.overview.columns.players}</dt>
         <dd className="num m-0 text-right font-bold" title={status.players.length > 0 ? status.players.join(', ') : undefined}>
           {online ? players : <span className="text-faint">{t.overview.noPlayers}</span>}
         </dd>
-        <dt className="text-dim">{t.overview.columns.join}</dt>
+        <dt className="self-center text-dim">{t.overview.columns.join}</dt>
         <dd className="num m-0 flex min-w-0 flex-wrap items-center justify-end gap-1 text-right font-bold">
           {address === null ? (
             <span>{t.overview.portLabel(port)}</span>
@@ -230,10 +233,10 @@ export function Overview(): ReactNode {
       ) : (
         <>
           {listError === null ? null : <Notice tone="warn">{t.overview.listStale(listError)}</Notice>}
-          <dl className="m-0 flex flex-wrap gap-4">
+          <dl className="m-0 flex flex-wrap gap-3 sm:gap-4">
             <Metric label={t.overview.metrics.servers} value={servers.length} delay={0} />
-            <Metric label={t.overview.metrics.running} value={running} delay={60} />
-            <Metric label={t.overview.metrics.players} value={players} delay={120} />
+            <Metric label={t.overview.metrics.running} value={running} delay={30} />
+            <Metric label={t.overview.metrics.players} value={players} delay={60} />
           </dl>
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -247,7 +250,7 @@ export function Overview(): ReactNode {
             </div>
             <label className="flex items-center gap-2 text-sm text-dim">
               {t.overview.sort.label}
-              <select className="input w-auto rounded-full py-0" value={sort} onChange={(event) => choose({ sort: event.target.value as SortKey })}>
+              <select className="input w-auto py-0" value={sort} onChange={(event) => choose({ sort: event.target.value as SortKey })}>
                 {SORT_KEYS.map((key) => (
                   <option key={key} value={key}>
                     {t.overview.sort[key]}
@@ -294,7 +297,7 @@ export function Overview(): ReactNode {
           ) : (
             <ul aria-label={t.overview.serversLabel} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4 p-0">
               {shown.map((server, index) => (
-                <ServerCard key={server.id} server={server} status={statusFor(server)} install={state.installs[server.id]} crash={state.crashes[server.id]} host={host} delay={Math.min(index, 8) * 60} />
+                <ServerCard key={server.id} server={server} status={statusFor(server)} install={state.installs[server.id]} crash={state.crashes[server.id]} host={host} delay={Math.min(index, 8) * 25} />
               ))}
             </ul>
           )}

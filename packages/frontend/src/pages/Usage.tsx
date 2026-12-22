@@ -48,7 +48,7 @@ function MemoryShare({ data, servers }: { data: UsageResponse; servers: number }
   const parts = [
     { key: 'servers', label: u.shareServers, bytes: game, className: 'bg-accent' },
     { key: 'other', label: u.shareOther, bytes: other, className: 'bg-faint' },
-    { key: 'free', label: u.shareFree, bytes: Math.max(0, total - used), className: 'bg-line' },
+    { key: 'free', label: u.shareFree, bytes: Math.max(0, total - used), className: 'bg-track' },
   ];
   return <ShareBar title={u.share} total={total} parts={parts} />;
 }

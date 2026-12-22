@@ -64,7 +64,7 @@ export function Login(): ReactNode {
         <BrandMark round className="size-8" />
         <span className="text-lg font-semibold tracking-tight">WorldFoundry</span>
       </div>
-      <form onSubmit={(event) => void submit(event)} className="panel w-full max-w-sm space-y-5 rounded-2xl p-5 shadow-xl shadow-black/20 sm:p-7">
+      <form onSubmit={(event) => void submit(event)} className="panel w-full max-w-sm space-y-5 p-5 sm:p-7">
         <div className="space-y-2">
           <h1 className="text-xl">{t.login.title}</h1>
           <p className="text-dim">{usesPassword ? t.login.passwordIntro : t.login.tokenIntro}</p>

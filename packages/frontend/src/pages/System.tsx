@@ -1,5 +1,5 @@
 import { ExternalLink, RefreshCw } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NetworkSection } from '../components/NetworkSettings';
 import { CurseForgeSection } from '../components/CurseForgeSettings';
 import { NotificationsSection } from '../components/NotificationSettings';
@@ -76,12 +76,18 @@ export function SystemPage({ tab }: { tab: SystemTab }): ReactNode {
     document.title = t.system.documentTitle;
   }, [t]);
 
+  // on a phone the tab row scrolls; the active one must not sit behind the edge
+  const tabs = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    tabs.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+  }, [tab]);
+
   const latest = update?.latest ?? null;
   const releaseLink = latest === null ? null : safeHref(latest.htmlUrl);
 
   return (
     <div className="space-y-5">
-      <h1 className="text-xl">{t.system.title}</h1>
+      <h1 className="text-2xl">{t.system.title}</h1>
 
       {update?.phase === 'failed' ? (
         <Notice tone="error" title={t.system.updateFailed} action={<Button size="sm" onClick={() => void actions.dismiss()}>{t.system.understood}</Button>}>
@@ -94,7 +100,7 @@ export function SystemPage({ tab }: { tab: SystemTab }): ReactNode {
         </Notice>
       ) : null}
 
-      <nav aria-label={t.system.tabsLabel} className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+      <nav ref={tabs} aria-label={t.system.tabsLabel} className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
         <ul className="tabs min-w-max">
           {SYSTEM_TABS.map((entry) => (
             <li key={entry}>

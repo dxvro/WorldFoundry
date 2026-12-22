@@ -1,4 +1,4 @@
-import { Activity, Bell, BookOpen, ChevronDown, Gamepad2, LayoutGrid, LifeBuoy, LogOut, Menu, Moon, Plus, Search, Server, Settings, Sun, Trash2, User, WifiOff, X } from 'lucide-react';
+import { Activity, Bell, BookOpen, ChevronDown, Gamepad2, LayoutGrid, LifeBuoy, LogOut, Menu, Moon, Plus, Search, Server, Scale, Settings, Sun, User, WifiOff, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useGames } from '../games/GamesProvider';
@@ -19,15 +19,18 @@ import { preloadOnHover, preloadServer } from '../pages/preload';
 import { BrandMark } from './Brand';
 import { Dialog } from './Dialog';
 import { Disclaimer } from './Disclaimer';
-import { StatusLed } from './status';
+import { StatusLed, displayState } from './status';
 import { UpdateBanner } from './UpdateBanner';
-import { Button, ProgressBar, cx } from './ui';
+import { ProgressBar, cx } from './ui';
+import { useScrollEdges } from './useScrollEdges';
 
 const REPO_URL = 'https://github.com/dxvro/WorldFoundry';
 const SIDEBAR_ID = 'app-sidebar';
 const KEY_COLLAPSED = 'worldfoundry.sidebar.collapsed';
 const KEY_SERVERS_OPEN = 'worldfoundry.sidebar.servers';
 const DISK_REFRESH_MS = 60_000;
+// height of the fade at the edges of the sidebar's list (.scroll-fade)
+const FADE_PX = 48;
 
 // Wide screens keep the sidebar beside the content; below that it slides in over it.
 function useIsDesktop(): boolean {
@@ -71,7 +74,7 @@ const isApplePlatform = (): boolean => typeof navigator !== 'undefined' && /Mac|
 
 function Brand(): ReactNode {
   return (
-    <Link to="/" className="flex min-h-9 items-center gap-2.5 rounded-md text-ink no-underline">
+    <Link to="/" className="flex min-h-9 shrink-0 items-center gap-2.5 rounded-md whitespace-nowrap text-ink no-underline">
       <BrandMark />
       <span className="sr-only text-base font-semibold tracking-tight sm:not-sr-only">WorldFoundry</span>
     </Link>
@@ -204,7 +207,7 @@ function ShellSearch({ open, onOpen, onClose }: { open: boolean; onOpen: () => v
   };
 
   return (
-    <div className={cx(open ? 'absolute inset-0 z-10 flex bg-panel px-3' : 'hidden', 'items-center gap-2 md:static md:z-auto md:flex md:w-full md:max-w-sm md:bg-transparent md:px-0')}>
+    <div className={cx(open ? 'absolute inset-0 z-10 flex bg-panel px-3' : 'hidden', 'items-center gap-2 md:static md:z-auto md:flex md:min-w-0 md:max-w-sm md:flex-1 md:bg-transparent md:px-0')}>
       <div className="relative min-w-0 flex-1">
         <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
         <input
@@ -226,18 +229,18 @@ function ShellSearch({ open, onOpen, onClose }: { open: boolean; onOpen: () => v
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onKeyDown={onKeyDown}
-          className="w-full rounded-lg border border-line bg-raised py-2 pr-2.5 pl-[34px] placeholder:text-faint hover:border-line-strong md:pr-16"
+          className="input py-2 pr-2.5 pl-[34px] lg:pr-16"
         />
         {query === '' ? (
           <kbd
             aria-hidden
-            className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 items-center rounded border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] leading-none text-faint md:inline-flex"
+            className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 items-center rounded-sm border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] leading-none text-faint lg:inline-flex"
           >
             {shortcutHint}
           </kbd>
         ) : null}
         {showResults ? (
-          <ul id={listId} role="listbox" aria-label={t.shell.searchResults} className="absolute inset-x-0 top-full z-40 mt-1 max-h-80 overflow-y-auto rounded-xl border border-line bg-raised p-2 shadow-lg">
+          <ul id={listId} role="listbox" aria-label={t.shell.searchResults} className="menu-pop glass-float absolute inset-x-0 top-full z-40 mt-2 max-h-80 overflow-y-auto rounded-xl p-1.5">
             {results.length === 0 ? (
               <li className="p-2 text-sm text-faint">{t.shell.searchNoResults}</li>
             ) : (
@@ -251,7 +254,7 @@ function ShellSearch({ open, onOpen, onClose }: { open: boolean; onOpen: () => v
                   onMouseDown={(event) => event.preventDefault()}
                   onMouseEnter={() => setActive(index)}
                   onClick={() => go(entry)}
-                  className={cx('flex cursor-pointer items-baseline justify-between gap-3 rounded-lg p-2 text-sm', index === current ? 'bg-hover text-ink' : 'text-dim')}
+                  className={cx('flex cursor-pointer items-baseline justify-between gap-3 rounded-md p-2 text-sm', index === current ? 'bg-hover text-ink' : 'text-dim')}
                 >
                   <span className="truncate font-medium">{entry.label}</span>
                   {entry.detail === '' ? null : <span className="shrink-0 text-xs text-faint">{entry.detail}</span>}
@@ -295,7 +298,7 @@ function NotificationBell({ items }: { items: Attention[] }): ReactNode {
       {open ? (
         <div
           id={panelId}
-          className="absolute inset-x-3 top-full z-40 mt-1 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-xl border border-line bg-raised p-2 shadow-lg sm:inset-x-auto sm:right-0 sm:w-72"
+          className="menu-pop glass-float absolute inset-x-3 top-full z-40 mt-2 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-xl p-1.5 sm:inset-x-auto sm:right-0 sm:w-72"
         >
           {items.length === 0 ? (
             <p className="p-2 text-sm text-faint">{t.shell.nothingNeedsAttention}</p>
@@ -310,7 +313,7 @@ function NotificationBell({ items }: { items: Attention[] }): ReactNode {
                       const target = parseRoute(item.to);
                       if (target.name === 'server' && item.server !== undefined) preloadServer(target.tab, item.server.game);
                     })}
-                    className="flex items-start gap-2 rounded-lg p-2 text-sm font-medium text-dim no-underline hover:bg-hover hover:text-ink"
+                    className="flex items-start gap-2 rounded-md p-2 text-sm font-medium text-dim no-underline hover:bg-hover hover:text-ink"
                   >
                     <span aria-hidden className={cx('led mt-1.5', item.tone === 'bad' ? 'text-bad' : 'text-accent')} />
                     <span className="min-w-0">{item.text}</span>
@@ -335,10 +338,6 @@ function ConnectionBanner(): ReactNode {
       <p className="text-sm">{state.connection === 'connecting' ? t.shell.connecting : t.shell.connectionLost}</p>
     </div>
   );
-}
-
-function navClass(active: boolean): string {
-  return cx('flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left font-medium no-underline hover:bg-hover hover:text-ink', active ? 'bg-raised text-accent' : 'text-dim');
 }
 
 // The volume of the data folder: read when the shell appears and once a minute while the tab is visible
@@ -377,15 +376,15 @@ function StorageBlock(): ReactNode {
     return server === undefined || entry.bytes <= 0 ? [] : [{ ...entry, server }];
   });
   return (
-    <div className="flex flex-col gap-2 border-t border-line p-3">
-      <div>
-        <p className="text-xs text-faint">{t.shell.spaceLeft}</p>
-        <p className="num text-base font-semibold">{t.shell.spaceOf(formatBytes(disk.freeBytes), formatBytes(disk.totalBytes))}</p>
-      </div>
+    <div className="flex flex-col gap-1.5 px-2.5 py-2">
+      <p className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <span className="text-xs text-faint">{t.shell.spaceLeft}</span>
+        <span className="num text-sm font-semibold">{t.shell.spaceOf(formatBytes(disk.freeBytes), formatBytes(disk.totalBytes))}</span>
+      </p>
       <ProgressBar percent={used} label={t.shell.diskUsed} />
-      <Button size="sm" icon={Trash2} className="mt-1 w-full bg-transparent" onClick={() => setOpen(true)}>
+      <button type="button" className="min-h-6 cursor-pointer self-start rounded-sm text-xs font-semibold text-accent underline-offset-3 hover:underline" onClick={() => setOpen(true)}>
         {t.shell.freeUpSpace}
-      </Button>
+      </button>
       <Dialog open={open} title={t.shell.freeUpSpace} onClose={() => setOpen(false)}>
         <p className="text-dim">{t.shell.freeUpIntro}</p>
         {rows.length === 0 ? (
@@ -450,8 +449,10 @@ function ServerList(): ReactNode {
                     <Link
                       to={serverPath(server.id)}
                       aria-current={active ? 'page' : undefined}
+                      // the state in words: for a pointer as a tooltip, for a screen reader as the description of the link
+                      title={`${server.name}: ${displayState(server, statusFor(server)).label}`}
                       {...preloadOnHover(() => preloadServer('overview', server.game))}
-                      className={cx('flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-1.5 no-underline hover:bg-hover hover:text-ink', active ? 'bg-raised text-ink' : 'text-dim')}
+                      className="nav-link"
                     >
                       <StatusLed server={server} status={statusFor(server)} />
                       <span className="truncate">{server.name}</span>
@@ -469,22 +470,60 @@ function ServerList(): ReactNode {
 function Sidebar({ attention }: { attention: number }): ReactNode {
   const { route } = useRouter();
   const { t } = useI18n();
+  const { state } = useLive();
   const { isOwner, servers: scope } = useAuth();
   const [serversOpen, setServersOpen] = useState(() => readFlag(KEY_SERVERS_OPEN, true));
   const subId = useId();
   const isNew = route.name === 'new' || route.name === 'new-game' || route.name === 'new-world';
   const onServer = route.name === 'server';
+  const list = useRef<HTMLDivElement | null>(null);
+  const edges = useScrollEdges(list);
+  const serverId = route.name === 'server' ? route.id : null;
+  const serverCount = state.servers?.length ?? 0;
+
+  // the server that is open must not sit behind the edge of the list; only this box moves, not the page
+  useEffect(() => {
+    if (!serversOpen) return;
+    const box = list.current;
+    const current = box?.querySelector('[aria-current="page"]');
+    if (serverId === null || box === null || current === null || current === undefined) return;
+    const outer = box.getBoundingClientRect();
+    const inner = current.getBoundingClientRect();
+    if (inner.bottom > outer.bottom - FADE_PX) box.scrollTop += inner.bottom - outer.bottom + FADE_PX;
+    else if (inner.top < outer.top + FADE_PX) box.scrollTop -= outer.top + FADE_PX - inner.top;
+  }, [serverId, serverCount, serversOpen]);
   return (
-    <>
-      <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
+    <div className="flex min-h-0 flex-1 flex-col short:overflow-y-auto">
+      <div ref={list} data-above={edges.above} data-below={edges.below} className="scroll-fade min-h-0 flex-1 overflow-y-auto p-2.5 short:flex-none short:overflow-visible">
         <nav aria-label={t.shell.mainNavigation} className="flex flex-col gap-0.5">
-          <Link to="/" className={navClass(route.name === 'overview')} aria-current={route.name === 'overview' ? 'page' : undefined}>
+          <Link to="/" className="nav-link" aria-current={route.name === 'overview' ? 'page' : undefined}>
             <LayoutGrid aria-hidden className="size-4 shrink-0" />
             {t.shell.overview}
           </Link>
+          {isOwner ? (
+            <Link to="/new" className="nav-link" aria-current={isNew ? 'page' : undefined}>
+              <Plus aria-hidden className="size-4 shrink-0" />
+              {t.shell.newServer}
+            </Link>
+          ) : null}
+          <Link to="/games" className="nav-link" aria-current={route.name === 'games' ? 'page' : undefined}>
+            <Gamepad2 aria-hidden className="size-4 shrink-0" />
+            {t.games.nav}
+          </Link>
+          {scope === null ? (
+            <Link to="/usage" className="nav-link" aria-current={route.name === 'usage' ? 'page' : undefined}>
+              <Activity aria-hidden className="size-4 shrink-0" />
+              {t.usage.nav}
+            </Link>
+          ) : null}
+          <Link to="/system" className="nav-link" aria-current={route.name === 'system' ? 'page' : undefined}>
+            {isOwner ? <Settings aria-hidden className="size-4 shrink-0" /> : <User aria-hidden className="size-4 shrink-0" />}
+            {isOwner ? t.shell.system : t.accounts.page.nav}
+          </Link>
+          {/* last, because it grows: the pages above stay in view however many servers there are */}
           <button
             type="button"
-            className={cx(navClass(false), onServer && 'text-accent')}
+            className={cx('nav-link mt-1', onServer && 'text-ink')}
             aria-expanded={serversOpen}
             aria-controls={subId}
             onClick={() => {
@@ -507,43 +546,30 @@ function Sidebar({ attention }: { attention: number }): ReactNode {
           <div id={subId} hidden={!serversOpen} className="ml-[18px] border-l border-line py-1 pl-2">
             <ServerList />
           </div>
-          {isOwner ? (
-            <Link to="/new" className={navClass(isNew)} aria-current={isNew ? 'page' : undefined}>
-              <Plus aria-hidden className="size-4 shrink-0" />
-              {t.shell.newServer}
-            </Link>
-          ) : null}
-          <Link to="/games" className={navClass(route.name === 'games')} aria-current={route.name === 'games' ? 'page' : undefined}>
-            <Gamepad2 aria-hidden className="size-4 shrink-0" />
-            {t.games.nav}
-          </Link>
-          {scope === null ? (
-            <Link to="/usage" className={navClass(route.name === 'usage')} aria-current={route.name === 'usage' ? 'page' : undefined}>
-              <Activity aria-hidden className="size-4 shrink-0" />
-              {t.usage.nav}
-            </Link>
-          ) : null}
-          <Link to="/system" className={navClass(route.name === 'system')} aria-current={route.name === 'system' ? 'page' : undefined}>
-            {isOwner ? <Settings aria-hidden className="size-4 shrink-0" /> : <User aria-hidden className="size-4 shrink-0" />}
-            {isOwner ? t.shell.system : t.accounts.page.nav}
-          </Link>
         </nav>
       </div>
-      <nav aria-label={t.shell.helpNavigation} className="flex flex-col gap-0.5 border-t border-line p-2.5">
-        <a href={`${REPO_URL}#readme`} target="_blank" rel="noreferrer" className={navClass(false)}>
-          <BookOpen aria-hidden className="size-4 shrink-0" />
-          {t.shell.docs}
-        </a>
-        <a href={`${REPO_URL}/issues`} target="_blank" rel="noreferrer" className={navClass(false)}>
-          <LifeBuoy aria-hidden className="size-4 shrink-0" />
-          {t.shell.help}
-        </a>
-      </nav>
-      <StorageBlock />
-      <div className="border-t border-line p-3">
-        <Disclaimer />
+      <div className="shrink-0 border-t border-line p-2.5">
+        <StorageBlock />
+        <nav aria-label={t.shell.helpNavigation} className="grid grid-cols-2 gap-0.5">
+          <a href={`${REPO_URL}#readme`} target="_blank" rel="noreferrer" className="nav-link">
+            <BookOpen aria-hidden className="size-4 shrink-0" />
+            {t.shell.docs}
+          </a>
+          <a href={`${REPO_URL}/issues`} target="_blank" rel="noreferrer" className="nav-link">
+            <LifeBuoy aria-hidden className="size-4 shrink-0" />
+            {t.shell.help}
+          </a>
+        </nav>
+        <details className="group">
+          <summary className="nav-link list-none text-xs [&::-webkit-details-marker]:hidden">
+            <Scale aria-hidden className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1 leading-snug">{t.common.disclaimerShort}</span>
+            <ChevronDown aria-hidden className="size-4 shrink-0 rotate-180 transition-transform group-open:rotate-0" />
+          </summary>
+          <Disclaimer className="px-2.5 pt-1 pb-1.5" />
+        </details>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -580,14 +606,14 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
   };
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden">
-      <header className="relative z-30 flex h-16 shrink-0 items-center gap-2 border-b border-line bg-panel/80 px-3 backdrop-blur-md sm:gap-3 sm:px-5">
+    <div className="relative h-dvh overflow-hidden">
+      <header className="glass-bar glass-bar-top absolute inset-x-0 top-0 z-30 flex h-16 items-center gap-1 px-2 sm:gap-3 sm:px-5">
         <button type="button" className="icon-btn" aria-label={t.shell.toggleMenu} aria-expanded={sidebarShown} aria-controls={SIDEBAR_ID} onClick={toggleSidebar}>
           <Menu aria-hidden className="size-5" />
         </button>
         <Brand />
         <ShellSearch open={searchOpen} onOpen={openSearch} onClose={closeSearch} />
-        <div className="ml-auto flex items-center gap-1 sm:gap-2">
+        <div className="ml-auto flex shrink-0 items-center sm:gap-2">
           <button type="button" className="icon-btn md:hidden" aria-label={t.shell.openSearch} onClick={openSearch}>
             <Search aria-hidden className="size-4" />
           </button>
@@ -609,7 +635,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
                 <User aria-hidden className="size-4" />
               </span>
               {name === null ? null : <span className="hidden max-w-32 truncate text-sm text-dim md:inline">{name}</span>}
-              <button type="button" className="hidden cursor-pointer border-0 bg-transparent p-0 text-sm font-medium text-dim hover:text-ink hover:underline sm:inline" onClick={() => void logout()}>
+              <button type="button" className="hidden min-h-6 cursor-pointer rounded-sm border-0 bg-transparent p-0 text-sm whitespace-nowrap font-medium text-dim hover:text-ink hover:underline sm:inline" onClick={() => void logout()}>
                 {t.shell.logout}
               </button>
               <button type="button" className="icon-btn sm:hidden" aria-label={t.shell.logout} onClick={() => void logout()}>
@@ -620,24 +646,25 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
         </div>
       </header>
 
-      <div className="flex min-h-0 min-w-0 flex-1">
-        {!isDesktop && mobileOpen ? <button type="button" aria-label={t.shell.closeMenu} className="fixed inset-0 top-16 z-10 cursor-default border-0 bg-black/50" onClick={() => setMobileOpen(false)} /> : null}
+      <div className="flex h-full min-w-0">
+        {!isDesktop && mobileOpen ? <button type="button" aria-label={t.shell.closeMenu} className="fixed inset-0 top-16 z-10 cursor-default border-0 bg-(--glass-scrim)" onClick={() => setMobileOpen(false)} /> : null}
         <aside
           id={SIDEBAR_ID}
           inert={!sidebarShown}
           className={cx(
-            'w-64 flex-col border-r border-line',
+            'glass-bar w-64 flex-col rounded-2xl',
             isDesktop
-              ? cx('shrink-0 bg-panel/70 backdrop-blur-md', collapsed ? 'hidden' : 'flex')
-              : cx('fixed bottom-0 left-0 top-16 z-20 flex max-w-[85vw] bg-panel shadow-2xl transition-transform motion-reduce:transition-none', mobileOpen ? 'translate-x-0' : '-translate-x-full'),
+              ? cx('z-10 mt-19 mb-3 ml-3 shrink-0', collapsed ? 'hidden' : 'flex')
+              : cx('glass-bar-over fixed bottom-2 left-2 top-18 z-20 flex max-w-[85vw] transition-transform duration-200 motion-reduce:transition-none', mobileOpen ? 'translate-x-0' : '-translate-x-[110%]'),
           )}
         >
           {/* collapsed beside the content there is nothing to show; off screen on a phone it stays, so it can slide in */}
           {isDesktop && collapsed ? null : <Sidebar attention={attention.servers} />}
         </aside>
 
-        {/* the frame fills the window; only this column scrolls, so the navbar and the sidebar stay in place */}
-        <div id={SCROLL_ID} className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+        {/* the frame fills the window; only this column scrolls, behind the navbar and beside the sidebar. Isolated, so that
+            nothing in a page, like a sticky bar, comes to lie above the open menu and its scrim */}
+        <div id={SCROLL_ID} className="app-scroll isolate flex min-w-0 flex-1 flex-col overflow-y-auto">
           <ConnectionBanner />
           {isOwner ? <UpdateBanner /> : null}
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 lg:pb-8">{children}</main>

@@ -21,7 +21,7 @@ export function Meter({ value, max, label }: { value: number; max: number; label
   const clamped = max <= 0 ? 0 : Math.min(max, Math.max(0, value));
   const percent = max <= 0 ? 0 : (clamped / max) * 100;
   return (
-    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={clamped} className="h-2 overflow-hidden rounded-full bg-line">
+    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={clamped} className="h-2 overflow-hidden rounded-full bg-track">
       <div className={cx('h-full rounded-full', percent >= HIGH ? 'bg-warn' : 'bg-accent')} style={{ width: `${percent}%` }} />
     </div>
   );

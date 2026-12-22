@@ -291,7 +291,7 @@ function LiveConsole({ server, status, visible }: { server: ServerView; status: 
           role="log"
           aria-label={t.console.log.label(server.name)}
           tabIndex={0}
-          className="console-body relative h-[55dvh] min-h-72 overflow-y-auto rounded-lg border border-line bg-canvas py-2"
+          className="console-body relative h-[55dvh] min-h-72 overflow-y-auto rounded-lg border border-line log-ground py-2"
         >
           {model.rows.length === 0 ? (
             <p className="px-3 text-faint">{connection === 'open' ? t.console.log.empty : t.console.log.waiting}</p>
@@ -302,7 +302,7 @@ function LiveConsole({ server, status, visible }: { server: ServerView; status: 
           )}
         </div>
         {following ? null : (
-          <Button size="sm" icon={ArrowDownToLine} onClick={jumpToNewest} className="absolute right-4 bottom-4 border-accent shadow-lg shadow-black/50">
+          <Button size="sm" icon={ArrowDownToLine} onClick={jumpToNewest} className="absolute right-4 bottom-4 border-accent bg-raised">
             {unseen > 0 ? t.console.log.newLines(unseen) : t.console.log.jumpToNewest}
           </Button>
         )}

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-// The slowly turning network of points and lines behind every page; decoration only.
+// The network of points and lines behind every page; decoration only.
 export function Backdrop(): ReactNode {
   return (
     <div aria-hidden className="backdrop">

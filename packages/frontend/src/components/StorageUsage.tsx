@@ -41,7 +41,7 @@ function DiskSummary({ data }: { data: StorageResponse }): ReactNode {
     { key: 'files', label: u.storageFiles, bytes: filesPart, className: 'bg-accent' },
     ...(data.backupsOnSameDisk ? [{ key: 'backups', label: u.storageBackups, bytes: backupsPart, className: 'bg-accent-strong' }] : []),
     { key: 'other', label: u.shareOther, bytes: otherPart, className: 'bg-faint' },
-    { key: 'free', label: u.shareFree, bytes: free, className: 'bg-line' },
+    { key: 'free', label: u.shareFree, bytes: free, className: 'bg-track' },
   ];
 
   return (

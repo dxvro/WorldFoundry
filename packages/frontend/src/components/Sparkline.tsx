@@ -97,7 +97,7 @@ export function Sparkline({ points, max, label, format, warnAt, className, forma
           <span
             role="status"
             className={cx(
-              'num pointer-events-none absolute -top-9 z-10 whitespace-nowrap rounded-md border border-line-strong bg-raised px-2 py-1 text-xs shadow-lg',
+              'num pointer-events-none absolute -top-9 z-10 whitespace-nowrap rounded-sm border border-line-strong bg-raised px-2 py-1 text-xs',
               hover > n / 2 ? '-translate-x-full' : '',
             )}
             style={{ left: `${(x(hover) / W) * 100}%` }}

@@ -100,7 +100,7 @@ function LogViewer({ serverId, info }: { serverId: string; info: LogFileInfo }):
               )}
             </div>
           ) : null}
-          <pre ref={view} tabIndex={0} aria-label={l.text(info.name)} className="console-body h-[55dvh] min-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-canvas p-3 text-dim [&_[data-current]]:bg-accent [&_[data-current]]:text-canvas">
+          <pre ref={view} tabIndex={0} aria-label={l.text(info.name)} className="console-body h-[55dvh] min-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line log-ground p-3 text-dim [&_[data-current]]:bg-accent [&_[data-current]]:text-on-accent">
             {text === '' ? <span className="text-faint">{l.emptyFile}</span> : <LogText text={text} matches={matches} />}
           </pre>
           <p className="hint">{l.masked}</p>

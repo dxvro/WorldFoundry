@@ -290,9 +290,9 @@ interface SaveBarProps {
 export function SaveBar({ summary, hasErrors, canSave, canDiscard, saving, onSave, onDiscard, children }: SaveBarProps): ReactNode {
   const { t } = useI18n();
   return (
-    <div className="sticky bottom-2 z-10 space-y-2">
+    <div className="glass-bar glass-bar-over sticky bottom-2 z-10 space-y-3 rounded-2xl p-3">
       {children}
-      <div className="panel flex flex-wrap items-center justify-between gap-3 p-3 shadow-lg shadow-black/30">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="num font-medium" aria-live="polite">
             {summary}

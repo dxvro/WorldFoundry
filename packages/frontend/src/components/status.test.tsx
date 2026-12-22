@@ -1,0 +1,45 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import type { InstallState, ServerState } from '../lib/types';
+import { StatusChip, StatusLed, displayState } from './status';
+
+const installed = { installState: 'installed' as const };
+const lookOf = (state: ServerState) => displayState(installed, { state }).look;
+const installLook = (installState: InstallState) => displayState({ installState }, { state: 'offline' }).look;
+
+describe('the look of a server state', () => {
+  it('keeps the green of a running server to itself', () => {
+    const online = lookOf('online');
+    expect(online).toMatchObject({ chip: 'chip-ok', led: 'text-ok', shape: 'online' });
+    const others = [...(['offline', 'preparing', 'starting', 'stopping', 'crashed'] as const).map(lookOf), ...(['pending', 'installing', 'failed'] as const).map(installLook)];
+    for (const look of others) {
+      // text-accent is the same green as text-ok
+      expect(['text-ok', 'text-accent']).not.toContain(look.led);
+      expect(['chip-ok', 'chip-accent']).not.toContain(look.chip);
+      expect(look.shape).not.toBe(online.shape);
+    }
+  });
+
+  it('gives waiting for an installation its own colour and shape', () => {
+    expect(installLook('pending')).toMatchObject({ chip: 'chip-info', led: 'text-info', shape: 'arrow' });
+    expect(installLook('installing').shape).toBe('arrow');
+    expect(installLook('failed').shape).toBe('diamond');
+  });
+
+  it('tells states of a different colour apart by the shape too', () => {
+    const shapeByColour = new Map<string, string>();
+    for (const look of [...(['offline', 'preparing', 'starting', 'online', 'stopping', 'crashed'] as const).map(lookOf), installLook('pending'), installLook('failed')]) shapeByColour.set(look.led.replace('busy', 'warn'), look.shape);
+    expect(new Set(shapeByColour.values()).size).toBe(shapeByColour.size);
+  });
+
+  it('draws the shape in the chip and in the dot of the sidebar', () => {
+    const { container } = render(
+      <>
+        <StatusChip server={{ installState: 'pending' }} status={{ state: 'offline' }} />
+        <StatusLed server={installed} status={{ state: 'crashed' }} />
+      </>,
+    );
+    expect(screen.getByText('Waiting for installation')).toHaveClass('chip-info');
+    expect([...container.querySelectorAll('.led')].map((led) => led.getAttribute('data-shape'))).toEqual(['arrow', 'diamond']);
+  });
+});

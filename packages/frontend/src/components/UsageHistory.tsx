@@ -5,7 +5,7 @@ import { formatBytes, formatDayTime, formatPercent } from '../lib/format';
 import type { ServerView, UsageHistoryPoint, UsageRange } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
 import { Sparkline } from './Sparkline';
-import { ErrorNotice, LoadingBlock, Section, cx } from './ui';
+import { ErrorNotice, LoadingBlock, Section } from './ui';
 
 const RANGES: readonly UsageRange[] = ['day', 'week', 'month'];
 const HIGH = 85;
@@ -46,14 +46,14 @@ export function UsageHistorySection({ servers, totalMemoryBytes }: { servers: re
   return (
     <Section title={u.history} description={u.historyIntro}>
       <div className="space-y-5">
-        <div role="group" aria-label={u.rangeLabel} className="inline-flex gap-0.5 rounded-full border border-line-strong bg-canvas p-1">
+        <div role="group" aria-label={u.rangeLabel} className="seg">
           {RANGES.map((entry) => (
             <button
               key={entry}
               type="button"
               aria-pressed={entry === range}
               onClick={() => setRange(entry)}
-              className={cx('min-h-8 rounded-full px-3 text-xs font-bold transition-colors', entry === range ? 'bg-accent text-on-accent' : 'text-faint hover:bg-hover hover:text-ink')}
+              className="seg-btn"
             >
               {u.ranges[entry]}
             </button>
