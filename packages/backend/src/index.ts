@@ -11,6 +11,7 @@ import { effectiveNetwork, readStoredNetwork } from './network/settings.js';
 import { SettingsStore } from './settings/store.js';
 import { readVersion } from './lib/version.js';
 import { ModrinthClient } from './modrinth/client.js';
+import { settleNewInstallation } from './process/new-installation.js';
 import { stripSecretEnv } from './process/child-env.js';
 import { realSpawner } from './process/spawner.js';
 
@@ -56,6 +57,7 @@ async function main(): Promise<void> {
     restart: { exit: (code) => void shutdown('Restart', code) },
   });
   const { manager } = app.services;
+  await settleNewInstallation(handle.db, app.services.sandbox, app.log);
   // a password set in the web interface or with reset-password replaces the initial one
   app.services.auth.onCredentialChange(() => void removeInitialPasswordFile(config.dataDir).catch(() => undefined));
 

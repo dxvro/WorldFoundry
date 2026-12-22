@@ -89,6 +89,12 @@ describe('configuration', () => {
     expect(loadConfig({ AUTH_TOKEN: '' }).authToken).toBeUndefined();
   });
 
+  it('has HSTS off unless it is asked for', () => {
+    expect(loadConfig({}).hsts).toBe(false);
+    expect(loadConfig({ HSTS: 'true' }).hsts).toBe(true);
+    expect(() => loadConfig({ HSTS: 'maybe' })).toThrow(/HSTS/);
+  });
+
   it('rejects too short tokens and invalid origins with readable errors', () => {
     expect(() => loadConfig({ AUTH_TOKEN: 'short' })).toThrow(ConfigError);
     expect(() => loadConfig({ AUTH_TOKEN: 'short' })).toThrow(/AUTH_TOKEN/);

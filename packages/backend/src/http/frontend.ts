@@ -77,11 +77,26 @@ export function contentSecurityPolicy(host: string | undefined): string {
 
 export const API_CSP = "default-src 'none'; frame-ancestors 'none'";
 
-export function applySecurityHeaders(app: FastifyInstance): void {
+// Browser features the interface never uses. The clipboard is left out: the copy buttons write to it.
+const PERMISSIONS_POLICY = ['accelerometer', 'camera', 'display-capture', 'geolocation', 'gyroscope', 'hid', 'magnetometer', 'microphone', 'midi', 'payment', 'screen-wake-lock', 'serial', 'usb', 'xr-spatial-tracking']
+  .map((feature) => `${feature}=()`)
+  .join(', ');
+
+// 180 days, for this host name only
+const HSTS = `max-age=${180 * 24 * 3600}`;
+
+// hsts: only on request (HSTS in the configuration). Browsers apply it to every port of the host name, and WorldFoundry
+// is often reached under one name both ways, for example the Tailscale name with the public link and with port 3000.
+export function applySecurityHeaders(app: FastifyInstance, options: { hsts?: boolean } = {}): void {
   app.addHook('onSend', async (request, reply, payload) => {
     void reply.header('X-Content-Type-Options', 'nosniff');
     void reply.header('Referrer-Policy', 'no-referrer');
     void reply.header('X-Frame-Options', 'DENY');
+    void reply.header('Permissions-Policy', PERMISSIONS_POLICY);
+    // browsers ignore the first one on plain HTTP
+    void reply.header('Cross-Origin-Opener-Policy', 'same-origin');
+    void reply.header('Cross-Origin-Resource-Policy', 'same-origin');
+    if (options.hsts === true && request.protocol === 'https') void reply.header('Strict-Transport-Security', HSTS);
     if (targetsApi(request.url)) {
       if (reply.getHeader('cache-control') === undefined) void reply.header('Cache-Control', 'no-store');
       void reply.header('Content-Security-Policy', API_CSP);

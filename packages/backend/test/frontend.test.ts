@@ -73,6 +73,19 @@ describe('static frontend without login', () => {
     expect(csp).not.toContain('unsafe-inline');
   });
 
+  it('denies browser features it does not use and keeps other sites out of its window and files', async () => {
+    for (const target of ['/', '/assets/app-abc123.js', '/api/health', '/api/nothing']) {
+      const { headers } = await rawRequest(port, target);
+      expect(headers['cross-origin-opener-policy'], target).toBe('same-origin');
+      expect(headers['cross-origin-resource-policy'], target).toBe('same-origin');
+      const policy = String(headers['permissions-policy']);
+      for (const feature of ['camera', 'microphone', 'geolocation', 'payment', 'usb']) expect(policy, target).toContain(`${feature}=()`);
+      // the copy buttons need it
+      expect(policy).not.toContain('clipboard');
+      expect(headers['strict-transport-security'], target).toBeUndefined();
+    }
+  });
+
   it('serves hashed assets as immutable and without a CSP', async () => {
     const res = await rawRequest(port, '/assets/app-abc123.js');
     expect(res.status).toBe(200);
@@ -136,6 +149,25 @@ describe('static frontend without login', () => {
     const crossSite = await rawRequest(port, '/api/servers/x/stop', { Origin: 'http://evil.example.com' }, 'POST');
     expect(crossSite.status).toBe(403);
     expect(JSON.parse(crossSite.body)).toMatchObject({ error: { code: 'ORIGIN_FORBIDDEN' } });
+  });
+});
+
+describe('Strict-Transport-Security', () => {
+  let env: ServerEnv;
+  afterEach(async () => {
+    await env.close();
+  });
+  const header = async (proto: string): Promise<unknown> => (await env.call('GET', '/api/health', undefined, { 'x-forwarded-proto': proto })).headers['strict-transport-security'];
+
+  it('is not sent by itself, because it would cover every port of the host name', async () => {
+    env = await ServerEnv.create({ config: { trustProxy: ['127.0.0.1'] } });
+    expect(await header('https')).toBeUndefined();
+  });
+
+  it('is sent over HTTPS only when it is switched on, for this name alone', async () => {
+    env = await ServerEnv.create({ config: { trustProxy: ['127.0.0.1'], hsts: true } });
+    expect(await header('https')).toBe('max-age=15552000');
+    expect(await header('http')).toBeUndefined();
   });
 });
 

@@ -472,6 +472,14 @@ describe('session lifecycle on open sockets', () => {
     await bearerClient.close();
   });
 
+  it('limits wrong access tokens of an address in the WebSocket setup too', async () => {
+    await env.close();
+    await startEnv({ authToken: TOKEN, config: { trustProxy: ['127.0.0.1'] } });
+    const attempt = async (token: string): Promise<number> => (await rawUpgrade(port, '/api/events', { authorization: `Bearer ${token}`, 'x-forwarded-for': '203.0.113.90' })).status;
+    for (let i = 0; i < 5; i++) expect(await attempt('not-the-token-1')).toBe(401);
+    expect(await attempt(TOKEN)).toBe(429);
+  });
+
   it('refuses console commands on an expired session and closes the socket with 4401', async () => {
     let now = 1_000_000;
     await env.close();

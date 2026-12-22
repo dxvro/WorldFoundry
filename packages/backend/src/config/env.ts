@@ -77,6 +77,7 @@ const envSchema = z.object({
   ALLOWED_ORIGINS: z.preprocess(nonEmpty, z.string().optional()),
   ALLOWED_HOSTS: z.preprocess(nonEmpty, z.string().optional()),
   TRUST_PROXY: z.preprocess(nonEmpty, z.string().max(1000).optional()),
+  HSTS: z.preprocess(nonEmpty, booleanText.default(false)),
   STOP_TIMEOUT_SECONDS: z.preprocess(nonEmpty, z.coerce.number().int().min(5).max(3600).default(120)),
   JAVA_AUTO_INSTALL: z.preprocess(nonEmpty, booleanText.default(true)),
   MOD_BACKUP_KEEP: z.preprocess(nonEmpty, z.coerce.number().int().min(1).max(100).default(3)),
@@ -99,6 +100,8 @@ export interface AppConfig {
   // addresses of reverse proxies whose X-Forwarded-For/-Proto are believed (IPs, CIDR ranges or loopback,
   // linklocal, uniquelocal); empty: none, the socket address is the client
   trustProxy?: string[];
+  // tells browsers that came over HTTPS to use nothing else for this host name (Strict-Transport-Security)
+  hsts?: boolean;
   // world backups and the safety copies of restores; default <dataDir>/backups (a second disk or a NAS mount)
   backupsDir?: string;
   // built frontend; undefined disables static serving (the API-only embedder case)
@@ -212,6 +215,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env, options: Loa
     allowedOrigins: parseOrigins(env.ALLOWED_ORIGINS),
     allowedHosts: parseHosts(env.ALLOWED_HOSTS),
     ...(env.TRUST_PROXY === undefined ? {} : { trustProxy: env.TRUST_PROXY.split(',').map((entry) => entry.trim()).filter((entry) => entry !== '') }),
+    hsts: env.HSTS,
     stopTimeoutMs: env.STOP_TIMEOUT_SECONDS * 1000,
     javaAutoInstall: env.JAVA_AUTO_INSTALL,
     modBackupKeep: env.MOD_BACKUP_KEEP,

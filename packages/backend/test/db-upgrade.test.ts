@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { openDb, type DbHandle } from '../src/db/client.js';
-import { MIGRATIONS_FOLDER, runMigrations } from '../src/db/migrate.js';
+import { MIGRATIONS_FOLDER, finishNewInstallation, isNewInstallation, runMigrations } from '../src/db/migrate.js';
 import { FakeModrinth } from './fake-modrinth.js';
 import { testConfig } from './helpers.js';
 import { scratchDir } from './server-env.js';
@@ -124,6 +124,27 @@ describe('upgrading a database from the previous schema', () => {
     expect(await scalar("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'activity_server_id_idx'")).toBe(1);
     expect(await scalar("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'activity_server_at_idx'")).toBe(0);
     expect(await scalar('SELECT count(*) FROM __drizzle_migrations')).toBe(21);
+  });
+
+  it('marks only a database it created as a new installation, until that is settled', async () => {
+    handle = await openDb(path.join(dir, 'worldfoundry.db'));
+    await runMigrations(handle.db);
+    expect(await isNewInstallation(handle.db)).toBe(true);
+    // a start that was interrupted before anything was decided
+    await runMigrations(handle.db);
+    expect(await isNewInstallation(handle.db)).toBe(true);
+    await finishNewInstallation(handle.db);
+    // no server, no password, no setting: still not new
+    await runMigrations(handle.db);
+    expect(await isNewInstallation(handle.db)).toBe(false);
+    handle.close();
+
+    // a copy of an older version, put in place before the first start
+    handle = await openDb(path.join(dir, 'restored.db'));
+    await migrate(handle.db, { migrationsFolder: await previousMigrations() });
+    await runMigrations(handle.db);
+    expect(await isNewInstallation(handle.db)).toBe(false);
+    expect(await scalar('SELECT count(*) FROM app_settings')).toBe(0);
   });
 
   it('keeps relationships working: foreign keys, cascades and the new table', async () => {

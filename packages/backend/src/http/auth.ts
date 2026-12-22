@@ -4,11 +4,12 @@ import { posix } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { DEFAULT_COST, hashPassword, validateNewPassword, verifyPassword, type ScryptCost } from '../auth/password.js';
-import type { AccountView, AuthRole, AuthStatus, SessionView } from '../contract.js';
+import type { AccountView, AuthStatus, SessionView } from '../contract.js';
 import { generateTotpSecret, matchTotp, otpauthUri, type TotpRecord, type TotpSource } from '../auth/totp.js';
 import { CreateMemberSchema, UpdateMemberSchema, toMemberView, type Member, type UserStore } from '../auth/users.js';
 import type { ActivityLog } from '../activity/log.js';
 import type { EventBus } from '../events/bus.js';
+import { isLocalAddress, isLoopbackAddress } from '../lib/network.js';
 import { AppError } from './errors.js';
 import { OWNER, SHARED_GUEST, permits, seesServer, type Principal } from './permissions.js';
 import { dropUpgradeAfterResponse } from './upgrade.js';
@@ -18,6 +19,8 @@ const SESSION_MAX_AGE_SECONDS = 30 * 24 * 3600;
 // a session unused this long is gone; using it moves the end, at most once per SESSION_TOUCH_MS (one write an hour)
 export const SESSION_IDLE_MS = SESSION_MAX_AGE_SECONDS * 1000;
 const SESSION_TOUCH_MS = 3_600_000;
+// a session ends this long after the sign-in however much it is used, so a stolen cookie does not work forever
+export const SESSION_MAX_LIFETIME_MS = 90 * 24 * 3_600_000;
 // sessions kept per credential; the oldest go first (a script that logs in again and again cannot fill the table)
 export const MAX_SESSIONS = 200;
 
@@ -110,6 +113,8 @@ export function limiterKey(address: string): string {
 export interface LoginLimiterOptions {
   maxFailures?: number;
   windowMs?: number;
+  // most keys kept at a time; needed where the client chooses the key. Default: no limit
+  maxKeys?: number;
   now?: () => number;
 }
 
@@ -132,11 +137,13 @@ export class LoginLimiter {
   private readonly attempts = new Map<string, Attempts>();
   private readonly maxFailures: number;
   private readonly windowMs: number;
+  private readonly maxKeys: number;
   private readonly now: () => number;
 
   constructor(options: LoginLimiterOptions = {}) {
     this.maxFailures = options.maxFailures ?? 5;
     this.windowMs = options.windowMs ?? 5 * 60_000;
+    this.maxKeys = options.maxKeys ?? Number.POSITIVE_INFINITY;
     this.now = options.now ?? Date.now;
   }
 
@@ -180,7 +187,7 @@ export class LoginLimiter {
       entry.inFlight++;
     } else {
       if (this.maxFailures <= 0) return { ok: false, retryAfter: 1 };
-      this.attempts.set(normalized, { failures: 0, inFlight: 1, windowStart: now });
+      this.add(normalized, { failures: 0, inFlight: 1, windowStart: now });
     }
     let finished = false;
     return {
@@ -192,7 +199,7 @@ export class LoginLimiter {
           const failNow = this.now();
           const current = this.current(normalized, failNow);
           if (current === undefined) {
-            this.attempts.set(normalized, { failures: 1, inFlight: 0, windowStart: failNow });
+            this.add(normalized, { failures: 1, inFlight: 0, windowStart: failNow });
             return this.maxFailures <= 1;
           }
           if (current.inFlight > 0) current.inFlight--;
@@ -228,12 +235,29 @@ export class LoginLimiter {
     if (this.attempts.size > 1000) this.prune(now);
     const entry = this.current(normalized, now);
     if (entry === undefined) {
-      this.attempts.set(normalized, { failures: 1, inFlight: 0, windowStart: now });
+      this.add(normalized, { failures: 1, inFlight: 0, windowStart: now });
       return this.maxFailures <= 1;
     }
     if (entry.failures === 0) entry.windowStart = now;
     entry.failures++;
     return entry.failures === this.maxFailures;
+  }
+
+  get size(): number {
+    return this.attempts.size;
+  }
+
+  // When it is full, the key with the fewest failures makes room (the oldest of them): freeing a key that is nearly
+  // blocked would take as many failures for every other key.
+  private add(key: string, entry: Attempts): void {
+    if (this.attempts.size >= this.maxKeys) {
+      let weakest: [string, Attempts] | null = null;
+      for (const candidate of this.attempts) {
+        if (candidate[1].inFlight === 0 && (weakest === null || candidate[1].failures < weakest[1].failures)) weakest = candidate;
+      }
+      if (weakest !== null) this.attempts.delete(weakest[0]);
+    }
+    this.attempts.set(key, entry);
   }
 
   get blockMinutes(): number {
@@ -306,6 +330,29 @@ export interface SessionOrigin {
   ip: string | null;
 }
 
+// Which password a guess is for, for the limit per account: the sign-in, or the confirmation of someone signed in. They
+// count apart, so strangers cannot keep a signed-in owner from changing the password. The name '' is the login without
+// a name, which the owner and the guest password share.
+export interface GuessTarget {
+  scope: 'login' | 'confirm';
+  name: string;
+}
+
+// What a request says with "Authorization: Bearer". retryAfter: seconds the address has to wait, its tokens are not looked
+// at until then; reached: this wrong token is the one that filled the limit
+export interface TokenCheck {
+  valid: boolean;
+  retryAfter: number;
+  reached: boolean;
+}
+
+const NO_TOKEN: TokenCheck = { valid: false, retryAfter: 0, reached: false };
+
+// a proxy in front adds one of these; programs on this computer do not
+const FORWARDING_HEADERS = ['x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host', 'x-real-ip', 'forwarded', 'via'] as const;
+
+const accountName = (name: string): string => name.trim().toLocaleLowerCase('en-US');
+
 export const originOf = (request: FastifyRequest): SessionOrigin => {
   const agent = request.headers['user-agent'];
   return { userAgent: typeof agent === 'string' && agent !== '' ? agent.slice(0, 300) : null, ip: request.ip };
@@ -350,6 +397,12 @@ export class Auth {
   // a key shown for setting up the authenticator app, until a code of it confirms it
   private pendingTotp: { secret: string; expiresAt: number } | null = null;
   readonly limiter: LoginLimiter;
+  // guesses for one account from all addresses together (see acquireAccount)
+  private readonly accountLimiter: LoginLimiter;
+  // Wrong access tokens per address. Apart from the sign-in, so a script with an old token does not keep its owner out.
+  private readonly tokenLimiter: LoginLimiter;
+  // how often someone signed in may ask whether a password is the owner's (see mayComparePassword)
+  private readonly comparisons: LoginLimiter;
   // Requests through a public link. They may not use the access token (it has no attempt limit and no second step), and
   // they are never the owner just because no login is set up.
   isFromInternet: (request: FastifyRequest) => boolean = () => false;
@@ -367,6 +420,9 @@ export class Auth {
     this.refreshMs = options.refreshMs ?? 1000;
     this.now = options.now ?? Date.now;
     this.limiter = options.limiter ?? new LoginLimiter();
+    this.accountLimiter = new LoginLimiter({ maxFailures: 30, windowMs: 15 * 60_000, maxKeys: 10_000, now: this.now });
+    this.tokenLimiter = new LoginLimiter({ maxKeys: 10_000, now: this.now });
+    this.comparisons = new LoginLimiter({ maxFailures: 30, windowMs: 15 * 60_000, now: this.now });
     this.failureDelayMs = options.failureDelayMs ?? 400;
   }
 
@@ -519,7 +575,7 @@ export class Auth {
   }
 
   private principalOfRecord(record: SessionRecord): Principal | null {
-    if (record.expiresAt <= this.now()) return null;
+    if (Math.min(record.expiresAt, record.createdAt + SESSION_MAX_LIFETIME_MS) <= this.now()) return null;
     const owner = this.credentialTag();
     if (owner !== '' && record.credential === owner) return OWNER;
     const guest = this.guestTag();
@@ -686,6 +742,40 @@ export class Auth {
     }
   }
 
+  // One attempt for an account, whatever address it comes from: the limit per address alone gives someone with many
+  // addresses many guesses. It must not lock the owner out, so where the client is known it only counts and never refuses.
+  // Names nobody has are counted alike; the answer would otherwise tell which accounts exist.
+  acquireAccount(request: FastifyRequest, target: GuessTarget): ReturnType<LoginLimiter['acquire']> {
+    const name = accountName(target.name);
+    // hashed: the client chooses the name
+    const key = digest(`${target.scope}:${name}`).toString('hex');
+    if (!this.isKnownClient(request, name)) return this.accountLimiter.acquire(key);
+    return { ok: true, attempt: { fail: () => this.accountLimiter.recordFailure(key), reset: () => undefined, release: () => undefined } };
+  }
+
+  // Setting the password of a guest or a friend tells whether it is the owner's. A thief of a session could guess that way,
+  // so every comparison counts, whatever its answer and wherever it comes from; only someone signed in as the owner gets here.
+  acquireComparison(): ReturnType<LoginLimiter['acquire']> {
+    const result = this.comparisons.acquire('owner');
+    if (result.ok) result.attempt.fail();
+    return result;
+  }
+
+  // the own network, or an address from where this account signed in and still is; for the login without a name only an
+  // address of the owner, because a guest could guess the owner's password from theirs
+  private isKnownClient(request: FastifyRequest, name: string): boolean {
+    // A visitor through a public link whose address is not passed on seems to come from this computer; so do the
+    // sessions of other people, which therefore say nothing either.
+    if (isLocalAddress(request.ip)) return !this.isFromInternet(request);
+    const address = limiterKey(request.ip);
+    for (const record of this.sessions.values()) {
+      if (record.ip == null || limiterKey(record.ip) !== address) continue;
+      const principal = this.principalOfRecord(record);
+      if (name === '' ? principal?.kind === 'owner' : principal?.kind === 'member' && accountName(principal.name ?? '') === name) return true;
+    }
+    return false;
+  }
+
   // The machine credential: Authorization: Bearer <AUTH_TOKEN>. It keeps working after a password was chosen.
   verifyToken(candidate: string): boolean {
     return this.tokenDigest !== null && timingSafeEqual(digest(candidate), this.tokenDigest);
@@ -708,8 +798,8 @@ export class Auth {
   async verifyMember(name: string, candidate: string): Promise<Member | null> {
     await this.refresh();
     if (!this.enabled) return null;
-    const key = name.trim().toLocaleLowerCase('en-US');
-    const member = this.members.find((entry) => entry.name.toLocaleLowerCase('en-US') === key);
+    const key = accountName(name);
+    const member = this.members.find((entry) => accountName(entry.name) === key);
     // a password check also for unknown names, so the answer time does not tell which names exist
     this.dummyRecord ??= hashPassword(randomBytes(16).toString('hex'), this.cost);
     const ok = await verifyPassword(candidate, member?.passwordHash ?? (await this.dummyRecord));
@@ -752,20 +842,35 @@ export class Auth {
     const now = this.now();
     if (now - record.lastSeenAt >= SESSION_TOUCH_MS) {
       record.lastSeenAt = now;
-      record.expiresAt = now + SESSION_IDLE_MS;
+      record.expiresAt = Math.min(now + SESSION_IDLE_MS, record.createdAt + SESSION_MAX_LIFETIME_MS);
       void this.persist((store) => store.touch(record.id, record.lastSeenAt, record.expiresAt));
     }
     return principal;
   }
 
-  // who sent the request, how it was authenticated, and the session id when a session cookie was used
-  authenticate(request: FastifyRequest): { principal: Principal; sessionId: string | null; method: AuthMethod } | null {
-    if (!this.enabled) return this.isFromInternet(request) ? null : { principal: OWNER, sessionId: null, method: 'none' };
+  // Looks at the access token of a request and counts a wrong one; call it once per request. An address over the limit
+  // cannot use the right token either, or a guesser would notice it.
+  checkToken(request: FastifyRequest): TokenCheck {
     const header = request.headers.authorization;
-    if (header !== undefined && !this.isFromInternet(request)) {
-      const match = /^Bearer\s+(.+)$/i.exec(header);
-      if (match?.[1] !== undefined && this.verifyToken(match[1].trim())) return { principal: OWNER, sessionId: null, method: 'bearer' };
-    }
+    if (!this.enabled || header === undefined || this.isFromInternet(request)) return NO_TOKEN;
+    const token = /^Bearer\s+(.+)$/i.exec(header)?.[1]?.trim();
+    if (token === undefined) return NO_TOKEN;
+    // Programs on this computer are never refused: nobody else can have their address, except through a proxy that
+    // is missing in TRUST_PROXY. Those requests share one place of their own in the limiter.
+    const own = isLoopbackAddress(request.ip) || request.ip === request.socket.localAddress;
+    const proxied = own && FORWARDING_HEADERS.some((name) => request.headers[name] !== undefined);
+    if (own && !proxied) return { ...NO_TOKEN, valid: this.verifyToken(token) };
+    const key = proxied ? 'proxy' : request.ip;
+    const retryAfter = this.tokenLimiter.retryAfterSeconds(key);
+    if (retryAfter > 0) return { ...NO_TOKEN, retryAfter };
+    if (this.verifyToken(token)) return { ...NO_TOKEN, valid: true };
+    return { ...NO_TOKEN, reached: this.tokenLimiter.recordFailure(key) };
+  }
+
+  // who sent the request, how it was authenticated, and the session id when a session cookie was used
+  authenticate(request: FastifyRequest, token: TokenCheck = this.checkToken(request)): { principal: Principal; sessionId: string | null; method: AuthMethod } | null {
+    if (!this.enabled) return this.isFromInternet(request) ? null : { principal: OWNER, sessionId: null, method: 'none' };
+    if (token.valid) return { principal: OWNER, sessionId: null, method: 'bearer' };
     const cookie = parseCookies(request.headers.cookie)[SESSION_COOKIE];
     if (cookie === undefined) return null;
     const id = digest(cookie).toString('hex');
@@ -773,18 +878,8 @@ export class Auth {
     return principal === null ? null : { principal, sessionId: id, method: 'session' };
   }
 
-  // who sent the request: the owner (bearer token, owner session, or anyone when there is no login), a guest, a friend's
-  // account, or nobody
-  principalOf(request: FastifyRequest): Principal | null {
-    return this.authenticate(request)?.principal ?? null;
-  }
-
-  roleOf(request: FastifyRequest): AuthRole | null {
-    return this.principalOf(request)?.role ?? null;
-  }
-
   isAuthenticated(request: FastifyRequest): boolean {
-    return this.roleOf(request) !== null;
+    return this.authenticate(request) !== null;
   }
 
   // secure: the browser reached WorldFoundry over HTTPS (through a trusted proxy), so the cookie never travels in plain text
@@ -856,8 +951,9 @@ export const signedInStatus = (auth: Auth, principal: Principal): AuthStatus => 
 });
 
 // One attempt of this address, or 429 when it had too many failed ones
-export function acquireAttempt(limiter: LoginLimiter, request: FastifyRequest, reply: FastifyReply): LoginAttempt {
-  const result = limiter.acquire(request.ip);
+export const acquireAttempt = (limiter: LoginLimiter, request: FastifyRequest, reply: FastifyReply): LoginAttempt => attemptOr429(limiter.acquire(request.ip), reply);
+
+function attemptOr429(result: ReturnType<LoginLimiter['acquire']>, reply: FastifyReply): LoginAttempt {
   if (result.ok) return result.attempt;
   void reply.header('Retry-After', String(result.retryAfter));
   throw new AppError(
@@ -875,6 +971,11 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
   const fail = (attempt: LoginAttempt, ip: string): void => {
     if (attempt.fail()) bus?.emit({ type: 'auth.blocked', ip, minutes: auth.limiter.blockMinutes });
   };
+  // whether a new password of a guest or a friend is the owner's
+  const isOwnPassword = (password: string, reply: FastifyReply): Promise<boolean> => {
+    attemptOr429(auth.acquireComparison(), reply);
+    return auth.verifyLogin(password);
+  };
   app.decorateRequest('principal', null);
   app.decorateRequest('sessionId', null);
   app.decorateRequest('authMethod', null);
@@ -884,7 +985,12 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     // static files and frontend pages are public and never inspect request.principal
     if (!api && (request.is404 || PUBLIC_ROUTES.has(route))) return;
     await auth.refreshIfStale();
-    const identity = auth.authenticate(request);
+    const token = auth.checkToken(request);
+    if (token.reached) {
+      bus?.emit({ type: 'auth.blocked', ip: request.ip, minutes: auth.limiter.blockMinutes });
+      await activity?.record({ actorKind: 'anonymous', action: 'login.failed', detail: { ip: request.ip, step: 'token' } });
+    }
+    const identity = auth.authenticate(request, token);
     const principal = identity?.principal ?? null;
     request.principal = principal;
     request.sessionId = identity?.sessionId ?? null;
@@ -895,6 +1001,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     if (isPublic) return;
     if (principal === null) {
       dropUpgradeAfterResponse(request, reply);
+      if (token.retryAfter > 0) attemptOr429({ ok: false, retryAfter: token.retryAfter }, reply);
       throw new AppError(401, 'UNAUTHORIZED', 'Sign-in required. Please sign in.');
     }
     if (request.is404 || !permits(principal, request.method, request.routeOptions.url ?? '')) {
@@ -925,7 +1032,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
   }
 
   const status = (request: FastifyRequest): AuthStatus => {
-    const principal = auth.principalOf(request);
+    const { principal } = request;
     return {
       authRequired: auth.enabled,
       authenticated: principal !== null,
@@ -938,7 +1045,32 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
 
   const signedIn = (principal: Principal): AuthStatus => signedInStatus(auth, principal);
 
-  const beginAttempt = (request: FastifyRequest, reply: FastifyReply): LoginAttempt => acquireAttempt(auth.limiter, request, reply);
+  // counts for the address and for the account; both refuse with the same answer
+  const beginAttempt = (request: FastifyRequest, reply: FastifyReply, target: GuessTarget = { scope: 'confirm', name: '' }): LoginAttempt => {
+    const address = acquireAttempt(auth.limiter, request, reply);
+    let account: LoginAttempt;
+    try {
+      account = attemptOr429(auth.acquireAccount(request, target), reply);
+    } catch (error) {
+      address.release();
+      throw error;
+    }
+    return {
+      fail: () => {
+        account.fail();
+        return address.fail();
+      },
+      // the failures of an account stay: a sign-in of the owner must not give someone who is guessing a fresh start
+      reset: () => {
+        account.release();
+        address.reset();
+      },
+      release: () => {
+        account.release();
+        address.release();
+      },
+    };
+  };
 
   app.get('/api/auth/status', async (request): Promise<AuthStatus> => status(request));
 
@@ -946,10 +1078,10 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     const body = LoginSchema.parse(request.body);
     const candidate = body.password ?? body.token ?? '';
     if (!auth.enabled) return { authRequired: false, authenticated: true, credential: 'none', role: 'owner', name: null, servers: null } satisfies AuthStatus;
-    const attempt = beginAttempt(request, reply);
+    const username = body.username?.trim() ?? '';
+    const attempt = beginAttempt(request, reply, { scope: 'login', name: username });
     let principal: Principal | null = null;
     try {
-      const username = body.username?.trim() ?? '';
       if (username !== '') {
         const member = await auth.verifyMember(username, candidate);
         if (member !== null) principal = principalOfMember(member);
@@ -1091,13 +1223,13 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
 
   // the guest password: friends sign in with it and may only start, stop and restart servers
   app.get('/api/auth/guest', async () => ({ enabled: auth.guestsEnabled, available: auth.enabled }));
-  app.put('/api/auth/guest', async (request) => {
+  app.put('/api/auth/guest', async (request, reply) => {
     const body = GuestPasswordSchema.parse(request.body ?? {});
     if (!auth.enabled) throw new AppError(409, 'GUEST_NEEDS_LOGIN', 'Guests need a login: set a password for WorldFoundry first.');
     if (body.password !== null) {
       const problem = validateNewPassword(body.password);
       if (problem !== null) throw new AppError(422, 'PASSWORD_TOO_WEAK', problem);
-      if (await auth.verifyLogin(body.password)) throw new AppError(422, 'GUEST_PASSWORD_SAME', 'The guest password must differ from your own password.');
+      if (await isOwnPassword(body.password, reply)) throw new AppError(422, 'GUEST_PASSWORD_SAME', 'The guest password must differ from your own password.');
     }
     await auth.setGuestPassword(body.password);
     await activity?.record({ actorKind: 'owner', action: body.password === null ? 'guest-password.removed' : 'guest-password.set' });
@@ -1113,17 +1245,17 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
     app.post('/api/auth/users', async (request, reply): Promise<AccountView> => {
       needsLogin();
       const body = CreateMemberSchema.parse(request.body ?? {});
-      if (await auth.verifyLogin(body.password)) throw new AppError(422, 'ACCOUNT_PASSWORD_SAME', 'The password of an account must differ from your own password.');
+      if (await isOwnPassword(body.password, reply)) throw new AppError(422, 'ACCOUNT_PASSWORD_SAME', 'The password of an account must differ from your own password.');
       const created = await users.create(body);
       await auth.reloadMembers();
       await activity?.record({ actorKind: 'owner', action: 'account.created', detail: { name: created.name, role: created.role } });
       void reply.code(201);
       return created;
     });
-    app.patch('/api/auth/users/:userId', async (request): Promise<AccountView> => {
+    app.patch('/api/auth/users/:userId', async (request, reply): Promise<AccountView> => {
       const { userId } = userParams.parse(request.params);
       const body = UpdateMemberSchema.parse(request.body ?? {});
-      if (body.password !== undefined && (await auth.verifyLogin(body.password))) {
+      if (body.password !== undefined && (await isOwnPassword(body.password, reply))) {
         throw new AppError(422, 'ACCOUNT_PASSWORD_SAME', 'The password of an account must differ from your own password.');
       }
       const updated = await users.update(userId, body);
@@ -1152,7 +1284,7 @@ export function registerAuth(app: FastifyInstance, auth: Auth, extras: AuthExtra
       const principal = request.principal;
       if (principal?.kind !== 'member' || principal.userId === null) throw new AppError(403, 'ACCOUNT_FORBIDDEN', 'Only accounts of friends change their password here.');
       const body = OwnPasswordSchema.parse(request.body ?? {});
-      const attempt = beginAttempt(request, reply);
+      const attempt = beginAttempt(request, reply, { scope: 'confirm', name: principal.name ?? '' });
       try {
         if ((await auth.verifyMember(principal.name ?? '', body.currentPassword)) === null) {
           fail(attempt, request.ip);

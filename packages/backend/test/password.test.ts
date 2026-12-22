@@ -7,7 +7,7 @@ import { PasswordStore } from '../src/auth/store.js';
 import { runCli, type CliIo } from '../src/cli.js';
 import { openDb } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrate.js';
-import { Auth, LoginLimiter, SESSION_IDLE_MS, type SessionRecord, type SessionSource } from '../src/http/auth.js';
+import { Auth, LoginLimiter, SESSION_IDLE_MS, SESSION_MAX_LIFETIME_MS, type SessionRecord, type SessionSource } from '../src/http/auth.js';
 import { ServerEnv, scratchDir, waitFor } from './server-env.js';
 
 interface ErrorBody {
@@ -378,6 +378,40 @@ describe('sessions', () => {
     expect(second.isAuthenticated(request(`cm_session=${value}`))).toBe(true);
     now += SESSION_IDLE_MS + 1;
     expect(second.isAuthenticated(request(`cm_session=${value}`))).toBe(false);
+  });
+
+  it('ends 90 days after the sign-in however much it is used, also after a restart and for open sockets', async () => {
+    const start = 1_000_000;
+    let now = start;
+    const end = start + 90 * 24 * 3_600_000;
+    expect(SESSION_MAX_LIFETIME_MS).toBe(end - start);
+    const store = new MemorySessions();
+    let auth = new Auth({ token: TOKEN, sessions: store, now: () => now });
+    const value = cookieValue(await auth.loginCookie());
+    const id = [...store.rows.keys()][0] ?? '';
+    for (let day = 20; day < 90; day += 20) {
+      now = start + day * 24 * 3_600_000;
+      expect(auth.isAuthenticated(request(`cm_session=${value}`)), String(day)).toBe(true);
+    }
+    expect(store.rows.get(id)?.expiresAt).toBe(end);
+    now = end - 1;
+    expect(auth.isSessionLive(id)).toBe(true);
+    now = end;
+    expect(auth.isSessionLive(id)).toBe(false);
+    expect(auth.isAuthenticated(request(`cm_session=${value}`))).toBe(false);
+
+    // a session an older version stored with a later end
+    const row = store.rows.get(id);
+    if (row === undefined) throw new Error('no session stored');
+    store.rows.set(id, { ...row, lastSeenAt: end - 1000, expiresAt: end + SESSION_IDLE_MS });
+    auth = new Auth({ token: TOKEN, sessions: store, now: () => now });
+    await auth.refreshIfStale();
+    expect(auth.isSessionLive(id)).toBe(false);
+    expect(auth.isAuthenticated(request(`cm_session=${value}`))).toBe(false);
+    expect(await auth.listSessions()).toEqual([]);
+    // the next sign-in removes it
+    await auth.loginCookie();
+    expect(store.rows.has(id)).toBe(false);
   });
 
   it('a token change in the configuration ends the sessions of the old token', async () => {

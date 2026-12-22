@@ -43,6 +43,30 @@ export function isLinkLocalIPv4(address: string): boolean {
   return o !== null && o[0] === 169 && o[1] === 254;
 }
 
+const LOCAL_NETWORKS = new net.BlockList();
+for (const [address, prefix] of [
+  ['127.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
+  ['169.254.0.0', 16],
+  // shared address space (RFC 6598), which Tailscale uses
+  ['100.64.0.0', 10],
+] as const) LOCAL_NETWORKS.addSubnet(address, prefix, 'ipv4');
+LOCAL_NETWORKS.addAddress('::1', 'ipv6');
+LOCAL_NETWORKS.addSubnet('fe80::', 10, 'ipv6');
+LOCAL_NETWORKS.addSubnet('fc00::', 7, 'ipv6');
+
+// Whether a client address belongs to this computer, the home network or a VPN: nobody on the internet has one.
+// IPv4-mapped IPv6 addresses count as the IPv4 address in them.
+export function isLocalAddress(address: string): boolean {
+  const bare = address.split('%')[0] ?? '';
+  const family = net.isIP(bare);
+  return family !== 0 && LOCAL_NETWORKS.check(bare, family === 6 ? 'ipv6' : 'ipv4');
+}
+
+export const isLoopbackAddress = (address: string | undefined): boolean => address !== undefined && (address === '::1' || /^(::ffff:)?127\./.test(address));
+
 // family is a string in current Node, but older versions reported the number 4
 const isIPv4 = (entry: os.NetworkInterfaceInfo): boolean => entry.family === 'IPv4' || (entry.family as string | number) === 4;
 

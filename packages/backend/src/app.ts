@@ -48,6 +48,9 @@ declare module 'fastify' {
   }
 }
 
+// shorter access tokens keep working, with a warning at the start
+const SHORT_TOKEN = 16;
+
 export interface AppContext {
   db: Db;
   config: AppConfig;
@@ -82,6 +85,9 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   });
   const services = createServices({ ...serviceOptions, db, config, logger: app.log });
   tailscaleProxy = (address) => services.tailscale.trustsProxy(address);
+  if (config.authToken !== undefined && config.authToken.length < SHORT_TOKEN) {
+    app.log.warn(`AUTH_TOKEN has fewer than ${SHORT_TOKEN} characters. It opens everything without two-step login; please use a long random one.`);
+  }
   const context: AppContext = { db, config, version: readVersion(), services };
 
   // clients send POSTs without a body but with Content-Type: application/json; that must not be a 400
@@ -110,7 +116,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   // every API route registered from here on is listed in /api/openapi.json
   const apiRoutes = collectRoutes(app);
   app.setErrorHandler(errorHandler);
-  applySecurityHeaders(app);
+  applySecurityHeaders(app, { hsts: config.hsts === true });
   registerApiCompression(app);
   const frontend = config.frontendDir === undefined ? null : registerFrontend(app, config.frontendDir);
   app.setNotFoundHandler(frontend === null ? notFoundHandler : frontend.notFound);

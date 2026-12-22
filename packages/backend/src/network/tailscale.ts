@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { ActivityLog } from '../activity/log.js';
 import type { TailscaleState } from '../contract.js';
 import { AppError } from '../http/errors.js';
-import { isWildcardHost, urlFor } from '../lib/network.js';
+import { isLoopbackAddress, isWildcardHost, urlFor } from '../lib/network.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import { childEnv } from '../process/child-env.js';
@@ -149,7 +149,6 @@ export interface TailscaleOptions {
 }
 
 const ACCESS_DENIED = /access denied/i;
-const loopback = (address: string | undefined): boolean => address !== undefined && (address === '::1' || /^(::ffff:)?127\./.test(address));
 const publicUrl = (link: StoredLink): string => `https://${link.host}${link.httpsPort === 443 ? '' : `:${link.httpsPort}`}`;
 const lastLines = (result: TailscaleResult): string => {
   const text = (result.stderr.trim() === '' ? result.stdout : result.stderr).trim();
@@ -229,12 +228,12 @@ export class TailscaleService {
 
   // Tailscale's proxy on this machine passes the address of the visitor on; nobody else is believed
   trustsProxy(address: string): boolean {
-    return this.linkOpen && loopback(address);
+    return this.linkOpen && isLoopbackAddress(address);
   }
 
   // A request from the internet. The Host header proves nothing here (visitors choose it), so Tailscale's mark decides.
   isPublicRequest(request: { headers: IncomingHttpHeaders; socket: { remoteAddress?: string | undefined } }): boolean {
-    return request.headers[FUNNEL_HEADER] !== undefined && loopback(request.socket.remoteAddress);
+    return request.headers[FUNNEL_HEADER] !== undefined && isLoopbackAddress(request.socket.remoteAddress);
   }
 
   private async readStatus(): Promise<void> {

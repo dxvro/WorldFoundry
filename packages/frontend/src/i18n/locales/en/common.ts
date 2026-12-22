@@ -33,7 +33,8 @@ export const common = {
     description:
       'All game servers run as the same user as WorldFoundry. Isolated, a server only sees its own folder and the files of the operating system: a harmful mod can then not read passwords, backups or the other servers.',
     toggle: 'Isolate all game servers',
-    toggleHint: 'Applies to each server at its next start. A server that does not start isolated can be exempted in its settings.',
+    toggleHint:
+      'Applies to each server at its next start. Links that lead out of a server folder, for example to a world on another disk, do not work then. A server that does not start isolated can be exempted in its settings.',
     saved: 'Saved. Each server follows at its next start.',
     network: 'The network stays open to an isolated server, and it can still change everything in its own folder.',
     noSignals: 'The Linux version of this computer cannot keep an isolated server from ending other programs of the same user. Linux 6.12 and later can.',

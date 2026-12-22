@@ -466,7 +466,7 @@ After a port change, also update the firewall rule for the new port (section 2.4
 - **Access token:** At installation, a random token (`AUTH_TOKEN`, at least 8 characters) is created. It is the **first password** of the web interface.
 - **Your own password:** Under **System > Password**, set a password of at least 10 characters. To change it, enter the current password (for the first change, the token). After the change, all other sessions are invalid.
 - **Scripts and API:** The token stays the machine access. Send it as `Authorization: Bearer <token>`. Changing the password does not change the token. The token is changed only in the configuration file, followed by a service restart.
-- **Failed logins:** After 5 wrong logins within 5 minutes, the IP address is blocked (HTTP 429) for a while.
+- **Failed logins:** After 5 wrong logins within 5 minutes, the IP address is blocked (HTTP 429) for a while. After 30 for one account within 15 minutes, logins to it from the internet are blocked as well; addresses of the home network are not affected. Wrong access tokens have a separate limit of 5 within 5 minutes.
 - **No HTTPS:** The login protects against random access on the LAN. It does not protect against someone reading the traffic on your network. Do not share the token.
 - **No token and no password:** the next start creates a random password and writes it to `initial-password.txt` in the data folder. The installers always create a token, so this applies only if you have removed it yourself.
 

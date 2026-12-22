@@ -30,7 +30,8 @@ export const SandboxSchema = z.object({ enabled: z.boolean() }).strict();
 
 const OPEN: PreparedSandbox = { wrap: (command) => command, note: null };
 const PERL = '/usr/bin/perl';
-const SETTING = 'sandbox.enabled';
+// 'true' or 'false'; missing: nobody has decided, which means off
+export const SANDBOX_SETTING = 'sandbox.enabled';
 // With the first version of Landlock (Linux 5.13 to 5.18), moving a file to another folder always fails; games do that.
 const MIN_ABI = 2;
 const PROBE_RETRY_MS = 60_000;
@@ -180,14 +181,25 @@ export class SandboxService {
   }
 
   async status(): Promise<SandboxStatus> {
-    const [enabled, result] = [(await this.options.settings.get(SETTING)) === 'true', await this.probe()];
+    const [enabled, result] = [(await this.options.settings.get(SANDBOX_SETTING)) === 'true', await this.probe()];
     // without signal scoping (Linux before 6.12) a server can still end other processes of the same user
     return 'abi' in result ? { enabled, available: true, reason: null, signals: result.abi >= 6 } : { enabled, available: false, reason: result.reason, signals: false };
   }
 
   async setEnabled(enabled: boolean): Promise<SandboxStatus> {
-    await this.options.settings.set(SETTING, enabled ? 'true' : null);
+    await this.options.settings.set(SANDBOX_SETTING, enabled ? 'true' : 'false');
     return this.status();
+  }
+
+  // For new-installation.ts: switches it on where it is possible. A check that failed is made once more, because it also
+  // fails when the computer is just too busy.
+  async enableIfAvailable(): Promise<SandboxStatus> {
+    let status = await this.status();
+    if (status.reason === 'kernel') {
+      this.probed = null;
+      status = await this.status();
+    }
+    return status.available ? this.setEnabled(true) : status;
   }
 
   // Called for every start, so a change of the setting applies to the next one
