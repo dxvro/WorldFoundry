@@ -93,6 +93,7 @@ export class CurseForgeClient implements CurseForgeApi {
     try {
       response = await this.fetchFn(url, {
         headers: { Accept: 'application/json', 'x-api-key': apiKey, 'User-Agent': this.options.userAgent },
+        redirect: 'error',
         signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch (error) {

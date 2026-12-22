@@ -359,6 +359,7 @@ export const errors = {
     VERSION_UNCHANGED: 'The server already runs this Minecraft version.',
     VERSION_CHANGE_MODPACK: 'The server was created from a modpack. The modpack decides its Minecraft version; install a newer version of the modpack as a new server instead.',
     OWNER_ONLY_SANDBOX: 'Only the owner of WorldFoundry can change the isolation of a server.',
+    OWNER_ONLY_LIMITS: 'Only the owner of WorldFoundry can change the memory and CPU limits of a server.',
     WORLD_RESET_IN_PROGRESS: 'The world of this server is being reset. Please try again when that is done.',
     WORLD_RESET_NO_WORLD: 'This server has no world yet, so there is nothing to reset.',
     WORLD_RESET_SHARED: 'The world of this server lies outside its own folder or behind a link, where others may use it too. It cannot be reset here.',

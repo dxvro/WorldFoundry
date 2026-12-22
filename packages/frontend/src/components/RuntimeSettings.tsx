@@ -84,7 +84,7 @@ export function RuntimeSettingsSection({ server }: { server: ServerView }): Reac
   const l = t.common.resourceLimits;
   const s = t.common.sandbox.server;
   const { isOwner } = useAuth();
-  const system = useQuery((signal) => systemApi.system(false, signal), []);
+  const system = useQuery((signal) => systemApi.system(false, signal), [], isOwner);
   const [draft, setDraft] = useState<Draft>(() => draftOf(server));
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -108,7 +108,7 @@ export function RuntimeSettingsSection({ server }: { server: ServerView }): Reac
   const idleStopMinutes: number | null = draft.idleStop ? parsedIdle : null;
   const memoryLimitMb = parseLimit(draft.memory, 256, 4 * 1024 * 1024);
   const cpuLimitPercent = parseLimit(draft.cpu, 10, 100 * 1024);
-  const limitsInvalid = memoryLimitMb === undefined || cpuLimitPercent === undefined;
+  const limitsInvalid = isOwner && (memoryLimitMb === undefined || cpuLimitPercent === undefined);
 
   const patch: UpdateServerInput = {};
   if (draft.restartOnCrash !== server.restartOnCrash) patch.restartOnCrash = draft.restartOnCrash;
@@ -116,8 +116,8 @@ export function RuntimeSettingsSection({ server }: { server: ServerView }): Reac
   const storedSchedule = server.restartSchedule === null ? null : { times: server.restartSchedule.times, timeZone: server.restartSchedule.timeZone, warnMinutes: server.restartSchedule.warnMinutes };
   if (!timesInvalid && JSON.stringify(schedule) !== JSON.stringify(storedSchedule)) patch.restartSchedule = schedule;
   if (!idleInvalid && idleStopMinutes !== server.idleStopMinutes) patch.idleStopMinutes = idleStopMinutes;
-  if (memoryLimitMb !== undefined && memoryLimitMb !== server.memoryLimitMb) patch.memoryLimitMb = memoryLimitMb;
-  if (cpuLimitPercent !== undefined && cpuLimitPercent !== server.cpuLimitPercent) patch.cpuLimitPercent = cpuLimitPercent;
+  if (isOwner && memoryLimitMb !== undefined && memoryLimitMb !== server.memoryLimitMb) patch.memoryLimitMb = memoryLimitMb;
+  if (isOwner && cpuLimitPercent !== undefined && cpuLimitPercent !== server.cpuLimitPercent) patch.cpuLimitPercent = cpuLimitPercent;
   const sandbox = draft.sandbox === 'inherit' ? null : draft.sandbox === 'on';
   if (isOwner && sandbox !== server.sandbox) patch.sandbox = sandbox;
   const invalid = timesInvalid || idleInvalid || limitsInvalid;
@@ -213,26 +213,28 @@ export function RuntimeSettingsSection({ server }: { server: ServerView }): Reac
           ) : null}
         </div>
 
-        <div className="space-y-3">
-          <div>
-            <p className="font-medium">{l.title}</p>
-            <p className="hint">{l.hint}</p>
+        {isOwner ? (
+          <div className="space-y-3">
+            <div>
+              <p className="font-medium">{l.title}</p>
+              <p className="hint">{l.hint}</p>
+            </div>
+            {status === undefined || status.available || status.reason === null ? null : (
+              <Notice tone="info" title={l.unavailable.title}>
+                {l.unavailable[status.reason]}
+              </Notice>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={l.memory} hint={system.data === undefined ? undefined : l.memoryHint(system.data.totalMemoryMb)}>
+                {(props) => <input {...props} inputMode="numeric" className="input num" placeholder={l.none} value={draft.memory} onChange={(event) => set({ memory: event.target.value })} />}
+              </Field>
+              <Field label={l.cpu} hint={system.data === undefined ? undefined : l.cpuHint(system.data.cpuCount)}>
+                {(props) => <input {...props} inputMode="numeric" className="input num" placeholder={l.none} value={draft.cpu} onChange={(event) => set({ cpu: event.target.value })} />}
+              </Field>
+            </div>
+            {limitsInvalid ? <p className="hint text-bad">{l.invalid}</p> : null}
           </div>
-          {status === undefined || status.available || status.reason === null ? null : (
-            <Notice tone="info" title={l.unavailable.title}>
-              {l.unavailable[status.reason]}
-            </Notice>
-          )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={l.memory} hint={system.data === undefined ? undefined : l.memoryHint(system.data.totalMemoryMb)}>
-              {(props) => <input {...props} inputMode="numeric" className="input num" placeholder={l.none} value={draft.memory} onChange={(event) => set({ memory: event.target.value })} />}
-            </Field>
-            <Field label={l.cpu} hint={system.data === undefined ? undefined : l.cpuHint(system.data.cpuCount)}>
-              {(props) => <input {...props} inputMode="numeric" className="input num" placeholder={l.none} value={draft.cpu} onChange={(event) => set({ cpu: event.target.value })} />}
-            </Field>
-          </div>
-          {limitsInvalid ? <p className="hint text-bad">{l.invalid}</p> : null}
-        </div>
+        ) : null}
 
         {isOwner && (system.data?.sandbox.available === true || server.sandbox !== null) ? (
           <Field label={s.label} hint={s.hint}>

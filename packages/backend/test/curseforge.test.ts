@@ -307,6 +307,19 @@ describe('CurseForge client', () => {
     expect(seen).toEqual([{ url: 'https://api.curseforge.com/v1/games/432', key: 'secret-key-1234' }]);
   });
 
+  it('refuses redirects so the API key cannot leave api.curseforge.com', async () => {
+    const redirects: Array<RequestInit['redirect']> = [];
+    const client = new CurseForgeClient({
+      userAgent: 'WorldFoundry/test',
+      fetch: (async (_input: string | URL | Request, init?: RequestInit) => {
+        redirects.push(init?.redirect);
+        throw new TypeError('fetch failed');
+      }),
+    });
+    await expect(client.checkKey('secret-key-1234')).rejects.toMatchObject({ statusCode: 502, code: 'UPSTREAM_UNREACHABLE' });
+    expect(redirects).toEqual(['error']);
+  });
+
   it('picks releases first, then the newest date, and only files for the version', () => {
     const files = [file(1, 1, 'a', { releaseType: 2, fileDate: '2026-12-01T00:00:00Z' }), file(2, 1, 'b', { fileDate: '2026-01-01T00:00:00Z' }), file(3, 1, 'c', { fileDate: '2026-06-01T00:00:00Z' }), file(4, 1, 'd', { gameVersions: ['1.20.1'] })];
     expect(pickFile(files, '1.21.1')?.id).toBe(3);

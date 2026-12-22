@@ -70,6 +70,9 @@ export function registerServerRoutes(app: FastifyInstance, { services, config }:
     if (request.principal !== null && request.principal.role !== 'owner' && input.sandbox !== undefined) {
       throw new AppError(403, 'OWNER_ONLY_SANDBOX', 'Only the owner of WorldFoundry can change the isolation of a server.');
     }
+    if (request.principal !== null && request.principal.role !== 'owner' && (input.memoryLimitMb !== undefined || input.cpuLimitPercent !== undefined)) {
+      throw new AppError(403, 'OWNER_ONLY_LIMITS', 'Only the owner of WorldFoundry can change the memory and CPU limits of a server.');
+    }
     return servers.update(serverId, input);
   });
 

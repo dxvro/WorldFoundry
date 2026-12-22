@@ -174,6 +174,68 @@ describe('accounts', () => {
     expect((await env.call('DELETE', `/api/auth/users/${created.body.id}`, undefined, owner)).status).toBe(404);
   });
 
+  it('keeps memory and CPU limits to the owner while operators can still change other settings', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN });
+    const a = await env.addServer({ name: 'Alpha', minRamMb: 1024, maxRamMb: 2048 });
+    await env.call<AccountView>('POST', '/api/auth/users', { name: 'Ann', password: 'ann-password-1', role: 'operator', servers: [a.id] }, owner);
+    const ann = await login('Ann', 'ann-password-1');
+
+    const setByOwner = await env.call<{ server: { memoryLimitMb: number | null; cpuLimitPercent: number | null } }>(
+      'PATCH',
+      `/api/servers/${a.id}`,
+      { memoryLimitMb: 4096, cpuLimitPercent: 200 },
+      owner,
+    );
+    expect(setByOwner.status).toBe(200);
+    expect(setByOwner.body.server).toMatchObject({ memoryLimitMb: 4096, cpuLimitPercent: 200 });
+
+    // operator is refused for each limit field, for both, and even when sending unchanged or null values
+    for (const payload of [
+      { memoryLimitMb: 8192 },
+      { cpuLimitPercent: 400 },
+      { memoryLimitMb: 8192, cpuLimitPercent: 400 },
+      { memoryLimitMb: 4096 },
+      { cpuLimitPercent: 200 },
+      { memoryLimitMb: null },
+      { cpuLimitPercent: null },
+    ]) {
+      const refused = await env.call('PATCH', `/api/servers/${a.id}`, payload, ann);
+      expect(refused.status, JSON.stringify(payload)).toBe(403);
+      expect(refused.body, JSON.stringify(payload)).toMatchObject({ error: { code: 'OWNER_ONLY_LIMITS' } });
+    }
+
+    // operator can still change other settings such as name and maxRamMb, while limits stay untouched
+    const updated = await env.call<{ server: { name: string; maxRamMb: number; memoryLimitMb: number | null; cpuLimitPercent: number | null } }>(
+      'PATCH',
+      `/api/servers/${a.id}`,
+      { name: 'Alpha 2', maxRamMb: 3072 },
+      ann,
+    );
+    expect(updated.status).toBe(200);
+    expect(updated.body.server).toMatchObject({ name: 'Alpha 2', maxRamMb: 3072, memoryLimitMb: 4096, cpuLimitPercent: 200 });
+
+    const cleared = await env.call<{ server: { memoryLimitMb: number | null; cpuLimitPercent: number | null } }>(
+      'PATCH',
+      `/api/servers/${a.id}`,
+      { memoryLimitMb: null, cpuLimitPercent: null },
+      owner,
+    );
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.server).toMatchObject({ memoryLimitMb: null, cpuLimitPercent: null });
+  });
+
+  it('allows setting memory and CPU limits when no login is configured', async () => {
+    env = await ServerEnv.create();
+    const a = await env.addServer({ name: 'Alpha', minRamMb: 1024, maxRamMb: 2048 });
+    const res = await env.call<{ server: { memoryLimitMb: number | null; cpuLimitPercent: number | null } }>(
+      'PATCH',
+      `/api/servers/${a.id}`,
+      { memoryLimitMb: 4096, cpuLimitPercent: 200 },
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.server).toMatchObject({ memoryLimitMb: 4096, cpuLimitPercent: 200 });
+  });
+
   it('guest accounts may only start, stop and restart their servers', async () => {
     env = await ServerEnv.create({ authToken: TOKEN });
     const a = await env.addServer({ name: 'Alpha' });
