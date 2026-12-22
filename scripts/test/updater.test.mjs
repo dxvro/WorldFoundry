@@ -1,13 +1,16 @@
 // Tests of the privileged updater (installer/common/updater.mjs): request validation, chain of trust, flow with rollback.
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import fsp, { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { constants as fsc, existsSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  applyRequest,
   compareSemver,
   copyRegularFile,
   createContext,
@@ -198,6 +201,167 @@ test('Updater: a symlink instead of the checksums is not read', async (t) => {
   }
 });
 
+// ---- What may lie in the request and work folders instead of the expected files --------------------------------
+
+const posixOnly = { skip: process.platform === 'win32' ? 'POSIX only' : false };
+
+// Runs `after` right after the next call of a function of node:fs/promises for `file`, also in the script under test:
+// this is how something is exchanged between two steps
+function afterCall(t, name, file, after) {
+  const original = fsp[name];
+  const restore = () => {
+    fsp[name] = original;
+    syncBuiltinESMExports();
+  };
+  t.after(restore);
+  fsp[name] = async (...args) => {
+    const result = await original(...args);
+    if (args[0] === file) {
+      restore();
+      await after(result);
+    }
+    return result;
+  };
+  syncBuiltinESMExports();
+}
+
+// Fails instead of hanging when a named pipe is opened without O_NONBLOCK
+async function settles(fifo, promise) {
+  let timer;
+  const hangs = new Promise((resolve, reject) => {
+    timer = setTimeout(async () => {
+      await (await fsp.open(fifo, fsc.O_RDWR | fsc.O_NONBLOCK)).close(); // lets the waiting open() go on
+      reject(new Error('hangs on the named pipe'));
+    }, 3000);
+  });
+  try {
+    return await Promise.race([promise, hangs]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+for (const name of ['request.json', 'SHA256SUMS.txt']) {
+  test(`Updater: a folder with content called ${name} does not block the next request`, async () => {
+    const w = await world();
+    try {
+      const file = path.join(w.requestDir, name);
+      const good = await readFile(file);
+      await rm(file);
+      await mkdir(file);
+      await writeFile(path.join(file, 'inside'), 'x');
+      const state = fakeSystem(w);
+      assert.equal(await processRequest(w.ctx), true);
+      assert.equal((await w.status()).state, 'failed');
+      assert.deepEqual(state.calls, []);
+      const left = await readdir(w.requestDir);
+      assert.equal(left.length, 1);
+      assert.match(left[0], /^\.unusable-[0-9a-f]{16}$/);
+      assert.equal(await readFile(path.join(w.requestDir, left[0], 'inside'), 'utf8'), 'x', 'nothing in it is deleted');
+      assert.ok(w.logs.some((line) => line.includes(left[0])), 'the log names it');
+      assert.equal(await processRequest(w.ctx), false, 'the trigger is gone');
+
+      const next = await world();
+      try {
+        for (const entry of await readdir(next.requestDir)) await cp(path.join(next.requestDir, entry), path.join(w.requestDir, entry));
+        await cp(path.join(next.installDir, 'tools'), path.join(w.installDir, 'tools'), { recursive: true });
+        if (name === 'SHA256SUMS.txt') assert.equal(good.toString(), await readFile(file, 'utf8'));
+        await processRequest(w.ctx);
+        assert.equal((await w.status()).state, 'done');
+      } finally {
+        await next.cleanup();
+      }
+    } finally {
+      await w.cleanup();
+    }
+  });
+}
+
+test('Updater: an empty folder called request.json is removed', async () => {
+  const w = await world();
+  try {
+    await rm(path.join(w.requestDir, 'request.json'));
+    await mkdir(path.join(w.requestDir, 'request.json'));
+    await assert.rejects(stageRequest(w.ctx), /invalid/);
+    assert.deepEqual(await readdir(w.requestDir), []);
+  } finally {
+    await w.cleanup();
+  }
+});
+
+for (const name of ['request.json', 'SHA256SUMS.txt']) {
+  test(`Updater: a named pipe that takes the place of ${name} after the check does not stop it`, posixOnly, async (t) => {
+    const w = await world();
+    try {
+      const file = path.join(w.requestDir, name);
+      afterCall(t, 'lstat', file, async () => {
+        await rm(file);
+        execFileSync('mkfifo', [file]);
+      });
+      await assert.rejects(settles(file, stageRequest(w.ctx)), /request is invalid|changed while/);
+      assert.deepEqual(await readdir(w.requestDir), []);
+    } finally {
+      await w.cleanup();
+    }
+  });
+}
+
+test('Updater: a request that grows after the check is not read beyond the limit', async (t) => {
+  const w = await world();
+  try {
+    const file = path.join(w.requestDir, 'request.json');
+    const request = JSON.parse(await readFile(file, 'utf8'));
+    afterCall(t, 'open', file, (handle) => {
+      const { stat } = handle;
+      handle.stat = async () => {
+        const info = await stat.call(handle);
+        await writeFile(file, JSON.stringify({ padding: 'x'.repeat(20_000), ...request }));
+        return info;
+      };
+    });
+    await assert.rejects(stageRequest(w.ctx), /not valid JSON/);
+  } finally {
+    await w.cleanup();
+  }
+});
+
+test('Updater: own leftovers in the work folder go', async () => {
+  const w = await world();
+  try {
+    fakeSystem(w);
+    await mkdir(path.join(w.updateRoot, 'work', 'old', 'extract'), { recursive: true });
+    await processRequest(w.ctx);
+    assert.equal((await w.status()).state, 'done');
+    assert.deepEqual(await readdir(path.join(w.updateRoot, 'work')), []);
+  } finally {
+    await w.cleanup();
+  }
+});
+
+test('Updater: folders of another user in the work folder are not walked into, and the update still works', async () => {
+  // the request names the foreign folder: its ID must not decide which folder is used and deleted
+  const w = await world({ mutate: { request: { id: 'tailscale-0123456789abcdef' } } });
+  try {
+    fakeSystem(w);
+    const work = path.join(w.updateRoot, 'work');
+    const foreign = path.join(work, 'tailscale-0123456789abcdef');
+    await mkdir(path.join(foreign, 'sub'), { recursive: true });
+    await writeFile(path.join(foreign, 'sub', 'file'), 'x');
+    await mkdir(path.join(work, 'empty'));
+    await writeFile(path.join(work, 'plain'), 'x');
+    // everything here belongs to the user of the test, so the updater is told that it runs as another one
+    w.ctx.uid += 1;
+    await processRequest(w.ctx);
+    assert.equal((await w.status()).state, 'done');
+    assert.equal(await readFile(path.join(foreign, 'sub', 'file'), 'utf8'), 'x');
+    // a file or an empty folder goes without looking into anything
+    assert.deepEqual(await readdir(work), ['tailscale-0123456789abcdef']);
+    assert.ok(w.logs.some((line) => line.includes(foreign)), 'the log names it');
+  } finally {
+    await w.cleanup();
+  }
+});
+
 // ---- Flow (Linux) with simulated programs ----------------------------------------------------------------
 
 function fakeSystem(w, { newVersion = '0.2.0', installExit = 0, newWorks = true } = {}) {
@@ -310,6 +474,94 @@ test('Updater: a rejected request reports failed with the ID of the request and 
     assert.equal(status.id, 'req-12345678');
     assert.match(status.message, /signature/i);
     assert.deepEqual(state.calls, []);
+  } finally {
+    await w.cleanup();
+  }
+});
+
+// systemd starts the unit again at once as long as request.json lies there, and there is no start limit
+test('Updater: a request that cannot be taken away makes it wait, without the lock', async (t) => {
+  const w = await world({ mutate: { requestRaw: '{not json' } });
+  try {
+    const waits = [];
+    w.ctx.sleep = async (ms) => {
+      assert.ok(!existsSync(path.join(w.updateRoot, 'update.lock')), 'the lock is released first');
+      waits.push(ms);
+    };
+    const original = { unlink: fsp.unlink, rmdir: fsp.rmdir, rename: fsp.rename };
+    const refuse = (name) => async (...args) => {
+      if (String(args[0]).startsWith(w.requestDir)) throw Object.assign(new Error('EROFS: read-only file system'), { code: 'EROFS' });
+      return original[name](...args);
+    };
+    const restore = () => {
+      Object.assign(fsp, original);
+      syncBuiltinESMExports();
+    };
+    t.after(restore);
+    for (const name of Object.keys(original)) fsp[name] = refuse(name);
+    syncBuiltinESMExports();
+    assert.equal(await applyRequest(w.ctx), 1);
+    assert.equal(waits.reduce((sum, ms) => sum + ms, 0), 60_000);
+    assert.ok(w.logs.some((line) => /request\.json.*EROFS/.test(line)));
+
+    // another request during the wait ends it
+    waits.length = 0;
+    restore();
+    for (const name of Object.keys(original)) fsp[name] = refuse(name);
+    syncBuiltinESMExports();
+    w.ctx.sleep = async (ms) => {
+      waits.push(ms);
+      if (waits.length === 2) await writeFile(path.join(w.requestDir, 'request.json'), '{"another": true}');
+    };
+    await applyRequest(w.ctx);
+    assert.equal(waits.length, 2);
+  } finally {
+    await w.cleanup();
+  }
+});
+
+test('Updater: the lock of an ended run and a failure before the request is read make it wait as well', async () => {
+  const w = await world();
+  try {
+    const waits = [];
+    w.ctx.sleep = async (ms) => waits.push(ms);
+    await writeFile(path.join(w.updateRoot, 'update.lock'), '1 1\n');
+    assert.equal(await applyRequest(w.ctx), 1);
+    assert.ok(waits.length > 0);
+    assert.ok(existsSync(path.join(w.updateRoot, 'update.lock')), 'the lock of another run stays');
+    assert.ok(existsSync(path.join(w.requestDir, 'request.json')), 'the request stays for the next try');
+
+    waits.length = 0;
+    await rm(path.join(w.updateRoot, 'update.lock'));
+    await writeFile(path.join(w.updateRoot, 'work'), 'no folder');
+    assert.equal(await applyRequest(w.ctx), 1);
+    assert.ok(waits.length > 0);
+    assert.ok(!existsSync(path.join(w.updateRoot, 'update.lock')));
+  } finally {
+    await w.cleanup();
+  }
+});
+
+test('Updater: a handled or rejected request does not wait, also when the next one is already there', async () => {
+  const w = await world();
+  try {
+    const waits = [];
+    const state = fakeSystem(w);
+    w.ctx.sleep = async (ms) => waits.push(ms);
+    const file = path.join(w.requestDir, 'request.json');
+    const run = w.ctx.run;
+    w.ctx.run = async (command, args) => {
+      if (path.basename(command) === 'install.sh') await writeFile(file, '{not json');
+      return run(command, args);
+    };
+    assert.equal(await applyRequest(w.ctx), 0);
+    assert.equal((await w.status()).state, 'done');
+    assert.equal(state.running, '0.2.0');
+    assert.ok(existsSync(file));
+    assert.equal(await applyRequest(w.ctx), 0);
+    assert.equal((await w.status()).state, 'failed');
+    assert.equal(await applyRequest(w.ctx), 0);
+    assert.deepEqual(waits, []);
   } finally {
     await w.cleanup();
   }

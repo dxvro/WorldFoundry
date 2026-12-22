@@ -4,6 +4,8 @@ Documentation=file:///opt/worldfoundry/README.txt
 # Deliberately NO dependency on worldfoundry.service (no BindsTo/PartOf/Requires): stopping the application
 # during the installation must not end this process.
 After=network.target
+# A few broken requests in a row must not end the trigger for good; the updater waits by itself when a request stays
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

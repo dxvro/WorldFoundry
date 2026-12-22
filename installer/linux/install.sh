@@ -205,10 +205,10 @@ fi
 install -d -o root -g root -m 0755 /opt
 install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 "$DATA_DIR"
 install -d -o root -g "$SERVICE_USER" -m 0750 "$CONF_DIR"
-# Folder of the updater: owned by root (status.json, work and backup folders); only request/ is writable by the application
+# Folder of the updater: owned by root (status files, work and backup folders); only request/ is writable by the application
 install -d -o root -g root -m 0755 "$UPDATE_ROOT"
 install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 "$UPDATE_ROOT/request"
-install -d -o root -g root -m 0700 "$UPDATE_ROOT/work" "$UPDATE_ROOT/backup"
+install -d -o root -g root -m 0700 "$UPDATE_ROOT/work" "$UPDATE_ROOT/tailscale-work" "$UPDATE_ROOT/backup"
 
 # Program files: copy into a new folder first, then swap (no half-finished update if interrupted)
 staging="$INSTALL_DIR.new"
@@ -263,6 +263,8 @@ systemctl daemon-reload
 systemctl enable worldfoundry.service >/dev/null 2>&1
 # The path trigger is already running when this script was started by the updater itself: do not restart it
 systemctl enable worldfoundry-update.path >/dev/null 2>&1
+# up to version 0.13.0 a few broken requests in a row could end the trigger through the start limit of systemd
+systemctl reset-failed worldfoundry-update.path worldfoundry-update.service >/dev/null 2>&1 || true
 systemctl start worldfoundry-update.path >/dev/null 2>&1 || warn "The update trigger worldfoundry-update.path could not be started."
 systemctl enable --now worldfoundry-tailscale.path >/dev/null 2>&1 || warn "The trigger worldfoundry-tailscale.path could not be started; Tailscale has to be set up by hand."
 

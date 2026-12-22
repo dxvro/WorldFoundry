@@ -10,7 +10,7 @@
 //
 // The port comes from --port, otherwise from <data-dir>/network.json (the port WorldFoundry really listens on,
 // even if it was changed in the web interface), otherwise from PORT in the configuration file, otherwise 3000.
-import { existsSync, readFileSync } from 'node:fs';
+import { closeSync, constants as fsc, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -63,18 +63,29 @@ export function detectAddresses(interfaces = os.networkInterfaces()) {
   return { lan: lan.sort(byRank), virtual: virtual.sort(byRank) };
 }
 
-function readJson(file) {
+const MAX_NETWORK_INFO = 16 * 1024;
+
+// <data-dir>/network.json, null when it is missing or unusable. install.sh runs this as root, and everything that runs as
+// the application's user can put anything in its place: no link, no named pipe, no more than the limit (same function in
+// updater.mjs, which has to stay a single file; setup-config.mjs needs this one without the updater).
+function readNetworkInfo(dataDir) {
+  let fd;
   try {
-    return JSON.parse(readFileSync(file, 'utf8'));
+    fd = openSync(path.join(dataDir, 'network.json'), fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0) | (fsc.O_NONBLOCK ?? 0));
+    if (!fstatSync(fd).isFile()) return null;
+    const buffer = Buffer.alloc(MAX_NETWORK_INFO);
+    return JSON.parse(buffer.toString('utf8', 0, readSync(fd, buffer, 0, MAX_NETWORK_INFO, 0)));
   } catch {
     return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }
 
 export function resolvePort({ port, dataDir, config } = {}) {
   if (port !== undefined) return Number(port);
   if (dataDir !== undefined) {
-    const info = readJson(path.join(dataDir, 'network.json'));
+    const info = readNetworkInfo(dataDir);
     if (info !== null && Number.isInteger(info.port)) return info.port;
   }
   if (config !== undefined && existsSync(config)) {

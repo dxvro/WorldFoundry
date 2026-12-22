@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -295,6 +295,36 @@ describe('request/status protocol', () => {
     expect(requestSchema.parse(JSON.parse(await readFile(path.join(requestDir, 'request.json'), 'utf8')))).toEqual(request);
     await clearRequestDir(requestDir);
     expect(await readdir(requestDir)).toEqual(['foreign.txt']);
+  });
+
+  it('removes a folder in place of a request file, without following a link in it', async () => {
+    const request = newRequest('0.2.0', '0.1.0', 'worldfoundry-0.2.0-linux-x64.tar.gz', 1);
+    const staged = path.join(dir, 'staged');
+    await mkdir(staged);
+    await writeFile(path.join(staged, 'file'), 'content');
+    const requestDir = path.join(dir, 'request');
+    for (const name of ['request.json', 'SHA256SUMS.txt', request.assetName, '.unusable-0123456789abcdef']) {
+      await mkdir(path.join(requestDir, name, 'sub'), { recursive: true });
+      await writeFile(path.join(requestDir, name, 'sub', 'inside'), 'x');
+      // a junction needs no special right on Windows
+      await symlink(staged, path.join(requestDir, name, 'link'), 'junction');
+    }
+    const file = path.join(staged, 'file');
+    await submitRequest(requestDir, request, { asset: file, sums: file, signature: file });
+    expect((await readdir(requestDir)).sort()).toEqual(['SHA256SUMS.txt', 'SHA256SUMS.txt.sig', 'request.json', request.assetName]);
+    expect(await readFile(file, 'utf8')).toBe('content');
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('sets a folder aside that cannot be removed', async () => {
+    const locked = path.join(dir, 'request.json', 'locked');
+    await mkdir(locked, { recursive: true });
+    await writeFile(path.join(locked, 'inside'), 'x');
+    await chmod(locked, 0o500);
+    await clearRequestDir(dir);
+    const [aside, ...rest] = await readdir(dir);
+    expect(rest).toEqual([]);
+    expect(aside).toMatch(/^\.unusable-/);
+    await chmod(path.join(dir, aside!, 'locked'), 0o700);
   });
 
   it('reads the status of the updater and ignores garbage or symlink tricks', async () => {

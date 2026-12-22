@@ -1,13 +1,15 @@
 // Tests of the privileged Tailscale helper (installer/linux/tailscale-setup.mjs): which requests it accepts, how it takes
 // them, the steps of the setup and the answer. It runs on Linux only.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import fsp, { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createContext, processRequest, runCommand, takeRequest, validateRequest, LOGIN_URL } from '../../installer/linux/tailscale-setup.mjs';
+import { createContext, processRequest, runCommand, serve, takeRequest, validateRequest, LOGIN_URL } from '../../installer/linux/tailscale-setup.mjs';
 
 const options = { skip: process.platform === 'win32' ? 'Linux only' : false };
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -20,9 +22,10 @@ async function workspace(t, { installed = true, daemon = true, up = ok(), script
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, 'request'));
   await mkdir(path.join(root, 'work'));
-  const w = { root, commands: [], steps: [], fetched: [], state: { installed, daemon } };
+  const w = { root, commands: [], logs: [], steps: [], fetched: [], state: { installed, daemon } };
   w.ctx = createContext({
     root,
+    log: (message) => w.logs.push(message),
     sleep: async () => undefined,
     fetch: async (url, init) => {
       w.fetched.push([url, init.redirect]);
@@ -92,6 +95,77 @@ test('Tailscale helper: follows no link and drops what is no request', options, 
   assert.deepEqual(await readdir(path.join(w.root, 'work')), []);
   assert.deepEqual(w.commands, []);
   assert.ok(!existsSync(path.join(w.root, 'tailscale-status.json')));
+});
+
+test('Tailscale helper: a folder with content in place of the request is set aside, never taken into a folder of root', options, async (t) => {
+  const w = await workspace(t);
+  const request = path.join(w.root, 'request');
+  await mkdir(path.join(request, 'tailscale.json'));
+  await writeFile(path.join(request, 'tailscale.json', 'inside'), 'x');
+  assert.equal(await serve(w.ctx), 0);
+  assert.deepEqual(await readdir(path.join(w.root, 'work')), []);
+  assert.deepEqual((await readdir(w.root)).sort(), ['request', 'work']);
+  const [aside, ...rest] = await readdir(request);
+  assert.deepEqual(rest, []);
+  assert.match(aside, /^\.unusable-[0-9a-f]{16}$/);
+  assert.equal(await readFile(path.join(request, aside, 'inside'), 'utf8'), 'x', 'nothing in it is deleted');
+  assert.ok(w.logs.some((line) => line.includes(aside)), 'the journal names it');
+  // the next request works
+  await w.request({ action: 'setup' });
+  assert.equal(await processRequest(w.ctx), true);
+  assert.equal((await w.answer()).state, 'done');
+  assert.deepEqual(await readdir(path.join(w.root, 'work')), []);
+});
+
+test('Tailscale helper: a named pipe in place of the request does not stop it', options, async (t) => {
+  const w = await workspace(t);
+  execFileSync('mkfifo', [path.join(w.root, 'request', 'tailscale.json')]);
+  assert.equal(await takeRequest(w.ctx), null);
+  assert.deepEqual(await readdir(path.join(w.root, 'request')), []);
+});
+
+// Replaces a function of node:fs/promises, also for the script under test
+function patch(t, name, replacement) {
+  const original = fsp[name];
+  const restore = () => {
+    fsp[name] = original;
+    syncBuiltinESMExports();
+  };
+  t.after(restore);
+  fsp[name] = replacement(original);
+  syncBuiltinESMExports();
+  return restore;
+}
+
+test('Tailscale helper: a request that arrives while another one is read is not lost', options, async (t) => {
+  const w = await workspace(t);
+  const file = path.join(w.root, 'request', 'tailscale.json');
+  await w.request({ action: 'funnel-off', httpsPort: 443 });
+  const restore = patch(t, 'open', (open) => async (...args) => {
+    const handle = await open(...args);
+    if (args[0] === file) {
+      restore();
+      await writeFile(`${file}.tmp`, JSON.stringify({ schema: 1, id: ID, action: 'setup' }));
+      await fsp.rename(`${file}.tmp`, file);
+    }
+    return handle;
+  });
+  assert.equal((await takeRequest(w.ctx)).action, 'funnel-off');
+  assert.equal((await takeRequest(w.ctx)).action, 'setup');
+  assert.equal(await takeRequest(w.ctx), undefined);
+});
+
+test('Tailscale helper: a request that cannot be taken away is not carried out, and the next try waits', options, async (t) => {
+  const w = await workspace(t);
+  const waits = [];
+  w.ctx.sleep = async (ms) => waits.push(ms);
+  await w.request({ action: 'setup' });
+  const refuse = () => async () => Promise.reject(Object.assign(new Error('EROFS: read-only file system'), { code: 'EROFS' }));
+  for (const name of ['unlink', 'rmdir', 'rename']) patch(t, name, refuse);
+  assert.equal(await serve(w.ctx), 1);
+  assert.deepEqual(w.commands, []);
+  assert.deepEqual(waits, [60_000]);
+  assert.ok(w.logs.some((line) => /tailscale\.json.*EROFS/.test(line)));
 });
 
 test('Tailscale helper: installs with the official script, connects and answers with the address for signing in', options, async (t) => {

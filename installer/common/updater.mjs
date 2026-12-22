@@ -7,7 +7,8 @@
 //
 //   <update-root>/request/     writable by the application: package, SHA256SUMS.txt, SHA256SUMS.txt.sig, request.json
 //   <update-root>/status.json  written by this script only, read-only for the application
-//   <update-root>/work/        root/SYSTEM only: files are copied here, checked and unpacked here
+//   <update-root>/work/        root/SYSTEM only: files are copied here, checked and unpacked here (Linux: in a new
+//                              folder with a random name for every run)
 //
 // Chain of trust: nothing from request/ is believed. The files are copied ONCE into the protected work folder
 // (no symlink, size limit, hash over the copied bytes). There the Ed25519 signature of SHA256SUMS.txt is checked
@@ -21,9 +22,9 @@
 //   node updater.mjs install-job --job <file>   install from a copy (Windows, Task Scheduler)
 // Options: --update-root --install-dir --config-file --platform --stage-only (only verify, install nothing)
 import { spawn } from 'node:child_process';
-import { createHash, createPublicKey, verify as cryptoVerify } from 'node:crypto';
-import { constants as fsc, existsSync, readFileSync } from 'node:fs';
-import { chmod, copyFile, cp, lstat, mkdir, open, readFile, readdir, rename, rm, stat, writeFile, appendFile } from 'node:fs/promises';
+import { createHash, createPublicKey, randomBytes, verify as cryptoVerify } from 'node:crypto';
+import { closeSync, constants as fsc, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
+import { chmod, copyFile, cp, lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, rmdir, stat, unlink, writeFile, appendFile } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,9 +37,12 @@ export const SIG_NAME = 'SHA256SUMS.txt.sig';
 export const MAX_SUMS = 64 * 1024;
 export const MAX_SIG = 1024;
 export const MAX_REQUEST = 8 * 1024;
+const MAX_NETWORK_INFO = 16 * 1024;
 export const MAX_ASSET = 600 * 1024 * 1024;
 export const ASSET_PATTERN = /^worldfoundry-[0-9A-Za-z][0-9A-Za-z.+-]{0,60}-(?:setup\.exe|linux-(?:x64|arm64)\.tar\.gz)$/;
 const TASK_NAME = 'WorldFoundryUpdate';
+// NONBLOCK: a named pipe in place of a file must not stop this script (Windows knows neither flag)
+const READ_FLAGS = fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0) | (fsc.O_NONBLOCK ?? 0);
 
 export class UpdateError extends Error {
   constructor(message, code = 'FAILED') {
@@ -160,8 +164,7 @@ export async function copyRegularFile(sourceDir, name, destination, maxBytes) {
     throw new UpdateError(`The file "${name}" is missing from the update request.`, 'MISSING');
   }
   if (!info.isFile()) throw new UpdateError(`"${name}" is not a regular file and is rejected.`, 'NOT_REGULAR');
-  const flags = fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0);
-  const input = await open(source, flags);
+  const input = await open(source, READ_FLAGS);
   const hash = createHash('sha256');
   let total = 0;
   try {
@@ -211,6 +214,8 @@ export function createContext(overrides = {}) {
   const updateRoot = overrides.updateRoot ?? defaults.updateRoot;
   return {
     platform,
+    // the user this script runs as: only what belongs to it is deleted recursively in the work folder
+    uid: overrides.uid ?? process.getuid?.() ?? 0,
     updateRoot,
     requestDir: overrides.requestDir ?? path.join(updateRoot, 'request'),
     workRoot: overrides.workRoot ?? path.join(updateRoot, 'work'),
@@ -283,19 +288,48 @@ async function readInstalled(ctx) {
 }
 
 async function readRequestFile(ctx) {
-  const info = await lstat(path.join(ctx.requestDir, 'request.json')).catch(() => null);
+  const file = path.join(ctx.requestDir, 'request.json');
+  const info = await lstat(file).catch(() => null);
   if (info === null) return null;
-  if (!info.isFile() || info.size > MAX_REQUEST) throw new UpdateError('The update request is invalid.', 'REQUEST');
-  const handle = await open(path.join(ctx.requestDir, 'request.json'), fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0));
+  if (!info.isFile()) throw new UpdateError('The update request is invalid.', 'REQUEST');
+  const handle = await open(file, READ_FLAGS);
   try {
-    const text = await handle.readFile({ encoding: 'utf8' });
+    // the application can exchange or extend the file at any time: only what was opened counts, up to the limit
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.size > MAX_REQUEST) throw new UpdateError('The update request is invalid.', 'REQUEST');
+    const buffer = Buffer.alloc(MAX_REQUEST);
+    const { bytesRead } = await handle.read(buffer, 0, MAX_REQUEST, 0);
     try {
-      return JSON.parse(text);
+      return JSON.parse(buffer.subarray(0, bytesRead).toString('utf8'));
     } catch {
       throw new UpdateError('The update request is not valid JSON.', 'REQUEST');
     }
   } finally {
     await handle.close();
+  }
+}
+
+// Frees the name of a request file. Nothing is followed and nothing deleted recursively, as the application's user can
+// change a folder there meanwhile: one with content is only set aside in the same folder. The application clears those
+// away with its next update (packages/backend/src/update/protocol.ts).
+async function removeEntry(ctx, name) {
+  const file = path.join(ctx.requestDir, name);
+  let failure;
+  for (const remove of [unlink, rmdir]) {
+    try {
+      await remove(file);
+      return;
+    } catch (error) {
+      if (error.code === 'ENOENT') return;
+      failure = error;
+    }
+  }
+  const aside = path.join(ctx.requestDir, `.unusable-${randomBytes(8).toString('hex')}`);
+  try {
+    await rename(file, aside);
+    ctx.log(`${file} could not be removed (${failure.code}) and was set aside as ${aside}. It was not put there by WorldFoundry.`);
+  } catch (error) {
+    if (error.code !== 'ENOENT') ctx.log(`${file} cannot be removed (${error.message}). Updates are blocked until it is gone.`);
   }
 }
 
@@ -307,10 +341,41 @@ async function clearRequest(ctx) {
     return;
   }
   for (const name of names) {
-    if (name === 'request.json' || name === SUMS_NAME || name === SIG_NAME || ASSET_PATTERN.test(name) || name.startsWith('.request.json.')) {
-      await rm(path.join(ctx.requestDir, name), { force: true }).catch(() => undefined);
+    if (name === 'request.json' || name === SUMS_NAME || name === SIG_NAME || ASSET_PATTERN.test(name) || name.startsWith('.request.json.')) await removeEntry(ctx, name);
+  }
+}
+
+// ---- Work folder -------------------------------------------------------------------------------------
+
+// Leftovers of earlier runs. On Linux, the Tailscale helper of version 0.13.0 and older could move a folder of the
+// application's user in here, who can still change what is in it. Only the entries themselves are safe, because nobody
+// else can write to work/: those of another user are removed without looking into them, or stay.
+async function clearWork(ctx) {
+  if (ctx.platform === 'win32') {
+    await rm(ctx.workRoot, { recursive: true, force: true }).catch(() => undefined);
+    return;
+  }
+  for (const name of await readdir(ctx.workRoot).catch(() => [])) {
+    const entry = path.join(ctx.workRoot, name);
+    try {
+      const info = await lstat(entry);
+      if (info.uid === ctx.uid) await rm(entry, { recursive: true, force: true });
+      else if (info.isDirectory()) await rmdir(entry);
+      else await unlink(entry);
+    } catch (error) {
+      ctx.log(`${entry} is left over from an earlier run and stays (${error.code}). It does not hinder updates; delete it by hand if it belongs to another user.`);
     }
   }
+}
+
+// A new folder for every run: on Linux nothing in the request decides its name, so it is never one that was there before
+async function newWorkDir(ctx, id) {
+  await mkdir(ctx.workRoot, { recursive: true, mode: 0o700 });
+  if (ctx.platform !== 'win32') return mkdtemp(path.join(ctx.workRoot, 'run-'));
+  const dir = path.join(ctx.workRoot, id);
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  return dir;
 }
 
 // ---- Verify the request and take it over into the work folder ---------------------------------------------------------
@@ -346,9 +411,7 @@ export async function stageRequest(ctx) {
       throw new UpdateError(`Version ${request.version} is not newer than the installed version ${installed.version}.`, 'VERSION');
     }
     await writeStatus(ctx, { ...base, state: 'verifying', message: 'Checking signature and checksum …' });
-    workDir = path.join(ctx.workRoot, request.id);
-    await rm(workDir, { recursive: true, force: true });
-    await mkdir(workDir, { recursive: true, mode: 0o700 });
+    workDir = await newWorkDir(ctx, request.id);
     // 1. copy (read once), from then on work with our own copies only
     const sums = await copyRegularFile(ctx.requestDir, SUMS_NAME, path.join(workDir, SUMS_NAME), MAX_SUMS);
     const sig = await copyRegularFile(ctx.requestDir, SIG_NAME, path.join(workDir, SIG_NAME), MAX_SIG);
@@ -383,6 +446,19 @@ export function readConfig(configFile) {
   }
 }
 
+// <DATA_DIR>/network.json. Root reads it, and everything that runs as the application's user can put anything in its
+// place: no link, no named pipe, no more than the limit (same function in lan.mjs). Throws when it is unusable.
+function readNetworkInfo(dataDir) {
+  const fd = openSync(path.join(dataDir, 'network.json'), READ_FLAGS);
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error('not a regular file');
+    const buffer = Buffer.alloc(MAX_NETWORK_INFO);
+    return JSON.parse(buffer.toString('utf8', 0, readSync(fd, buffer, 0, MAX_NETWORK_INFO, 0)));
+  } finally {
+    closeSync(fd);
+  }
+}
+
 // Address under which the application answers. Port and address may have been changed in the web interface; the
 // application writes the actual values to <DATA_DIR>/network.json. That file is writable by the service account
 // process, so it is only used if it looks like loopback or an address of this computer (the token never goes
@@ -392,7 +468,7 @@ export function healthTarget(config, configFile) {
   let host = config.HOST === undefined || config.HOST === '0.0.0.0' || config.HOST === '::' ? '127.0.0.1' : config.HOST;
   if (config.DATA_DIR !== undefined) {
     try {
-      const info = JSON.parse(readFileSync(path.join(path.resolve(path.dirname(configFile), config.DATA_DIR), 'network.json'), 'utf8'));
+      const info = readNetworkInfo(path.resolve(path.dirname(configFile), config.DATA_DIR));
       const local = new Set(['127.0.0.1']);
       for (const entries of Object.values(os.networkInterfaces())) for (const entry of entries ?? []) if (entry.family === 'IPv4' || entry.family === 4) local.add(entry.address);
       if (Number.isInteger(info.port) && info.port >= 1 && info.port <= 65535 && typeof info.probeHost === 'string' && net.isIPv4(info.probeHost) && local.has(info.probeHost)) {
@@ -689,7 +765,7 @@ export async function processRequest(ctx) {
   let handedOver = false;
   try {
     // we hold the lock, so no job is using the work folder: leftovers of earlier runs go
-    await rm(ctx.workRoot, { recursive: true, force: true }).catch(() => undefined);
+    await clearWork(ctx);
     await mkdir(ctx.workRoot, { recursive: true, mode: 0o700 });
     const staged = await stageRequest(ctx);
     if (staged === null) return false;
@@ -714,6 +790,29 @@ export async function processRequest(ctx) {
     // after a hand-over the installation job owns the lock and releases it at its end
     if (!handedOver) await release();
   }
+}
+
+// "apply": handles one request; returns the exit code. systemd starts the unit again at once as long as request.json lies
+// there, and it has no start limit. If the request is still the same one afterwards (it cannot be removed, the lock of
+// another run, a full disk), this waits for a minute, or until another request arrives.
+export async function applyRequest(ctx) {
+  const file = path.join(ctx.requestDir, 'request.json');
+  const identify = async () => {
+    const info = await lstat(file).catch(() => null);
+    return info === null ? null : [info.dev, info.ino, info.ctimeMs, info.size].join(':');
+  };
+  const before = await identify();
+  let code = 0;
+  try {
+    await processRequest(ctx);
+  } catch (error) {
+    ctx.log(`Error: ${error instanceof Error ? error.stack : error}`);
+    code = 1;
+  }
+  if (before === null || (await identify()) !== before) return code;
+  ctx.log(`${file} is still there. The next try follows in a minute, or as soon as another request arrives.`);
+  for (let second = 0; second < 60 && (await identify()) === before; second++) await ctx.sleep(1000);
+  return 1;
 }
 
 async function appendLog(ctx, message) {
@@ -760,7 +859,9 @@ export async function main(argv) {
       console.error('The updater must run as root.');
       return 2;
     }
-    await processRequest(ctx);
+    const code = await applyRequest(ctx);
+    await chain;
+    return code;
   } else if (command === 'watch') {
     let stop = false;
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(signal, () => (stop = true));

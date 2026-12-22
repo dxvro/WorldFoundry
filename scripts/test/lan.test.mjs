@@ -1,8 +1,8 @@
 // The address logic of the installers (installer/common/lan.mjs) must give the same result as that of the application
 // (packages/backend/src/lib/network.ts, test: packages/backend/test/network.test.ts): both read scripts/test/lan-cases.json.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -85,4 +85,33 @@ test('Command line: --json, --text and --probe use the port of the application',
   const probe = run('--probe');
   assert.equal(probe.status, 0, probe.stderr);
   assert.equal(probe.stdout.trim(), 'http://127.0.0.1:4300');
+});
+
+// install.sh calls it as root, and everything that runs as the application's user can write to the data folder. A program
+// of its own with a time limit, because a named pipe would stop the tests as well.
+test('Command line: network.json is only read as a small regular file, the data folder may be a link', { skip: process.platform === 'win32' ? 'POSIX only' : false }, async () => {
+  const data = path.join(dir, 'untrusted');
+  const file = path.join(data, 'network.json');
+  await mkdir(data);
+  await symlink(data, path.join(dir, 'data-link'));
+  const config = path.join(dir, 'untrusted.env');
+  await writeFile(config, `PORT='3000'\nDATA_DIR='${path.join(dir, 'data-link')}'\n`);
+  const good = { host: '0.0.0.0', port: 4400, probeHost: '127.0.0.1' };
+  const ports = () =>
+    ['--json', '--probe'].map((mode) => {
+      const result = spawnSync(process.execPath, [LAN, '--data-dir', path.join(dir, 'data-link'), '--config', config, mode], { encoding: 'utf8', timeout: 10_000, killSignal: 'SIGKILL' });
+      assert.equal(result.status, 0, `${mode} ${result.signal} ${result.stderr}`);
+      return mode === '--json' ? JSON.parse(result.stdout).port : Number(new URL(result.stdout.trim()).port);
+    });
+  await writeFile(file, JSON.stringify(good));
+  assert.deepEqual(ports(), [4400, 4400]);
+  await writeFile(file, JSON.stringify({ ...good, padding: 'x'.repeat(100_000) }));
+  assert.deepEqual(ports(), [3000, 3000], 'too large');
+  await rm(file);
+  await writeFile(path.join(dir, 'elsewhere.json'), JSON.stringify(good));
+  await symlink(path.join(dir, 'elsewhere.json'), file);
+  assert.deepEqual(ports(), [3000, 3000], 'link');
+  await rm(file);
+  execFileSync('mkfifo', [file]);
+  assert.deepEqual(ports(), [3000, 3000], 'named pipe');
 });

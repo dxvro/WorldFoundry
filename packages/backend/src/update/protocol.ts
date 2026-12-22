@@ -5,7 +5,7 @@
 //
 // The updater never trusts anything in request/: it copies the files into a location the application cannot
 // write, verifies signature and hash again there, and takes its own decisions (target, version, paths) itself.
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -14,6 +14,8 @@ import { SIGNATURE_NAME, SUMS_NAME } from './verify.js';
 export const REQUEST_DIR_NAME = 'request';
 export const REQUEST_FILE = 'request.json';
 export const STATUS_FILE = 'status.json';
+// Folders in the place of a request file that could not be removed; the updater and the Tailscale helper use this name too
+const UNUSABLE_PREFIX = '.unusable-';
 export const PROTOCOL_SCHEMA = 1;
 
 // worldfoundry-<version>-setup.exe | worldfoundry-<version>-linux-x64.tar.gz | ...-linux-arm64.tar.gz
@@ -89,8 +91,11 @@ export async function clearRequestDir(requestDir: string): Promise<void> {
     return;
   }
   for (const entry of entries) {
+    const file = path.join(requestDir, entry);
+    if (entry.startsWith(UNUSABLE_PREFIX)) await rm(file, { recursive: true, force: true }).catch(() => undefined);
     if (names.includes(entry) || ASSET_NAME_PATTERN.test(entry) || entry.startsWith(`.${REQUEST_FILE}.`)) {
-      await rm(path.join(requestDir, entry), { force: true }).catch(() => undefined);
+      // recursive: a folder in its place would block every update; links in it are removed, not followed
+      await rm(file, { recursive: true, force: true }).catch(() => rename(file, path.join(requestDir, `${UNUSABLE_PREFIX}${randomBytes(8).toString('hex')}`)).catch(() => undefined));
     }
   }
 }

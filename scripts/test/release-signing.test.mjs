@@ -119,6 +119,9 @@ test('Package: options for the test version and test source', () => {
 test('Installer: update files are included, units are not bound to the application', async () => {
   const read = async (...parts) => (await readFile(path.join(ROOT, 'installer', ...parts), 'utf8')).replace(/\r\n/g, '\n');
   const service = await read('linux', 'worldfoundry-update.service');
+  // otherwise a few broken requests in a row end the trigger for good
+  assert.match(service, /^StartLimitIntervalSec=0$/m);
+  assert.match(await read('linux', 'install.sh'), /systemctl reset-failed worldfoundry-update\.path worldfoundry-update\.service/);
   assert.match(service, /^Type=oneshot$/m);
   assert.ok(!/^(BindsTo|PartOf|Requires|Requisite|Wants)=.*worldfoundry\.service/m.test(service), 'must not depend on worldfoundry.service');
   assert.match(await read('linux', 'worldfoundry-update.path'), /^PathExists=\/var\/lib\/worldfoundry-update\/request\/request\.json$/m);
