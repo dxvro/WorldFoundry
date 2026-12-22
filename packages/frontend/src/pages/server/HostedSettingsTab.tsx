@@ -10,6 +10,7 @@ import type { RuntimeStatus, ServerView } from '../../lib/types';
 import { useQuery } from '../../lib/useQuery';
 import { useLive } from '../../live/LiveProvider';
 import { DeleteServerSection } from './DeleteServerSection';
+import { SettingsPart } from './SettingsPart';
 import { GameUpdateSection } from './GameUpdateSection';
 
 const runningStates: ReadonlySet<string> = new Set(['preparing', 'starting', 'online', 'stopping']);
@@ -82,8 +83,12 @@ export function HostedSettingsTab({ server, status, game }: { server: ServerView
           </Button>
         </div>
       </Section>
-      <GameUpdateSection server={server} status={status} />
-      <RuntimeSettingsSection server={server} />
+      <SettingsPart names={['version']}>
+        <GameUpdateSection server={server} status={status} />
+      </SettingsPart>
+      <SettingsPart names={['limits']}>
+        <RuntimeSettingsSection server={server} />
+      </SettingsPart>
       <DeleteServerSection server={server} status={status} />
     </div>
   );

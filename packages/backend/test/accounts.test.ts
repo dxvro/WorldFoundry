@@ -538,6 +538,53 @@ describe('accounts', () => {
       expect(res.body.error.details, label).toMatchObject({ port: secret.port, serverId: secret.id, serverName: secret.name });
     }
   });
+
+  describe('the diagnosis of a crash', () => {
+    // a server that failed before and is starting: its status still carries the diagnosis
+    const diagnosed = async (): Promise<{ id: string; guest: { cookie: string } }> => {
+      env = await ServerEnv.create({ authToken: TOKEN });
+      env.spawner.mode = 'silent';
+      const server = await env.addServer();
+      await env.call('POST', '/api/auth/users', { name: 'Gus', password: 'gus-password-1', role: 'guest', servers: null }, owner);
+      env.services.manager.markStartFailed(server.id, { text: 'The disk is full.', ref: { key: 'DISK_FULL', params: {} } });
+      return { id: server.id, guest: await login('Gus', 'gus-password-1') };
+    };
+    type Answer = { status: Record<string, unknown> };
+
+    it.each(['start', 'stop', 'restart'])('is not in the answer of %s for a guest, but for the owner', async (route) => {
+      const { id, guest } = await diagnosed();
+      // stop needs a server that runs
+      if (route === 'stop') await env.call('POST', `/api/servers/${id}/start`, undefined, owner);
+      const forGuest = await env.call<Answer>('POST', `/api/servers/${id}/${route}`, undefined, guest);
+      expect(forGuest.status).toBe(200);
+      expect(forGuest.body.status).toHaveProperty('state');
+      expect(forGuest.body.status).not.toHaveProperty('diagnosis');
+      await env.call('POST', `/api/servers/${id}/kill`, undefined, owner);
+      await env.waitState(id, 'offline');
+
+      if (route === 'stop') await env.call('POST', `/api/servers/${id}/start`, undefined, owner);
+      const forOwner = await env.call<Answer>('POST', `/api/servers/${id}/${route}`, undefined, owner);
+      expect(forOwner.body.status).toMatchObject({ diagnosis: { causes: [{ code: 'disk-full' }] } });
+    });
+
+    it('reaches a guest on no other way', async () => {
+      const { id, guest } = await diagnosed();
+      const list = await env.call('GET', '/api/guest/servers', undefined, guest);
+      expect(list.status).toBe(200);
+      expect(JSON.stringify(list.body)).not.toContain('diagnosis');
+      for (const [method, url] of [
+        ['GET', '/api/servers'],
+        ['GET', `/api/servers/${id}`],
+        ['GET', '/api/events'],
+        ['GET', `/api/servers/${id}/console`],
+        ['GET', `/api/servers/${id}/console/history`],
+        ['POST', `/api/servers/${id}/command`],
+        ['POST', `/api/servers/${id}/kill`],
+      ] as const) {
+        expect((await env.call(method, url, method === 'POST' ? {} : undefined, guest)).status, url).toBe(403);
+      }
+    });
+  });
 });
 
 describe('activity paging and write serialization', () => {

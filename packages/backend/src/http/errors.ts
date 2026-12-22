@@ -40,7 +40,7 @@ export function redactPortInUse(error: AppError, principal: Principal | null = n
     port === undefined
       ? 'The port is already used by another server. Please set a different port in the server properties.'
       : `Port ${port} is already used by another server. Please set a different port in the server properties.`;
-  return new AppError(error.statusCode, error.code, message, port === undefined ? undefined : { port });
+  return new AppError(error.statusCode, error.code, message, port === undefined ? undefined : { port }, port === undefined ? undefined : { port });
 }
 
 // The reference of an error: its code is the key, its params the dynamic parts

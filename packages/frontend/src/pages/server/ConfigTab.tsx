@@ -16,6 +16,7 @@ import { useQuery } from '../../lib/useQuery';
 import { useResetOnChange } from '../../lib/useResetOnChange';
 import { useLive } from '../../live/LiveProvider';
 import { DeleteServerSection } from './DeleteServerSection';
+import { SettingsPart } from './SettingsPart';
 import { JavaRuntimes } from './JavaRuntimes';
 import { MemoryPair } from '../../components/MemoryRange';
 import { ServerIconSection } from './ServerIconSection';
@@ -502,21 +503,31 @@ export function ConfigTab({ server, status }: { server: ServerView; status: Runt
       ) : properties.error !== null || view === undefined ? (
         <ErrorNotice error={properties.error ?? new Error(t.config.noData)} title={t.config.propertiesLoadFailed} action={<Button size="sm" onClick={properties.reload}>{t.common.retry}</Button>} />
       ) : (
-        <PropertiesSection
-          server={server}
-          view={view}
-          onSaved={(next, restartRequired) => {
-            properties.setData(next);
-            afterSave(restartRequired);
-          }}
-        />
+        <SettingsPart names={['port']}>
+          <PropertiesSection
+            server={server}
+            view={view}
+            onSaved={(next, restartRequired) => {
+              properties.setData(next);
+              afterSave(restartRequired);
+            }}
+          />
+        </SettingsPart>
       )}
       {system.error !== null ? <ErrorNotice error={system.error} title={t.config.systemDataMissing} action={<Button size="sm" onClick={system.reload}>{t.common.retry}</Button>} /> : null}
-      <JvmSection server={server} system={system.data} rescanning={rescanning} onRescan={rescan} onSaved={afterSave} />
+      <SettingsPart names={['memory', 'java']}>
+        <JvmSection server={server} system={system.data} rescanning={rescanning} onRescan={rescan} onSaved={afterSave} />
+      </SettingsPart>
       {system.data === undefined ? null : <JavaRuntimes server={server} system={system.data} serverNames={serverNames} onChanged={rescan} />}
-      <GeneralSection server={server} onSaved={() => void refresh()} />
-      <RuntimeSettingsSection server={server} />
-      <VersionChangeSection server={server} status={status} />
+      <SettingsPart names={['eula']}>
+        <GeneralSection server={server} onSaved={() => void refresh()} />
+      </SettingsPart>
+      <SettingsPart names={['limits']}>
+        <RuntimeSettingsSection server={server} />
+      </SettingsPart>
+      <SettingsPart names={['version']}>
+        <VersionChangeSection server={server} status={status} />
+      </SettingsPart>
       <ServerIconSection server={server} onSaved={afterSave} />
       <DeleteServerSection server={server} status={status} />
     </div>

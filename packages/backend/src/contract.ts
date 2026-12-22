@@ -88,6 +88,7 @@ export type { ErrorParamsMap, MessageKey, MessageParams, MessageParamsMap, Messa
 export type { InstallMode, LatestRelease, SystemUpdateState, UpdateHistoryEntry, UpdatePhase, UpdatePlan, UpdateProgress };
 export type { SelfUpdateResult } from './db/enums.js';
 export type { RestartSchedule };
+export type { Diagnosis, DiagnosisAction, DiagnosisActionCode, DiagnosisCause, DiagnosisCode, DiagnosisParams } from './diagnosis/types.js';
 export type { ConsoleStream, ServerState } from './process/types.js';
 export type { GameAvailability, GameDefinition, GameId, GamePort, HostPlatform, ModSourceInfo } from './games/types.js';
 export type * from './worldio/dto.js';

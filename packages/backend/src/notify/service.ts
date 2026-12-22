@@ -5,6 +5,7 @@ import type { NotificationEvent, NotificationFormat, NotificationLastResult, Not
 import type { Db } from '../db/client.js';
 import { servers } from '../db/schema.js';
 import type { AppEvent, EventBus } from '../events/bus.js';
+import { headlineOf } from '../diagnosis/headline.js';
 import { AppError } from '../http/errors.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import type { MessageParams } from '../messages.js';
@@ -661,7 +662,12 @@ export class NotifyService {
       case 'server.crashed': {
         const name = await this.serverName(event.serverId);
         const code = event.exitCode === null ? '' : ` (exit code ${event.exitCode})`;
-        return { event: 'crash', serverId: event.serverId, serverName: name, text: `Server "${name}" crashed${code}.` };
+        const text = `Server "${name}" crashed${code}.`;
+        const cause = event.diagnosis?.causes[0];
+        if (cause === undefined) return { event: 'crash', serverId: event.serverId, serverName: name, text };
+        // the line can hold the name of a mod from the log
+        const headline = headlineOf(cause);
+        return { event: 'crash', serverId: event.serverId, serverName: name, text: `${text}\n${headline}`, discordText: `${text}\n${escapeDiscordText(headline)}` };
       }
       case 'server.crash-restart': {
         if (event.attempt !== null) return null;

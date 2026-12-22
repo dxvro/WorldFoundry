@@ -6,6 +6,7 @@ import { CopyButton } from '../components/CopyButton';
 import { ActionBar, ActionFeedback, useServerActions } from '../components/ServerActions';
 import { CountTo, staggered, useFirstLoad } from '../components/motion';
 import { StatusChip, expectedState } from '../components/status';
+import { ServerProblems } from '../components/ServerProblems';
 import { StopAll } from '../components/StopAll';
 import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice } from '../components/ui';
 import { useGames } from '../games/GamesProvider';
@@ -268,6 +269,7 @@ export function Overview(): ReactNode {
             <Metric label={t.overview.metrics.running} value={running} style={staggered(load.first, 1)} />
             <Metric label={t.overview.metrics.players} value={players} style={staggered(load.first, 2)} />
           </dl>
+          <ServerProblems servers={servers} />
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <div ref={filters} role="group" aria-label={t.overview.filters.label} className="tabs">

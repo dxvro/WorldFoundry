@@ -1,6 +1,7 @@
 import type {} from 'fastify';
 import type { Member } from '../auth/users.js';
 import type { AuthRole } from '../contract.js';
+import type { RuntimeStatus } from '../process/types.js';
 
 // Who is behind a request. The owner signs in with the password or AUTH_TOKEN; friends either share the guest password
 // or have an account of their own (kind 'member') with the role operator or guest.
@@ -100,6 +101,13 @@ export function permits(principal: Principal, method: string, routeUrl: string):
 // whether a principal may see a server
 export const seesServer = (principal: Principal | null, serverId: string): boolean =>
   principal !== null && (principal.servers === null || principal.servers.includes(serverId));
+
+// The status of a server as this principal may see it: the diagnosis names mods, files and limits, which a guest does not get
+export function statusFor(principal: Principal | null, status: RuntimeStatus): RuntimeStatus {
+  if (principal?.role !== 'guest') return status;
+  const { diagnosis: _hidden, ...rest } = status;
+  return rest;
+}
 
 export function actorOf(principal: Principal | null): { actorKind: 'owner' | 'guest' | 'member' | 'anonymous'; actorName: string | null } {
   if (principal === null) return { actorKind: 'anonymous', actorName: null };

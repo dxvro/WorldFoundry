@@ -1,3 +1,4 @@
+import type { Diagnoses } from '../diagnosis/service.js';
 import { AppError, errorMsg } from '../http/errors.js';
 import type { Logger } from '../lib/logger.js';
 import { msg } from '../messages.js';
@@ -19,6 +20,7 @@ function startError(error: unknown): AppError {
 export interface ServerLauncherOptions {
   output: InstanceOutput;
   limits: LimitControl;
+  diagnoses: Diagnoses;
   spawner: ProcessSpawner;
   logger: Logger;
   // how long the output of an ended process is waited for
@@ -62,7 +64,9 @@ export class ServerLauncher {
     instance.child = null;
     instance.finalized = true;
     this.options.output.pushSystem(instance, failure);
-    this.options.output.update(instance, { state: 'crashed', pid: null, ...statusMessage(failure), exitCode: null });
+    const diagnosis = this.options.diagnoses.ofStartFailure(instance, failure.ref);
+    this.options.diagnoses.keep(instance.serverId, diagnosis);
+    this.options.output.update(instance, { state: 'crashed', pid: null, ...statusMessage(failure), exitCode: null, diagnosis });
     instance.settle();
   }
 

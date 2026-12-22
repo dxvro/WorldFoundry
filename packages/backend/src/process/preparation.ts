@@ -1,3 +1,4 @@
+import type { Diagnoses } from '../diagnosis/service.js';
 import type { PreparationTask } from '../games/types.js';
 import { AppError, errorMsg } from '../http/errors.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
@@ -10,6 +11,7 @@ const PROGRESS_STATUS_INTERVAL_MS = 500;
 
 export interface PreparationsOptions {
   output: InstanceOutput;
+  diagnoses: Diagnoses;
   lock: KeyedLock;
   logger: Logger;
   // the normal start, once the preparation is done; runs under the lock of the server
@@ -72,7 +74,9 @@ export class Preparations {
   private fail(instance: Instance, failure: Msg): void {
     instance.preparation = null;
     this.options.output.pushSystem(instance, msg('START_FAILED_REASON', { reason: failure }));
-    this.options.output.update(instance, { state: 'crashed', pid: null, exitCode: null, ...statusMessage(failure), cpuPercent: null, rssBytes: null });
+    const diagnosis = this.options.diagnoses.ofStartFailure(instance, failure.ref);
+    this.options.diagnoses.keep(instance.serverId, diagnosis);
+    this.options.output.update(instance, { state: 'crashed', pid: null, exitCode: null, ...statusMessage(failure), cpuPercent: null, rssBytes: null, diagnosis });
     instance.settle();
   }
 

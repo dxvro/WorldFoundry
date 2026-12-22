@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n';
 import { serversApi } from '../../lib/endpoints';
 import type { RuntimeStatus, ServerView } from '../../lib/types';
 import { DeleteServerSection } from './DeleteServerSection';
+import { SettingsPart } from './SettingsPart';
 import { GameUpdateSection } from './GameUpdateSection';
 
 export function SatisfactorySettingsTab({ server, status }: { server: ServerView; status: RuntimeStatus }): ReactNode {
@@ -64,8 +65,12 @@ export function SatisfactorySettingsTab({ server, status }: { server: ServerView
           </Button>
         </div>
       </Section>
-      <GameUpdateSection server={server} status={status} />
-      <RuntimeSettingsSection server={server} />
+      <SettingsPart names={['version']}>
+        <GameUpdateSection server={server} status={status} />
+      </SettingsPart>
+      <SettingsPart names={['limits']}>
+        <RuntimeSettingsSection server={server} />
+      </SettingsPart>
       <DeleteServerSection server={server} status={status} />
     </div>
   );

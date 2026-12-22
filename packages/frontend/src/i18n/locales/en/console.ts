@@ -10,7 +10,6 @@ export const console = {
     lastLinesLabel: 'Last lines before the crash',
     restarting: (seconds: number, attempt: number, max: number) => `It starts again automatically in ${seconds} seconds (attempt ${attempt} of ${max}).`,
     cancelRestart: 'Cancel restart',
-    openReport: 'Open the crash report',
     gaveUp: (max: number) => `It crashed ${max} times in a row and is not started again automatically.`,
   },
   connection: {

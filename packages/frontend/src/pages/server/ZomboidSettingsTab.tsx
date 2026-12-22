@@ -8,6 +8,7 @@ import { useI18n } from '../../i18n';
 import { serversApi, systemApi } from '../../lib/endpoints';
 import type { RuntimeStatus, ServerView } from '../../lib/types';
 import { DeleteServerSection } from './DeleteServerSection';
+import { SettingsPart } from './SettingsPart';
 import { GameUpdateSection } from './GameUpdateSection';
 import { useQuery } from '../../lib/useQuery';
 
@@ -80,19 +81,25 @@ export function ZomboidSettingsTab({ server, status }: { server: ServerView; sta
           </Row>
         </dl>
       </Section>
-      <Section title={z.memoryTitle}>
-        <div className="space-y-4">
-          <MemoryRange label={t.zomboid.memory} value={Math.min(memory, max)} min={1024} max={max} step={512} onChange={(value) => setMemory(value)} />
-          <Toggle checked={autoStart} onChange={setAutoStart} label={z.autostart} description={z.autostartHint} />
-          {error === null ? null : <ErrorNotice error={error} />}
-          {saved ? <Notice tone="success">{z.saved}</Notice> : null}
-          <Button variant="primary" icon={Save} loading={busy} onClick={() => void save()}>
-            {z.save}
-          </Button>
-        </div>
-      </Section>
-      <GameUpdateSection server={server} status={status} />
-      <RuntimeSettingsSection server={server} />
+      <SettingsPart names={['memory']}>
+        <Section title={z.memoryTitle}>
+          <div className="space-y-4">
+            <MemoryRange label={t.zomboid.memory} value={Math.min(memory, max)} min={1024} max={max} step={512} onChange={(value) => setMemory(value)} />
+            <Toggle checked={autoStart} onChange={setAutoStart} label={z.autostart} description={z.autostartHint} />
+            {error === null ? null : <ErrorNotice error={error} />}
+            {saved ? <Notice tone="success">{z.saved}</Notice> : null}
+            <Button variant="primary" icon={Save} loading={busy} onClick={() => void save()}>
+              {z.save}
+            </Button>
+          </div>
+        </Section>
+      </SettingsPart>
+      <SettingsPart names={['version']}>
+        <GameUpdateSection server={server} status={status} />
+      </SettingsPart>
+      <SettingsPart names={['limits']}>
+        <RuntimeSettingsSection server={server} />
+      </SettingsPart>
       <DeleteServerSection server={server} status={status} />
     </div>
   );

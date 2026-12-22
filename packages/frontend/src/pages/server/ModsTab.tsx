@@ -40,6 +40,10 @@ export function matchesSearch(mod: Pick<ModView, 'name' | 'fileName'>, query: st
   return terms.every((term) => haystack.includes(term));
 }
 
+// The mod a link leads to (?mod=<name>&mod=<id>): the first one that is in the list, or none
+const linkedMod = (mods: readonly ModView[]): string =>
+  new URLSearchParams(window.location.search).getAll('mod').find((entry) => entry.trim() !== '' && mods.some((mod) => matchesSearch(mod, entry))) ?? '';
+
 const STATUS_CHIP: Record<UpdateResult['status'], string> = { success: 'chip-ok', failed: 'chip-bad', rolled_back: 'chip-warn' };
 
 interface RowProps {
@@ -140,7 +144,8 @@ export function ModsTab({ server, status }: { server: ServerView; status: Runtim
   const removal = useModRemoval(server.id, list.reload);
   const switcher = useModToggle(server.id, list.reload);
   const [filter, setFilter] = useState<ModFilter>('all');
-  const [search, setSearch] = useState('');
+  // null: nothing typed yet, a link can choose the mod
+  const [typed, setSearch] = useState<string | null>(null);
   const [backupVersion, setBackupVersion] = useState(0);
 
   const [busy, setBusy] = useState<'scan' | 'check' | 'apply' | null>(null);
@@ -159,6 +164,7 @@ export function ModsTab({ server, status }: { server: ServerView; status: Runtim
     [updates, selected],
   );
   const mods = useMemo(() => list.data ?? [], [list.data]);
+  const search = typed ?? linkedMod(mods);
   const shown = useMemo(() => mods.filter((mod) => matchesFilter(mod, filter) && matchesSearch(mod, search)), [mods, filter, search]);
   const disabledCount = mods.filter((mod) => !mod.enabled).length;
   const direct = shown.filter((mod) => mod.source === 'modrinth' && !mod.isDependency);

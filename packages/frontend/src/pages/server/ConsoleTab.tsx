@@ -10,6 +10,7 @@ import { CommandError } from '../../console/session';
 import { useConsole } from '../../console/useConsole';
 import { errorMessage, renderRef, useI18n } from '../../i18n';
 import { copyText } from '../../lib/clipboard';
+import { hasProblem } from '../../lib/diagnosis';
 import { formatClock } from '../../lib/format';
 import { useRouter } from '../../lib/router';
 import type { ConsoleStream, RuntimeStatus, ServerView } from '../../lib/types';
@@ -245,7 +246,7 @@ function LiveConsole({ server, status, visible }: { server: ServerView; status: 
 
   return (
     <div className="space-y-3">
-      {status.state === 'crashed' ? <CrashPanel serverId={server.id} status={status} lastLines={crashLines} restart={crash?.restart} /> : null}
+      {hasProblem(status) ? <CrashPanel server={server} status={status} lastLines={crashLines} restart={crash?.restart} /> : null}
       {connectionText === null ? null : <Notice tone="warn">{connectionText}</Notice>}
 
       <div className="flex flex-wrap items-center gap-2">

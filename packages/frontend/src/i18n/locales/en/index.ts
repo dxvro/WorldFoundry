@@ -6,6 +6,7 @@ import { system } from './system';
 import { overview } from './overview';
 import { server } from './server';
 import { console } from './console';
+import { diagnosis } from './diagnosis';
 import { config } from './config';
 import { mods } from './mods';
 import { store } from './store';
@@ -46,6 +47,7 @@ export const en = {
   overview,
   server,
   console,
+  diagnosis,
   config,
   mods,
   store,

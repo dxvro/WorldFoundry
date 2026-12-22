@@ -9,6 +9,7 @@ export interface ReadinessOptions {
   intervalMs: number;
   // a server that does not report as started for this long gets a note
   warningMs: number;
+  onOnline: (instance: Instance) => void;
 }
 
 // The way from "starting" to "online"
@@ -19,7 +20,8 @@ export class ReadinessWatch {
     if (instance.status.state !== 'starting') return;
     instance.wasOnline = true;
     instance.clearTimer('warnTimer');
-    this.options.output.update(instance, { state: 'online', ...statusMessage(null) });
+    this.options.output.update(instance, { state: 'online', ...statusMessage(null), diagnosis: null });
+    this.options.onOnline(instance);
     this.options.players.poll(instance);
   }
 

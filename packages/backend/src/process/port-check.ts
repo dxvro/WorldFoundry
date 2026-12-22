@@ -26,11 +26,10 @@ export async function assertPortFree(serverId: string, port: number, instances: 
       'PORT_IN_USE',
       `Port ${port} is already in use by another program. Please quit the program or set a different port in the server properties.`,
       { port },
+      { port },
     );
   }
   if (state === 'denied') {
-    throw new AppError(409, 'PORT_IN_USE', `Listening on port ${port} is not allowed (missing permission). Please choose a different port.`, {
-      port,
-    });
+    throw new AppError(409, 'PORT_IN_USE', `Listening on port ${port} is not allowed (missing permission). Please choose a different port.`, { port }, { port, reason: 'denied' });
   }
 }

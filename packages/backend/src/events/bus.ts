@@ -1,4 +1,5 @@
 import type { BackupKind, BackupStatus, InstallState } from '../db/enums.js';
+import type { Diagnosis } from '../diagnosis/types.js';
 import type { MessageRef } from '../messages.js';
 import type { RuntimeStatus } from '../process/types.js';
 import type { SystemUpdateState } from '../update/types.js';
@@ -7,7 +8,7 @@ export type AppEvent =
   | { type: 'server.status'; serverId: string; status: RuntimeStatus }
   | { type: 'server.metrics'; serverId: string; cpuPercent: number | null; rssBytes: number | null }
   | { type: 'server.changed'; serverId: string; reason: 'created' | 'updated' | 'deleted' }
-  | { type: 'server.crashed'; serverId: string; exitCode: number | null; lastLines: string[]; lastLinesRefs: Array<MessageRef | null> }
+  | { type: 'server.crashed'; serverId: string; exitCode: number | null; lastLines: string[]; lastLinesRefs: Array<MessageRef | null>; diagnosis?: Diagnosis }
   // the server stopped normally (by a person, a schedule or an idle stop; not during application shutdown)
   | { type: 'server.stopped'; serverId: string; exitCode: number | null }
   // after a crash: a restart is due in delaySeconds (attempt 1, 2, ...), or, with attempt null, the server crashed too

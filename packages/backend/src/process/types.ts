@@ -1,4 +1,5 @@
 // 'preparing' is the phase before the process exists: a missing Java runtime is being installed
+import type { Diagnosis } from '../diagnosis/types.js';
 import type { MessageRef } from '../messages.js';
 
 export const SERVER_STATES = ['offline', 'preparing', 'starting', 'online', 'stopping', 'crashed'] as const;
@@ -18,6 +19,8 @@ export interface RuntimeStatus {
   rssBytes: number | null;
   // players online when the game reports a number but no names (Satisfactory); null when unknown
   playerCount?: number | null;
+  // why the last run crashed or could not start; kept until the server is online again (also after a restart of WorldFoundry)
+  diagnosis?: Diagnosis | null;
 }
 
 export type ConsoleStream = 'stdout' | 'stderr' | 'system' | 'input';

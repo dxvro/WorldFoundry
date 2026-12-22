@@ -223,6 +223,28 @@ Project Zomboid, Satisfactory and ARK use the same export routes (`mods` is igno
 
 `PATCH /api/servers/:id` with `{ restartOnCrash: true | false }` (on by default). A server that exits unexpectedly is started again after 10, 30 and 60 seconds; when it crashes a fourth time within 30 minutes it stays down. Each step is a console line and the event `server.crash-restart` (`attempt` 1 to `max`, or `null` when it gave up; `delaySeconds`). `POST /api/servers/:id/stop` while a restart is pending cancels it. A server that could not be started at all (a missing Java runtime, a port in use) is not restarted.
 
+## What is wrong?
+
+After a crash or a start that failed, `status.diagnosis` says why; the event `server.crashed` carries the same object. It is `null` or absent without a problem, stays until the server is online again, and is known again after a restart of WorldFoundry.
+
+```json
+{
+  "at": 1766400000000,
+  "startedAt": 1766399900000,
+  "exitCode": 1,
+  "signal": null,
+  "phase": "start",
+  "causes": [{ "code": "port-in-use", "params": { "port": 25565 }, "confidence": "sure", "action": { "code": "change-port", "target": null } }]
+}
+```
+
+- `startedAt` is `null` when no process was created. `phase` is `running` when the server had been online.
+- `causes` holds at most three entries, best first. An empty list means that the reason was not recognised. `confidence` is `sure` or `likely`.
+- `code`, `params` and `action.code` are fixed codes for the interface to word, never finished text (the lists are in `packages/backend/src/diagnosis/types.ts`). `action.target` is the id of a mod or `null`. An action only names a place in the interface; it changes nothing.
+- `params` can hold names of mods and files from the log. They are shortened and hold no control characters, paths or addresses, but they are untrusted text.
+
+The rules look only at what the server itself printed in this run (the last 500 lines) and at the crash report it names. A guest does not get the diagnosis.
+
 ## Planned restarts
 
 `PATCH /api/servers/:id` with `{ restartSchedule: { times: ["04:00", "16:00"], timeZone: "Europe/Berlin", warnMinutes: 5 } }` or `{ restartSchedule: null }` (off). A server that is online at one of the times is restarted; a server that is stopped stays stopped, and a time missed while WorldFoundry was not running is not caught up. `warnMinutes` (0 to 60) before the restart and once more one minute before, the players are told in the game (Minecraft and Terraria `say`, ARK `ServerChat`, Palworld `broadcast`, 7 Days to Die `say`, Project Zomboid `servermsg`; Valheim, Satisfactory and V Rising have no such command, so only the console shows it). The server answers `restartSchedule` and `nextRestartAt`.
@@ -241,7 +263,7 @@ Owner only. Up to 10 webhook targets (Discord, ntfy or plain JSON), each with it
 - `DELETE /api/system/notifications/targets/:targetId` → `204` (`404 NOTIFY_TARGET_NOT_FOUND`), dropping its queue.
 - `POST /api/system/notifications/targets/:targetId/test` sends one test message immediately and updates `lastResult` (`404 NOTIFY_TARGET_NOT_FOUND`, `502 NOTIFY_FAILED` with the reason, never the URL).
 
-Events: `crash`, `crashGaveUp`, `backupFailed`, `backupCopyFailed`, `backupBroken` (a check found a broken backup), `diskLow` (less than 5 % or 5 GB free, once per crossing), `loginBlocked` (five failed sign-ins), `update` (new release or failed update), `modUpdates` (once per new list), plus optional activity events (off by default and for migrated targets): `serverStarted`, `serverStopped` (stops by a person, schedule or idle stop; not during application shutdown), `playerJoined`, `playerLeft`. Player joins and leaves on one server within 30 seconds are bundled into one message, with untrusted names sanitized and escaped for Discord (`allowed_mentions: { parse: [] }`). Alert events for the same server are sent at most once a minute; server restrictions filter server-scoped events.
+Events: `crash`, `crashGaveUp`, `backupFailed`, `backupCopyFailed`, `backupBroken` (a check found a broken backup), `diskLow` (less than 5 % or 5 GB free, once per crossing), `loginBlocked` (five failed sign-ins), `update` (new release or failed update), `modUpdates` (once per new list), plus optional activity events (off by default and for migrated targets): `serverStarted`, `serverStopped` (stops by a person, schedule or idle stop; not during application shutdown), `playerJoined`, `playerLeft`. Player joins and leaves on one server within 30 seconds are bundled into one message, with untrusted names sanitized and escaped for Discord (`allowed_mentions: { parse: [] }`). A `crash` message has a second line with the most likely cause when one was recognised. Alert events for the same server are sent at most once a minute; server restrictions filter server-scoped events.
 
 Deliveries forbid redirects (`redirect: "error"`) and time out after 10 seconds. Network errors, timeouts, `429` and `5xx` responses are retried at most 3 more times (after 10 s, 1 min, 5 min, respecting `Retry-After` up to 10 min); other `4xx` responses are not retried. `lastResult` reports `{ at, ok, error }` for the last attempt without the URL. Addresses are stored encrypted in the database and never written to logs.
 

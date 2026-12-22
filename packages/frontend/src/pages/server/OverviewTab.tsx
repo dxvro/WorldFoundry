@@ -4,6 +4,7 @@ import { Notice } from '../../components/ui';
 import { useGames } from '../../games/GamesProvider';
 import { GAME_UI, preloadServerTab } from '../../games/ui';
 import { renderOptionalRef, useI18n } from '../../i18n';
+import { hasProblem } from '../../lib/diagnosis';
 import { backupsApi, consoleApi, systemApi } from '../../lib/endpoints';
 import { formatBytes, formatDateTime, formatDuration, formatMb } from '../../lib/format';
 import { serverMemoryLimit } from '../../lib/limits';
@@ -88,7 +89,7 @@ export function OverviewTab({ server, status, modsTab }: { server: ServerView; s
 
   return (
     <div className="space-y-5">
-      {status.state === 'crashed' ? <CrashPanel serverId={server.id} status={status} lastLines={crash?.lastLines ?? []} restart={crash?.restart} /> : null}
+      {hasProblem(status) ? <CrashPanel server={server} status={status} lastLines={crash?.lastLines ?? []} restart={crash?.restart} /> : null}
       {failed?.status === 'failed' ? (
         <Notice
           tone="error"

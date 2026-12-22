@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NotificationTargetView } from '../src/contract.js';
+import type { Diagnosis } from '../src/diagnosis/types.js';
 import { appSettings, servers } from '../src/db/schema.js';
 import { EventBus } from '../src/events/bus.js';
 import {
@@ -409,6 +410,26 @@ describe('alert delivery and server filter', () => {
     expect(events.map((entry) => entry.event).sort()).toEqual(['backupCopyFailed', 'crash', 'crashGaveUp', 'diskLow', 'loginBlocked', 'modUpdates']);
     expect(events.find((entry) => entry.event === 'crash')?.text).toBe('Server "Survival" crashed (exit code 1).');
     expect(events.find((entry) => entry.event === 'modUpdates')?.text).toBe('2 mod update(s) for "Survival": Sodium, Lithium. They can be installed on the Mods page.');
+  });
+
+  it('adds what was wrong as a second line of a crash, with the name of a mod kept harmless in Discord', async () => {
+    const { env: e, sent } = await setupEnv();
+    const server = await e.addServer({ name: 'Survival' });
+    for (const format of ['json', 'discord']) await e.call('POST', '/api/system/notifications/targets', { name: format, format, url: `https://hooks.example/${format}` });
+    const diagnosis: Diagnosis = {
+      at: 2,
+      startedAt: 1,
+      exitCode: 1,
+      signal: null,
+      phase: 'running',
+      causes: [{ code: 'mod-crashed', params: { mod: '**Bold** @everyone' }, confidence: 'likely', action: { code: 'open-mods', target: 'bold' } }],
+    };
+    e.services.bus.emit({ type: 'server.crashed', serverId: server.id, exitCode: 1, lastLines: [], lastLinesRefs: [], diagnosis });
+    await waitFor(() => sent.length >= 2 || undefined);
+    const body = (format: string): { text: string; content: string } => JSON.parse(sent.find((entry) => entry.url.endsWith(format))?.body ?? '{}') as { text: string; content: string };
+    expect(body('json').text).toBe('Server "Survival" crashed (exit code 1).\nProbably: The mod "**Bold** @everyone" failed.');
+    expect(body('discord').content).toBe(`Server "Survival" crashed (exit code 1).\n${escapeDiscordText('Probably: The mod "**Bold** @everyone" failed.')}`);
+    expect(body('discord').content).not.toContain('**Bold**');
   });
 
   it('filters by server and never turns a restriction into "all" when its server is deleted', async () => {

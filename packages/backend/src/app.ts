@@ -177,6 +177,10 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     await recover('Incomplete Java runtimes were removed', () => services.java.cleanup());
     await recover('Interrupted backups were marked as failed', () => services.backups.recoverInterrupted());
     await recover('Worlds of interrupted resets were put back', () => services.worldResets.recoverInterrupted());
+    await recover('Diagnoses of crashed servers were read', async () => {
+      await services.manager.restoreDiagnoses();
+      return 0;
+    });
     await services.auth.refresh();
     await services.tailscale.load();
     await recover('Old activity entries were removed', () => services.activity.prune());

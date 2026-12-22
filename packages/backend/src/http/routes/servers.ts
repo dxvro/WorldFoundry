@@ -13,7 +13,7 @@ import { MAX_ICON_BYTES } from '../../servers/icon.js';
 import { CloneServerSchema } from '../../servers/clone.js';
 import { VersionChangeSchema, VersionPreviewQuerySchema } from '../../servers/version-change.js';
 import { AppError } from '../errors.js';
-import { seesServer, type Principal } from '../permissions.js';
+import { seesServer, statusFor, type Principal } from '../permissions.js';
 
 const serverParams = z.object({ serverId: z.string().min(1).max(100) });
 const deleteQuery = z.object({ confirm: z.enum(['true', 'false']).default('false'), backups: z.enum(['delete', 'keep']).optional() });
@@ -162,23 +162,23 @@ export function registerServerRoutes(app: FastifyInstance, { services, config }:
   app.post('/api/servers/:serverId/start', async (request) => {
     const { serverId } = serverParams.parse(request.params);
     const result = await manager.start(serverId);
-    return { status: result.status, warnings: result.warnings, warningRefs: result.warningRefs };
+    return { status: statusFor(request.principal, result.status), warnings: result.warnings, warningRefs: result.warningRefs };
   });
 
   app.post('/api/servers/:serverId/stop', async (request) => {
     const { serverId } = serverParams.parse(request.params);
-    return { status: await manager.stop(serverId) };
+    return { status: statusFor(request.principal, await manager.stop(serverId)) };
   });
 
   app.post('/api/servers/:serverId/restart', async (request) => {
     const { serverId } = serverParams.parse(request.params);
     const result = await manager.restart(serverId);
-    return { status: result.status, warnings: result.warnings, warningRefs: result.warningRefs };
+    return { status: statusFor(request.principal, result.status), warnings: result.warnings, warningRefs: result.warningRefs };
   });
 
   app.post('/api/servers/:serverId/kill', async (request) => {
     const { serverId } = serverParams.parse(request.params);
-    return { status: await manager.kill(serverId) };
+    return { status: statusFor(request.principal, await manager.kill(serverId)) };
   });
 
   app.post('/api/servers/:serverId/command', async (request) => {

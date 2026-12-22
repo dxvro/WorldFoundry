@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import path from 'node:path';
 import type { Db } from '../db/client.js';
 import { servers, type Server } from '../db/schema.js';
+import { Diagnoses } from '../diagnosis/service.js';
 import type { EventBus } from '../events/bus.js';
 import { AppError } from '../http/errors.js';
 import { msg, refsOf, textsOf, type MessageRef, type Text } from '../messages.js';
@@ -87,6 +88,7 @@ export class ProcessManager implements ServerRuntimeGuard {
   private readonly stopper: ServerStopper;
   private readonly console: ServerConsole;
   private readonly crashRestarter: CrashRestarter;
+  private readonly diagnoses: Diagnoses;
   private readonly probe: PortProbe;
   private shuttingDown = false;
   private startGuard: (() => AppError | null) | null = null;
@@ -98,6 +100,8 @@ export class ProcessManager implements ServerRuntimeGuard {
     const logger = this.logger;
     const output = new InstanceOutput(bus, logger);
     this.output = output;
+    const diagnoses = new Diagnoses(options.db, logger);
+    this.diagnoses = diagnoses;
     this.limits = new LimitControl(options.limiter ?? new NoLimiter(), output, logger);
     this.players = new PlayerTracker({
       output,
@@ -110,14 +114,16 @@ export class ProcessManager implements ServerRuntimeGuard {
       players: this.players,
       intervalMs: options.readinessIntervalMs ?? 2_000,
       warningMs: options.startWarningMs ?? 5 * 60_000,
+      onOnline: (instance) => diagnoses.keep(instance.serverId, null),
     });
-    this.preparations = new Preparations({ output, lock, logger, startPrepared: (serverId, preparation) => this.startLocked(serverId, preparation) });
+    this.preparations = new Preparations({ output, diagnoses, lock, logger, startPrepared: (serverId, preparation) => this.startLocked(serverId, preparation) });
     const isShuttingDown = (): boolean => this.shuttingDown;
     const exits = new ExitHandler({
       db: options.db,
       bus,
       output,
       limits: this.limits,
+      diagnoses,
       logger,
       isShuttingDown,
       onSettled: (instance, crashed) => {
@@ -128,6 +134,7 @@ export class ProcessManager implements ServerRuntimeGuard {
     this.launcher = new ServerLauncher({
       output,
       limits: this.limits,
+      diagnoses,
       spawner,
       logger,
       closeGraceMs: options.closeGraceMs ?? 1500,
@@ -211,6 +218,15 @@ export class ProcessManager implements ServerRuntimeGuard {
     const instance = this.instances.get(serverId);
     if (instance !== undefined) this.crashRestarter.cancel(instance);
     if (instance !== undefined && !instance.active) this.instances.delete(serverId);
+    this.diagnoses.keep(serverId, null);
+  }
+
+  // After a restart of WorldFoundry: what was wrong with the servers that have not been online since
+  async restoreDiagnoses(): Promise<void> {
+    for (const [serverId, diagnosis] of await this.diagnoses.load()) {
+      const instance = this.instanceOf(serverId);
+      if (!instance.active) this.output.update(instance, { diagnosis });
+    }
   }
 
   // ---- lifecycle ---------------------------------------------------------------------------
@@ -279,6 +295,7 @@ export class ProcessManager implements ServerRuntimeGuard {
       await Promise.race([Promise.all(leftovers.map((instance) => instance.waitForExit())), delay(5000)]);
     }
     this.sampler.stop();
+    await this.diagnoses.settled();
   }
 
   // ---- start -------------------------------------------------------------------------------
@@ -396,7 +413,9 @@ export class ProcessManager implements ServerRuntimeGuard {
     if (instance.active) return;
     const failure = typeof reason === 'string' ? { text: reason, ref: null } : reason;
     this.output.pushSystem(instance, failure.ref === null ? `The server could not be started: ${failure.text}` : msg('START_FAILED_REASON', { reason: failure }));
-    this.output.update(instance, { state: 'crashed', pid: null, exitCode: null, ...statusMessage(reason) });
+    const diagnosis = this.diagnoses.ofStartFailure(instance, failure.ref);
+    this.diagnoses.keep(serverId, diagnosis);
+    this.output.update(instance, { state: 'crashed', pid: null, exitCode: null, ...statusMessage(reason), diagnosis });
   }
 
   announce(serverId: string, text: Text): void {

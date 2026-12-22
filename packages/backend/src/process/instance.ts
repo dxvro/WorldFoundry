@@ -46,6 +46,8 @@ export class Instance {
   readonly listeners = new Set<ConsoleListener>();
   readonly waiters: Array<() => void> = [];
   seq = 0;
+  // the last line before the current run
+  firstSeq = 0;
   reservedPort: number | null = null;
   child: ServerProcess | null = null;
   expectedExit = false;
@@ -74,7 +76,7 @@ export class Instance {
     };
   }
 
-  // back to the state before a start; what the console showed and the crashes stay
+  // back to the state before a start; what the console showed, the crashes and their diagnosis stay
   reset(port: number | null): void {
     this.players.clear();
     this.playerCount = null;
@@ -84,7 +86,8 @@ export class Instance {
     this.wasOnline = false;
     this.finalized = false;
     this.child = null;
-    this.status = { ...offlineStatus(), port };
+    this.firstSeq = this.seq;
+    this.status = { ...offlineStatus(), port, diagnosis: this.status.diagnosis ?? null };
   }
 
   clearTimer(name: 'stopTimer' | 'warnTimer' | 'closeTimer'): void {
