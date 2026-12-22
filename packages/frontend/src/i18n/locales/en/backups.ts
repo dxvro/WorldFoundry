@@ -19,6 +19,19 @@ export const backups = {
     restore: 'Restore',
     editNote: 'Edit note',
     delete: 'Delete',
+    check: 'Check',
+    checkLabel: (date: string) => `Check backup from ${date}`,
+    checkTitle: 'Unpack this backup into a folder of its own and see whether it can be restored. The world of the server is not touched.',
+    checkStates: {
+      running: 'Checking …',
+      waiting: 'Waiting to be checked',
+      none: 'Not checked',
+      ok: 'Checked, fine',
+      broken: (reason: string) => `Broken: ${reason}`,
+      failed: (reason: string) => `Could not be checked: ${reason}`,
+    },
+    checkedAt: (date: string) => `Checked on ${date}`,
+    brokenHint: 'Do not rely on this backup: please make a new one.',
     offsite: { pending: 'Copy pending', copied: 'Copied', failed: 'Copy failed' },
     offsiteFailed: (reason: string) => `The copy to the backup target failed: ${reason}`,
   },
@@ -55,6 +68,15 @@ export const backups = {
     databaseFolder: (dir: string) => `Kept 7 days in ${dir}`,
     databaseNow: 'Save now',
     invalid: 'Please enter a whole number from 1 to 365.',
+  },
+  // System > Backups and notifications: trying backups out
+  check: {
+    title: 'Checking backups',
+    description: 'A check unpacks a backup into a folder of its own and looks whether it can be restored. The backup and the world of the server are not changed.',
+    toggle: 'Check scheduled backups',
+    toggleHint: 'Every scheduled backup is checked after it was made. This needs free space for the unpacked world for a short time. Any backup can also be checked by hand.',
+    brokenHint: 'A broken backup is reported as a notification, and it is the first to go when old automatic backups are deleted.',
+    saved: 'Saved.',
   },
   // bringing copies back from the backup target
   copies: {
@@ -102,9 +124,9 @@ export const backups = {
     timesHint: (zone: string) => `Times in ${zone}. A backup missed while WorldFoundry was not running is made once when it starts again.`,
     timesInvalid: 'Please enter every time as hours and minutes, for example 03:00.',
     keep: 'Automatic backups to keep',
-    keepHint: 'After each automatic backup, the oldest ones beyond this number are deleted.',
+    keepHint: 'After each automatic backup, the oldest ones beyond this number are deleted, broken ones first. While scheduled backups are checked, the last one found fine stays until a newer one is fine.',
     keepOne: 'Only the newest automatic backup is kept. If the disk has no room for a second one, the old backup is deleted just before the new one is made, so there is no backup for a few minutes.',
-    keepLowered: (count: number) => `Saving deletes the ${count === 1 ? 'oldest automatic backup' : `${count} oldest automatic backups`} right away.`,
+    keepLowered: (count: number) => `Saving deletes up to ${count === 1 ? '1 automatic backup' : `${count} automatic backups`} right away, broken ones first, then the oldest.`,
     keepInvalid: 'Please enter a number from 1 to 100.',
     includeConfig: 'Include configuration files',
     includeConfigHint: 'server.properties, ops.json, whitelist.json, banned-*.json, bukkit/spigot/paper.yml and the config and defaultconfigs folders.',
@@ -150,6 +172,7 @@ export const backups = {
     emptyTitle: 'No backups yet',
     emptyBody: 'Create one now, or set a schedule below.',
     label: 'List of backups',
+    checkFailed: 'The backup was not checked',
   },
   restoreDialog: {
     title: 'Restore backup?',
@@ -158,6 +181,8 @@ export const backups = {
     notice: (date: string, withConfig: boolean) =>
       `The state from ${date} replaces the current world${withConfig ? ' and the backed-up configuration files' : ''}. A safety backup of the current state is created automatically first; if anything fails, the old world is kept.`,
     serverRunning: 'The server is running. It must be stopped before restoring.',
+    brokenTitle: 'This backup is broken',
+    broken: (reason: string) => `The last check found: ${reason} Restoring it can fail or bring back a damaged world. Choose another backup if you can.`,
   },
   deleteDialog: {
     title: 'Delete backup?',

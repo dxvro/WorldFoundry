@@ -67,7 +67,11 @@ export class BackupWriter {
 
   // Writes the archive for a row that is already recorded. Never leaves a half-written file behind and always
   // sends save-on again after a save-off, whatever happened in between.
-  async write(row: Backup, source?: BackupLayout): Promise<Backup> {
+  write(row: Backup, source?: BackupLayout): Promise<Backup> {
+    return this.options.jobs.whileWriting(() => this.writeRow(row, source));
+  }
+
+  private async writeRow(row: Backup, source?: BackupLayout): Promise<Backup> {
     const { manager, paths, records, logger } = this.options;
     const server = await records.server(row.serverId);
     const layout = source ?? (await this.options.layouts.describe(server));

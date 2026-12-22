@@ -12,6 +12,8 @@ export interface BackupSlot {
 export class BackupJobs {
   private readonly jobs = new Map<string, Promise<void>>();
   private readonly restoring = new Set<string>();
+  // archives being written, also those that take no place above (safety copies)
+  private writing = 0;
   private readonly abort = new AbortController();
 
   get stopping(): boolean {
@@ -29,6 +31,20 @@ export class BackupJobs {
 
   isBusy(serverId: string): boolean {
     return this.jobs.has(serverId) || this.restoring.has(serverId);
+  }
+
+  // whether a backup or restore of any server is under way
+  get anyBusy(): boolean {
+    return this.jobs.size > 0 || this.restoring.size > 0 || this.writing > 0;
+  }
+
+  async whileWriting<T>(write: () => Promise<T>): Promise<T> {
+    this.writing++;
+    try {
+      return await write();
+    } finally {
+      this.writing--;
+    }
   }
 
   // until the backup of the server has ended

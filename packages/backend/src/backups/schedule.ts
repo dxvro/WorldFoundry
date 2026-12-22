@@ -1,5 +1,5 @@
 import { and, eq, isNotNull, or } from 'drizzle-orm';
-import type { BackupSchedule } from '../contract.js';
+import type { BackupDto, BackupSchedule } from '../contract.js';
 import type { Db } from '../db/client.js';
 import { backups, servers, type Server } from '../db/schema.js';
 import type { EventBus } from '../events/bus.js';
@@ -46,6 +46,8 @@ export interface BackupPlannerOptions {
   creator: BackupCreator;
   retention: BackupRetention;
   logger: Logger;
+  // a scheduled backup was made (or failed); it is checked from here
+  onScheduled: (backup: BackupDto) => Promise<void>;
 }
 
 // The automatic backups: their settings, when the next one is due, and the run of those that are
@@ -163,9 +165,10 @@ export class BackupPlanner {
         this.postponed.delete(server.id);
         if (lock.isClaimed(server.id)) continue;
         await lock.run(server.id, () => retention.makeRoomForAutomatic(server));
-        await this.options.creator.startAndWait(server.id, 'auto', { restart: true });
+        const backup = await this.options.creator.startAndWait(server.id, 'auto', { restart: true });
         started++;
         await lock.run(server.id, () => retention.pruneAutomatic(server.id));
+        await this.options.onScheduled(backup);
       } catch (error) {
         // a reset or another task that holds the server (a world import) began in between: the backup stays due
         if (error instanceof AppError && (error.code === 'WORLD_RESET_IN_PROGRESS' || error.code === 'SERVER_BUSY')) continue;

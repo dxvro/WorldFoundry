@@ -11,6 +11,7 @@ const DEFAULT_EVENTS: Record<NotificationEvent, boolean> = {
   crashGaveUp: true,
   backupFailed: true,
   backupCopyFailed: true,
+  backupBroken: true,
   diskLow: true,
   loginBlocked: true,
   update: true,

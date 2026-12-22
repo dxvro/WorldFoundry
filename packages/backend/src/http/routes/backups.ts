@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../../app.js';
-import type { RestoreResponse } from '../../contract.js';
-import { BackupScheduleSchema, CreateBackupSchema, UpdateBackupNoteSchema } from '../../backups/service.js';
+import type { BackupCheckSettings, RestoreResponse } from '../../contract.js';
+import { BackupCheckSettingsSchema, BackupScheduleSchema, CreateBackupSchema, UpdateBackupNoteSchema } from '../../backups/service.js';
 
 const serverParams = z.object({ serverId: z.string().min(1).max(100) });
 const backupParams = serverParams.extend({ backupId: z.string().min(1).max(100) });
@@ -50,6 +50,16 @@ export function registerBackupRoutes(app: FastifyInstance, { services }: AppCont
       .header('Cache-Control', 'no-store');
     return reply.send(backups.openDownload(file));
   });
+
+  // tries the backup out in the background, without touching the server; the result arrives with backup.changed
+  app.post('/api/servers/:serverId/backups/:backupId/verify', async (request, reply) => {
+    const { serverId, backupId } = backupParams.parse(request.params);
+    return reply.status(202).send({ backup: await backups.check(serverId, backupId) });
+  });
+
+  // owner only (not listed for operators): whether scheduled backups are checked, for all servers
+  app.get('/api/system/backup-check', async (): Promise<BackupCheckSettings> => backups.checkSettings());
+  app.put('/api/system/backup-check', async (request): Promise<BackupCheckSettings> => backups.setCheckSettings(BackupCheckSettingsSchema.parse(request.body)));
 
   app.post('/api/servers/:serverId/backups/:backupId/restore', async (request): Promise<RestoreResponse> => {
     const { serverId, backupId } = backupParams.parse(request.params);

@@ -245,7 +245,7 @@ describe('backups tab', () => {
     const keep = screen.getByLabelText('Automatic backups to keep');
     await user.clear(keep);
     await user.type(keep, '1');
-    expect(screen.getByText('Saving deletes the 2 oldest automatic backups right away.')).toBeInTheDocument();
+    expect(screen.getByText('Saving deletes up to 2 automatic backups right away, broken ones first, then the oldest.')).toBeInTheDocument();
     expect(screen.getByText(/Only the newest automatic backup is kept/)).toBeInTheDocument();
   });
 
@@ -406,5 +406,80 @@ describe('backups tab', () => {
     await waitFor(() => expect(api.callsTo('PATCH /api/servers/srv-1/backups/b1')).toHaveLength(2));
     expect(api.callsTo('PATCH /api/servers/srv-1/backups/b1')[1]?.body).toEqual({ note: null });
     await waitFor(() => expect(screen.getAllByTestId('backup-row')[0]).not.toHaveTextContent('Keep this snapshot'));
+  });
+});
+
+describe('checking backups', () => {
+  const checkOf = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ progress: null, state: null, at: null, error: null, errorRef: null, ...over });
+  const BROKEN = checkOf({ state: 'broken', at: '2025-03-03T10:00:00.000Z', error: 'english', errorRef: { key: 'BACKUP_CHECK_MISSING', params: { name: 'world_nether' } } });
+
+  async function rowWith(check: Record<string, unknown> | undefined): Promise<HTMLElement> {
+    setup();
+    backups = [backup('b1', check === undefined ? {} : { check })];
+    render(<App />);
+    return (await screen.findAllByTestId('backup-row'))[0] as HTMLElement;
+  }
+
+  it.each([
+    ['Not checked', undefined, true],
+    ['Not checked', checkOf(), true],
+    ['Checked, fine', checkOf({ state: 'ok', at: '2025-03-03T10:00:00.000Z' }), true],
+    ['Checking …', checkOf({ progress: 'running' }), false],
+    ['Waiting to be checked', checkOf({ progress: 'waiting', state: 'ok' }), false],
+    ['Broken: “world_nether” is missing in the backup.', BROKEN, true],
+    [
+      'Could not be checked: There is not enough free space on the disk (needed 200 MB, free 100 MB).',
+      checkOf({ state: 'failed', error: 'x', errorRef: { key: 'DISK_FULL', params: { purpose: 'backup-check', neededMb: 200, freeMb: 100 } } }),
+      true,
+    ],
+  ])('says "%s"', async (text, check, checkable) => {
+    const row = await rowWith(check);
+    expect(within(row).getByText(text)).toBeInTheDocument();
+    const button = within(row).getByRole('button', { name: /^Check backup from/ });
+    if (checkable) expect(button).toBeEnabled();
+    else expect(button).toBeDisabled();
+  });
+
+  it('asks for a new backup and warns before restoring only when the backup is broken', async () => {
+    const row = await rowWith(BROKEN);
+    expect(within(row).getByText(/please make a new one/)).toBeInTheDocument();
+    await userEvent.setup().click(within(row).getByRole('button', { name: 'Restore' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Restore backup?' });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('This backup is broken');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('“world_nether” is missing');
+  });
+
+  it('does not warn about a good backup', async () => {
+    const row = await rowWith(checkOf({ state: 'ok' }));
+    expect(within(row).queryByText(/please make a new one/)).not.toBeInTheDocument();
+    await userEvent.setup().click(within(row).getByRole('button', { name: 'Restore' }));
+    expect(within(await screen.findByRole('dialog', { name: 'Restore backup?' })).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('starts a check and shows that it runs', async () => {
+    const row = await rowWith(checkOf());
+    api.set('POST /api/servers/srv-1/backups/b1/verify', () => {
+      backups = [backup('b1', { check: checkOf({ progress: 'running' }) })];
+      return { status: 202, body: { backup: backups[0] } };
+    });
+    await userEvent.setup().click(within(row).getByRole('button', { name: /^Check backup from/ }));
+    expect(await screen.findByText('Checking …')).toBeInTheDocument();
+    expect(api.callsTo('POST /api/servers/srv-1/backups/b1/verify')).toHaveLength(1);
+  });
+
+  it('shows why a check was refused', async () => {
+    const row = await rowWith(checkOf());
+    api.set('POST /api/servers/srv-1/backups/b1/verify', () => ({ status: 409, body: { error: { code: 'BACKUP_CHECK_IN_PROGRESS', message: 'x' } } }));
+    await userEvent.setup().click(within(row).getByRole('button', { name: /^Check backup from/ }));
+    expect(await screen.findByText('This backup is already being checked.')).toBeInTheDocument();
+  });
+
+  it('has no check for a failed backup', async () => {
+    setup();
+    backups = [backup('b1', { status: 'failed', check: checkOf() })];
+    render(<App />);
+    const row = (await screen.findAllByTestId('backup-row'))[0] as HTMLElement;
+    expect(within(row).queryByText('Not checked')).not.toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /^Check/ })).not.toBeInTheDocument();
   });
 });

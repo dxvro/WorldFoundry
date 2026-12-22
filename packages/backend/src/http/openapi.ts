@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { BackupScheduleSchema, CreateBackupSchema, UpdateBackupNoteSchema } from '../backups/service.js';
+import { BackupCheckSettingsSchema, BackupScheduleSchema, CreateBackupSchema, UpdateBackupNoteSchema } from '../backups/service.js';
 import { ArkModsSaveSchema } from '../games/ark/mods.js';
 import { WorkshopSaveSchema } from '../games/zomboid/workshop.js';
 import { CreateNotificationTargetSchema, UpdateNotificationTargetSchema } from '../notify/service.js';
@@ -67,6 +67,7 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'POST /api/auth/invites/accept': AcceptInviteSchema,
   'PUT /api/system/tailscale/public-link': PublicLinkSchema,
   'PUT /api/system/sandbox': SandboxSchema,
+  'PUT /api/system/backup-check': BackupCheckSettingsSchema,
   'PUT /api/system/backup-target': BackupTargetSchema,
   'POST /api/system/backup-target/copies/fetch': FetchCopySchema,
   'POST /api/system/backup-target/copies/database': FetchDatabaseSchema,

@@ -62,6 +62,7 @@ A world of 50 GB or more can be imported, exported and backed up. The default `I
 - **Unpacking:** for a ZIP the exact unpacked size is read from the archive first and checked against the free space (plus 128 MB). For a `.tar.gz` the size inside is unknown; at least twice the archive size is checked, and a disk that fills up during unpacking is still reported as `DISK_FULL`. The unpacked size may be at most four times `IMPORT_MAX_MB`, and a ZIP that unpacks to more than 200 times its own size is refused as a zip bomb. Archives and entries above 4 GiB are supported (ZIP64; tar sizes above 8 GiB).
 - **Replacing a world:** needs room for the safety backup of the old world (Minecraft region files hardly compress, so assume about 90 percent of its size) and, if the server folder is on another drive than the data directory, a full copy of the new world. A 50 GB world can therefore need roughly three times its size (150 GB) on one drive: the staged new world, the old world until the swap, and the safety backup.
 - **Export and backup:** are written to a temporary file first; about 90 percent of the world size must be free.
+- **Checking a backup:** needs room for the unpacked world plus 64 MB in the `tmp` folder of the data directory, and gives it back afterwards. Without that room the check is not made.
 - **Time:** the upload is a single request without a time limit. At 100 Mbit/s a 50 GB archive takes about 70 to 80 minutes, at 1 Gbit/s about 7 to 9 minutes, plus a few minutes for unpacking (the speed of the disk decides). Keep the browser tab open until the check has finished. A backup or export of 50 GB takes a quarter of an hour or more because of the compression.
 
 ### Backups on another disk
@@ -77,6 +78,12 @@ sudo systemctl restart worldfoundry
 ```
 
 The free space shown on the backups page is the free space of that folder. Existing backups are not moved automatically: stop WorldFoundry, move the contents of the old folder (`<DATA_DIR>/backups`) to the new one, then start it again.
+
+### Checking backups
+
+After every scheduled backup, WorldFoundry unpacks it once into a folder of its own and looks whether it could be restored, so that a broken backup is noticed before it is needed. The switch is **System > Backups and notifications > Check scheduled backups** (on by default, for all servers). Any backup can also be checked with **Check** on the Backups page of the server. The backup and the world of the server are not changed, and one check runs at a time, after all backups and restores.
+
+A backup is only called broken when the archive itself is at fault; if there is no room for the check, it says so instead. A broken backup is reported as a notification (which can be switched off per target), and among the automatic backups the broken ones are deleted first. While scheduled backups are checked, the newest automatic backup that was found fine also stays until a newer one is fine; for that time there can be one more than the number to keep. Only when the disk has no room for the next backup is it deleted before that, as the last one. What exactly is checked: [API.md](API.md#world-backups).
 
 ### Backup copies (NAS or cloud)
 

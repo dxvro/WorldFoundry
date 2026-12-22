@@ -6,6 +6,7 @@ import { backups, servers, type Server } from '../db/schema.js';
 import type { Leftovers } from '../lib/leftovers.js';
 import type { Logger } from '../lib/logger.js';
 import { msg } from '../messages.js';
+import type { BackupChecks } from './check.js';
 import type { BackupPaths } from './paths.js';
 import { failedPatch, type BackupRecords } from './records.js';
 import { STAGE_PREFIX } from './stage.js';
@@ -16,6 +17,7 @@ export interface BackupCleanupOptions {
   db: Db;
   paths: BackupPaths;
   records: BackupRecords;
+  checks: BackupChecks;
   // deletes what an interrupted run left behind, after the start
   leftovers: Leftovers;
   logger: Logger;
@@ -57,11 +59,16 @@ export class BackupCleanup {
         }
       }
     }
+    await this.options.checks.collectLeftovers();
     return stuck.length;
   }
 
   // What happens to the archives of a deleted server: removed, or kept with a note about whose they were
-  async dispose(server: Pick<Server, 'id' | 'name' | 'loader' | 'mcVersion'>, mode: BackupDisposal): Promise<void> {
+  dispose(server: Pick<Server, 'id' | 'name' | 'loader' | 'mcVersion'>, mode: BackupDisposal): Promise<void> {
+    return this.options.checks.withoutServer(server.id, () => this.disposeNow(server, mode));
+  }
+
+  private async disposeNow(server: Pick<Server, 'id' | 'name' | 'loader' | 'mcVersion'>, mode: BackupDisposal): Promise<void> {
     const dir = this.options.paths.archiveDir(server.id);
     try {
       if (mode === 'delete') {

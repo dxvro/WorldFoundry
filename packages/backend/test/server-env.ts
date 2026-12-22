@@ -159,6 +159,8 @@ export interface EnvOptions {
   saveTimings?: ServiceOptions['saveTimings'];
   notifyFetch?: typeof fetch;
   backupCheckMs?: number;
+  // checks scheduled backups like a real installation; off by default, most tests save worlds that are none
+  checkScheduledBackups?: boolean;
   restartCheckMs?: number;
   idleCheckMs?: number;
   idleNow?: () => number;
@@ -244,6 +246,7 @@ export class ServerEnv {
         metricsIntervalMs: 200,
         loginFailureDelayMs: 0,
         backupCheckMs: options.backupCheckMs ?? 0,
+        backupVerifyPollMs: 20,
         offsiteCheckMs: 0,
         restartCheckMs: options.restartCheckMs ?? 0,
         idleCheckMs: options.idleCheckMs ?? 0,
@@ -259,6 +262,7 @@ export class ServerEnv {
     });
     const env = new ServerEnv(t, app, config, javaPath, spawner, upstream, installer, modrinth);
     await app.ready();
+    if (options.checkScheduledBackups !== true) await env.services.backups.setCheckSettings({ automatic: false });
     return env;
   }
 

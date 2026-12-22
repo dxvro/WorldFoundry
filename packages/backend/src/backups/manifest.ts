@@ -35,14 +35,17 @@ export function describeBackup(row: Backup, collected: Collected, game: Server['
   };
 }
 
-// What a backup says it contains, checked against what it really contains and what this server may take
-export function checkManifest(raw: Buffer | null, entries: readonly string[], layout: BackupLayout): Manifest {
-  let manifest: Manifest;
+function parseManifest(raw: Buffer | null): Manifest {
   try {
-    manifest = ManifestSchema.parse(JSON.parse(raw?.toString('utf8') ?? ''));
+    return ManifestSchema.parse(JSON.parse(raw?.toString('utf8') ?? ''));
   } catch {
     throw new AppError(422, 'BACKUP_INVALID', 'The backup does not contain a valid description (worldfoundry-backup.json) and cannot be restored.');
   }
+}
+
+// What a backup says it contains, checked against what it really contains and what this server may take
+export function checkManifest(raw: Buffer | null, entries: readonly string[], layout: BackupLayout): Manifest {
+  const manifest = parseManifest(raw);
   const level = layout.validateLevel(manifest.levelName);
   const allowedWorlds = new Set(layout.worlds(level));
   const allowedConfig = new Set([...layout.configFiles, ...layout.configDirs]);
@@ -57,7 +60,25 @@ export function checkManifest(raw: Buffer | null, entries: readonly string[], la
 
 // the same for a backup that is already unpacked into `staging`
 export async function readManifest(staging: string, layout: BackupLayout): Promise<Manifest> {
+  const { raw, entries } = await readDescription(staging);
+  return checkManifest(raw, entries, layout);
+}
+
+async function readDescription(staging: string): Promise<{ raw: Buffer | null; entries: string[] }> {
   const entries = (await readdir(staging)).filter((name) => name !== MANIFEST_NAME);
   const raw = await readLimited(path.join(staging, MANIFEST_NAME), MAX_MANIFEST_BYTES, () => new Error('too large')).catch(() => null);
-  return checkManifest(raw, entries, layout);
+  return { raw, entries };
+}
+
+// The description of a backup that readManifest refuses only because the server has other settings now than when the
+// backup was made (the name of the Satisfactory settings contains the port). null: that is not the reason.
+export async function readManifestOfOtherSettings(staging: string, layout: BackupLayout): Promise<Manifest | null> {
+  const { raw, entries } = await readDescription(staging);
+  try {
+    const others = parseManifest(raw).configItems.filter((name) => layout.otherConfigFile?.(name) === true);
+    if (others.length === 0) return null;
+    return checkManifest(raw, entries, { ...layout, configFiles: [...layout.configFiles, ...others] });
+  } catch {
+    return null;
+  }
 }

@@ -47,3 +47,28 @@ describe('backup copies', () => {
     expect(within(section).getByLabelText('rclone target')).toBeInTheDocument();
   });
 });
+
+describe('checking backups', () => {
+  it('is switched off for all servers', async () => {
+    api = mockApi({ ...baseRoutes(serverFixture()), 'PUT /api/system/backup-check': (call) => ({ body: call.body }) });
+    const user = userEvent.setup();
+    render(<App />);
+    const section = (await screen.findByRole('heading', { name: 'Checking backups' })).closest('section') as HTMLElement;
+    const toggle = await within(section).findByRole('switch', { name: /Check scheduled backups/ });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    await waitFor(() => expect(api.callsTo('PUT /api/system/backup-check')[0]?.body).toEqual({ automatic: false }));
+    expect(await within(section).findByText('Saved.')).toBeInTheDocument();
+    expect(toggle).not.toBeChecked();
+  });
+
+  it('keeps the setting and says why when it was not saved', async () => {
+    api = mockApi({ ...baseRoutes(serverFixture()), 'PUT /api/system/backup-check': () => ({ status: 503, body: { error: { code: 'SHUTTING_DOWN', message: 'x' } } }) });
+    const user = userEvent.setup();
+    render(<App />);
+    const toggle = await screen.findByRole('switch', { name: /Check scheduled backups/ });
+    await user.click(toggle);
+    expect(await screen.findByText('The application is shutting down.')).toBeInTheDocument();
+    expect(toggle).toBeChecked();
+  });
+});

@@ -37,6 +37,8 @@ export type AppEvent =
   | { type: 'auth.blocked'; ip: string; minutes: number }
   // a finished backup could not be copied to the backup target
   | { type: 'backup.copy-failed'; serverId: string; backupId: string; error: string }
+  // a check found that a backup cannot be restored
+  | { type: 'backup.broken'; serverId: string; backupId: string; fileName: string; error: string }
   // the whole state of the self-update (sent on every change; the progress is throttled)
   | { type: 'update.state'; state: SystemUpdateState }
   | {

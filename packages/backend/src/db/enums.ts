@@ -13,6 +13,9 @@ export type DependencyType = (typeof DEPENDENCY_TYPES)[number];
 export type UpdateStatus = (typeof UPDATE_STATUSES)[number];
 export type BackupKind = (typeof BACKUP_KINDS)[number];
 export type BackupStatus = (typeof BACKUP_STATUSES)[number];
+// result of trying a backup out: broken = the archive itself is at fault, failed = the check could not be made
+export const BACKUP_CHECK_STATES = ['ok', 'broken', 'failed'] as const;
+export type BackupCheckState = (typeof BACKUP_CHECK_STATES)[number];
 
 // outcome of an update of WorldFoundry itself
 export const SELF_UPDATE_RESULTS = ['success', 'failed', 'rolled_back', 'cancelled'] as const;

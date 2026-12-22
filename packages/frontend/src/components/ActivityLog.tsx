@@ -28,6 +28,7 @@ function detailOf(entry: ActivityEntry): string | null {
     if (typeof detail.command === 'string') parts.push(detail.command);
     if (typeof detail.name === 'string') parts.push(detail.name);
     if (typeof detail.ip === 'string') parts.push(detail.ip);
+    if (typeof detail.reason === 'string') parts.push(detail.reason);
     return parts.length === 0 ? null : parts.join(' · ');
   } catch {
     return null;

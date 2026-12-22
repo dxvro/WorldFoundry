@@ -47,7 +47,7 @@ import { SteamCmd } from './steam/steamcmd.js';
 import { JavaDetector, type JavaProbe } from './java/detect.js';
 import { ManagedRuntimes } from './java/managed.js';
 import { JavaService } from './java/service.js';
-import type { FreeSpaceReader } from './lib/disk.js';
+import { freeBytes, type FreeSpaceReader } from './lib/disk.js';
 import type { Interfaces } from './lib/network.js';
 import { KeyedLock } from './lib/keyed-lock.js';
 import { Leftovers } from './lib/leftovers.js';
@@ -170,6 +170,8 @@ export interface ServiceOptions {
     loginFailureDelayMs?: number;
     // 0 switches the periodic backup check off (tests call it directly)
     backupCheckMs?: number;
+    // how often a waiting check of a backup looks whether the backups being made are done
+    backupVerifyPollMs?: number;
     // how often the daily copy of the database is looked at; 0: never, also no copies queued at start (tests)
     offsiteCheckMs?: number;
     // how often planned restarts are checked; 0: never (tests call tick())
@@ -454,7 +456,9 @@ export function createServices(options: ServiceOptions): Services {
     db,
     serversDir: config.serversDir,
     backupsDir,
+    checksDir: path.join(config.dataDir, 'tmp', 'backup-checks'),
     onArchived: (row) => offsite.archived(row),
+    onBroken: (row, reason) => activity.record({ actorKind: 'system', action: 'backup.broken', serverId: row.serverId, detail: { name: row.fileName, reason } }),
     lock,
     leftovers,
     bus,
@@ -463,8 +467,14 @@ export function createServices(options: ServiceOptions): Services {
     layoutOf: (server, dir) => games.forServer(server).backupLayout(server, dir),
     ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
     ...(options.saveTimings === undefined ? {} : { saveTimings: options.saveTimings }),
+    ...(timings.backupVerifyPollMs === undefined ? {} : { checkPollMs: timings.backupVerifyPollMs }),
   });
-  const remoteCopies = new RemoteCopiesService({ db, offsite, backups, backupsDir, logger, ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }) });
+  // for everything below that needs room on the disk: a running check of a backup gives its space back first
+  const freeSpace: FreeSpaceReader = async (dir) => {
+    await backups.makeWay();
+    return (options.freeSpace ?? freeBytes)(dir);
+  };
+  const remoteCopies = new RemoteCopiesService({ db, offsite, backups, backupsDir, logger, freeSpace });
   const backupScheduler = new BackupScheduler(backups, timings.backupCheckMs, logger);
   const restartScheduler = new RestartScheduler({ db, manager, games, logger, ...(timings.restartCheckMs === undefined ? {} : { checkMs: timings.restartCheckMs }) });
   const autostart = new AutostartService({ db, manager, logger });
@@ -500,7 +510,7 @@ export function createServices(options: ServiceOptions): Services {
     servers,
     logger,
     isModpackUpdateBusy: (id) => busyHooks.modpackUpdates?.isBusy(id) ?? false,
-    ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
+    freeSpace,
   });
   const modpackUpdates = new ModpackUpdateService({
     db,
@@ -553,7 +563,7 @@ export function createServices(options: ServiceOptions): Services {
     version: readVersion(),
     logger,
     layoutOf: (server, dir) => games.forServer(server).backupLayout(server, dir),
-    ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
+    freeSpace,
     ...(options.saveTimings === undefined ? {} : { saveTimings: options.saveTimings }),
   });
   const gameWorlds = new GameWorldService({
@@ -566,7 +576,7 @@ export function createServices(options: ServiceOptions): Services {
     backups,
     manager,
     maxUploadBytes: (config.importMaxMb ?? DEFAULT_IMPORT_MAX_MB) * 1024 * 1024,
-    ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
+    freeSpace,
   });
   const customMods = new CustomModsService({
     db,
@@ -577,7 +587,7 @@ export function createServices(options: ServiceOptions): Services {
     games,
     maxUploadBytes: (config.importMaxMb ?? DEFAULT_IMPORT_MAX_MB) * 1024 * 1024,
     scanMinecraft: (serverId) => mods.scan(serverId),
-    ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
+    freeSpace,
   });
   const imports = new ImportService({
     db,
@@ -593,7 +603,7 @@ export function createServices(options: ServiceOptions): Services {
     manager,
     logger,
     maxUploadBytes: (config.importMaxMb ?? DEFAULT_IMPORT_MAX_MB) * 1024 * 1024,
-    ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
+    freeSpace,
   });
   const clones = new CloneService({
     db,
@@ -607,7 +617,7 @@ export function createServices(options: ServiceOptions): Services {
     backups,
     isBusy: (id) => versions.isBusy(id) || modpackUpdates.isBusy(id) || imports.isBusy(id) || gameWorlds.isBusy(id),
     logger,
-    ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
+    freeSpace,
   });
   const worldResets = new WorldResetService({
     db,

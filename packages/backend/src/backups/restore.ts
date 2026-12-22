@@ -56,7 +56,8 @@ export class BackupRestorer {
 
   private restoreLocked(serverId: string, backupId: string): Promise<RestoreResult> {
     const { manager, paths, layouts, records, jobs, writer, logger } = this.options;
-    return this.options.lock.run(serverId, async () => {
+    // the restore tries the backup out itself
+    return this.options.lock.run(serverId, () => records.withoutCheck(backupId, async () => {
       assertStopped(manager, serverId);
       const server = await records.server(serverId);
       const row = await records.get(serverId, backupId);
@@ -113,6 +114,6 @@ export class BackupRestorer {
           await rmdir(trash).catch(() => undefined);
         }
       }
-    });
+    }));
   }
 }

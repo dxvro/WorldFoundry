@@ -34,21 +34,25 @@ const LEGACY_NOTIFICATION_EVENTS = [
   'modUpdates',
 ] as const;
 
+// alerts added after the single webhook of the first versions
+const ALERT_EVENTS = [...LEGACY_NOTIFICATION_EVENTS, 'backupBroken'] as const;
+
 export const NOTIFICATION_EVENTS = [
-  ...LEGACY_NOTIFICATION_EVENTS,
+  ...ALERT_EVENTS,
   'serverStarted',
   'serverStopped',
   'playerJoined',
   'playerLeft',
 ] as const satisfies readonly NotificationEvent[];
 
-const RATE_LIMITED_EVENTS: ReadonlySet<NotificationEvent> = new Set(LEGACY_NOTIFICATION_EVENTS);
+const RATE_LIMITED_EVENTS: ReadonlySet<NotificationEvent> = new Set(ALERT_EVENTS);
 
 export const DEFAULT_EVENTS: Record<NotificationEvent, boolean> = {
   crash: true,
   crashGaveUp: true,
   backupFailed: true,
   backupCopyFailed: true,
+  backupBroken: true,
   diskLow: true,
   loginBlocked: true,
   update: true,
@@ -87,6 +91,7 @@ const eventsField = z
     crashGaveUp: z.boolean(),
     backupFailed: z.boolean(),
     backupCopyFailed: z.boolean(),
+    backupBroken: z.boolean(),
     diskLow: z.boolean(),
     loginBlocked: z.boolean(),
     update: z.boolean(),
@@ -677,6 +682,10 @@ export class NotifyService {
       case 'backup.copy-failed': {
         const name = await this.serverName(event.serverId);
         return { event: 'backupCopyFailed', serverId: event.serverId, serverName: name, text: `The backup of "${name}" could not be copied to the backup target: ${event.error}` };
+      }
+      case 'backup.broken': {
+        const name = await this.serverName(event.serverId);
+        return { event: 'backupBroken', serverId: event.serverId, serverName: name, text: `The backup ${event.fileName} of "${name}" is broken: ${event.error} Please make a new backup.` };
       }
       case 'system.disk-low': {
         const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;

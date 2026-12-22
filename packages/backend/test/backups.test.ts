@@ -734,6 +734,7 @@ describe('schedule and retention', () => {
       db: env.t.db,
       serversDir: env.config.serversDir,
       backupsDir: path.join(env.config.dataDir, 'backups'),
+      checksDir: path.join(env.config.dataDir, 'tmp', 'fresh-checks'),
       lock: env.services.lock,
       bus: env.services.bus,
       manager: env.services.manager,

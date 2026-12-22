@@ -212,6 +212,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   // safety net for embedders: closing the app never leaves a server process behind
   app.addHook('onClose', async () => {
     services.backupScheduler.stop();
+    services.backups.stopChecks();
     services.offsite.stop();
     services.restartScheduler.stop();
     services.idleStop.stop();

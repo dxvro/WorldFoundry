@@ -30,6 +30,7 @@ export const system = {
       crashGaveUp: 'A server crashed several times and stays down',
       backupFailed: 'A backup failed',
       backupCopyFailed: 'A backup could not be copied to the NAS or the cloud',
+      backupBroken: 'A check found a broken backup',
       diskLow: 'The disk of WorldFoundry is almost full (less than 5 % or 5 GB free)',
       loginBlocked: 'An address was blocked after too many failed sign-ins',
       update: 'A new WorldFoundry version, or a failed update',

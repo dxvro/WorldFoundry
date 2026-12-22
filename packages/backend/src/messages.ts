@@ -268,6 +268,12 @@ const TEMPLATES = {
   WORLD_RESET_DONE: () => 'The world was removed.',
   WORLD_RESET_FAILED_REASON: (p: { reason: Msg }) => `The world was not reset, it is kept: ${p.reason.text}`,
   BACKUP_RESTORED: () => 'Backup restored.',
+  BACKUP_CHECK_BROKEN: (p: { fileName: string; reason: Msg }) => `The backup ${p.fileName} is broken: ${p.reason.text}`,
+  BACKUP_CHECK_FAILED_REASON: (p: { fileName: string; reason: Msg }) => `The backup ${p.fileName} could not be checked: ${p.reason.text}`,
+  BACKUP_CHECK_UNEXPECTED: () => 'The check ended for an unexpected reason.',
+  BACKUP_CHECK_ENDED: () => 'The check was ended because the backup was about to be restored, replaced or deleted.',
+  BACKUP_CHECK_GAVE_WAY: () => 'Other backups or tasks kept running. Please try again later.',
+  BACKUP_CHECK_SHUTDOWN: () => 'The check was ended because the application was shut down.',
   RESTORE_FAILED_REASON: (p: { reason: Msg }) => `Restore failed, the previous world is kept: ${p.reason.text}`,
   UNEXPECTED_ERROR: () => 'unexpected error',
   RESTORE_LEVEL_MISMATCH: (p: { restored: string; current: string }) =>
@@ -319,6 +325,8 @@ export type MessageKey = keyof Templates;
 // The params of the AppError codes that carry any (error.params in an error body, or the params of a reference whose
 // key is the code). Codes that are not listed have none. All values are strings or numbers unless noted.
 export interface ErrorParamsMap {
+  BACKUP_CHECK_MISSING: { name: string };
+  BACKUP_CHECK_WORLD_FILE: { file: string };
   ARCHIVE_UNSAFE: { entry: string; reason: string; detail: string };
   ARCHIVE_SOURCE_CHANGED: { file: string };
   ARCHIVE_TOO_LARGE: { entry: string } | { maxMb: number };
@@ -371,7 +379,7 @@ export interface ErrorParamsMap {
   EXPORT_NOTHING: { levelName: string };
   EXPORT_MANIFEST_INVALID: { file: string; problem: 'too-large' | 'not-json' | 'unrecognized'; where?: string };
   NBT_INVALID: { detail: string };
-  DISK_FULL: { purpose: 'backup' | 'restore' | 'export' | 'upload' | 'world-replace' | 'archive-extract' | 'java' | 'server-copy'; neededMb: number; freeMb: number; major?: number };
+  DISK_FULL: { purpose: 'backup' | 'backup-check' | 'restore' | 'export' | 'upload' | 'world-replace' | 'archive-extract' | 'java' | 'server-copy'; neededMb: number; freeMb: number; major?: number };
   VERSION_DOWNGRADE: { world: string; target: string };
   VERSION_UNCHANGED: { version: string };
   INSTALLER_FAILED: { reason: 'not-started' } | { reason: 'exit'; exitCode: number | string; output: string };

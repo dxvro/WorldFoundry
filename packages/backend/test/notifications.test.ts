@@ -314,6 +314,7 @@ describe('legacy single-webhook migration on read', () => {
       crashGaveUp: false,
       backupFailed: true,
       backupCopyFailed: true,
+      backupBroken: true,
       diskLow: false,
       loginBlocked: true,
       update: false,

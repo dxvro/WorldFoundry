@@ -12,7 +12,7 @@
 //   - a param is a string, a number or a nested MessageRef (the `reason` of a failure); unknown keys and missing
 //     params fall back to the English text
 //   - import notices have `code` (their key, unless `key` is set), `params` and `text`
-import type { BackupKind, BackupStatus, DependencyType, InstallState, Loader, ModSource, UpdateStatus } from './db/enums.js';
+import type { BackupCheckState, BackupKind, BackupStatus, DependencyType, InstallState, Loader, ModSource, UpdateStatus } from './db/enums.js';
 import type { Backup, Mod, ModDependency, ModUpdateLogEntry as ModUpdateLogRow, Server } from './db/schema.js';
 import type { GameDefinition, LogKind } from './games/types.js';
 import type { LogFileInfo, LogFileText } from './logs/service.js';
@@ -60,6 +60,7 @@ export type {
 export type { LogFileInfo, LogFileText, LogKind };
 export type {
   AppEvent,
+  BackupCheckState,
   BackupKind,
   BackupStatus,
   InstallLogLine,
@@ -594,11 +595,31 @@ export interface ModBackupList {
   keep: number;
 }
 
-export interface BackupDto extends Omit<Backup, 'worlds' | 'noteRef' | 'errorRef'> {
+export interface BackupDto extends Omit<Backup, 'worlds' | 'noteRef' | 'errorRef' | 'checkState' | 'checkError' | 'checkErrorRef' | 'checkedAt'> {
   worlds: string[];
   // key and params for `note` and `error`; null for rows written before references existed (or text without a key)
   noteRef: MessageRef | null;
   errorRef: MessageRef | null;
+  check: BackupCheck;
+}
+
+// Whether a backup was tried out, and how that went
+export interface BackupCheck {
+  // waiting for its turn, being checked right now, or neither
+  progress: 'waiting' | 'running' | null;
+  // The last result; null: not checked. broken: the archive is at fault. failed: the check could not be made (no space,
+  // ended early); it never replaces an earlier ok or broken.
+  state: BackupCheckState | null;
+  at: Date | null;
+  // why it is broken or could not be checked
+  error: string | null;
+  errorRef: MessageRef | null;
+}
+
+// GET and PUT /api/system/backup-check, for all servers
+export interface BackupCheckSettings {
+  // every scheduled backup is checked after it was made
+  automatic: boolean;
 }
 
 // GET /api/system/backup-target: where copies of the backups go (a folder or an rclone remote) and how that goes
@@ -950,6 +971,7 @@ export type NotificationEvent =
   | 'crashGaveUp'
   | 'backupFailed'
   | 'backupCopyFailed'
+  | 'backupBroken'
   | 'diskLow'
   | 'loginBlocked'
   | 'update'

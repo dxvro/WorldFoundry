@@ -246,6 +246,7 @@ export class SatisfactoryAdapter implements GameAdapter {
       worlds: () => ['server'],
       configFiles: [`ServerSettings.${server.port}.sav`],
       configDirs: [],
+      otherConfigFile: (name) => /^ServerSettings\.\d{1,5}\.sav$/.test(name),
       live: false,
       validateLevel: (level) => {
         if (level !== 'server') throw new AppError(422, 'BACKUP_INVALID', 'The backup does not belong to a Satisfactory server.');

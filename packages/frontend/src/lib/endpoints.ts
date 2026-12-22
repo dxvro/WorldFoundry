@@ -23,6 +23,7 @@ import type {
   VersionJob,
   AuthStatus,
   GuestServerView,
+  BackupCheckSettings,
   BackupListView,
   BackupSchedule,
   BackupView,
@@ -223,6 +224,11 @@ export const backupTargetApi = {
     (await request<{ job: RemoteFetchJob }>('/api/system/backup-target/copies/fetch', { method: 'POST', body: { serverId, name, ...(targetServerId === undefined ? {} : { targetServerId }) } })).job,
   fetchDatabase: async (name: string): Promise<RemoteFetchJob> => (await request<{ job: RemoteFetchJob }>('/api/system/backup-target/copies/database', { method: 'POST', body: { name } })).job,
   databaseNow: (): Promise<DatabaseBackupInfo> => request('/api/system/database-backup', { method: 'POST' }),
+};
+
+export const backupCheckApi = {
+  get: (signal?: AbortSignal): Promise<BackupCheckSettings> => request('/api/system/backup-check', signal === undefined ? {} : { signal }),
+  set: (settings: BackupCheckSettings): Promise<BackupCheckSettings> => request('/api/system/backup-check', { method: 'PUT', body: settings }),
 };
 
 export const updateApi = {
@@ -525,6 +531,8 @@ export const backupsApi = {
   restore: (id: string, backupId: string): Promise<RestoreView> => request(`${server(id)}/backups/${enc(backupId)}/restore`, { method: 'POST' }),
   setSchedule: async (id: string, schedule: Partial<BackupSchedule>): Promise<BackupSchedule> =>
     (await request<{ schedule: BackupSchedule }>(`${server(id)}/backups/schedule`, { method: 'PATCH', body: schedule })).schedule,
+  // runs in the background; the list shows how it goes
+  check: async (id: string, backupId: string): Promise<BackupView> => (await request<{ backup: BackupView }>(`${server(id)}/backups/${enc(backupId)}/verify`, { method: 'POST' })).backup,
   // a plain link: the browser sends the session cookie, so the download works with and without a login
   downloadUrl: (id: string, backupId: string): string => `${server(id)}/backups/${enc(backupId)}/download`,
 };

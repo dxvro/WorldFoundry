@@ -145,6 +145,9 @@ export async function writeTarGz(target: string, sources: AsyncIterable<TarSourc
 
 // ---- reading --------------------------------------------------------------------------------
 
+// what may follow the end of a tar inside its gzip file (tar pads to 10 KiB, or more with a large blocking factor)
+const MAX_TRAILER = 1024 * 1024;
+
 class ByteReader {
   private buffer: Buffer = Buffer.alloc(0);
 
@@ -183,6 +186,19 @@ class ByteReader {
 
   async skip(length: number): Promise<void> {
     await this.copy(length, async () => undefined);
+  }
+
+  // Reads what is left without keeping it: gunzip compares the checksum only at the very end. A tar ends with some empty
+  // blocks at most, so more than `limit` is refused like any other content that is too large.
+  async drain(limit: number): Promise<void> {
+    let left = limit - this.buffer.length;
+    this.buffer = Buffer.alloc(0);
+    for (;;) {
+      if (left < 0) throw new AppError(422, 'ARCHIVE_TOO_LARGE', 'The archive is larger than allowed once extracted.');
+      const next = await this.source.next();
+      if (next.done === true) return;
+      left -= next.value.length;
+    }
   }
 }
 
@@ -239,6 +255,10 @@ export interface ExtractOptions extends ExtractLimits {
   platform?: NodeJS.Platform;
   checkpoint?: () => void;
   onProgress?: (bytesWritten: number) => void;
+  // awaited before every piece that is read (about 256 KiB unpacked); throw to stop
+  pace?: () => Promise<void>;
+  // also read what follows the last entry, so that a wrong checksum or a cut-off end of the gzip file is an error
+  complete?: boolean;
 }
 
 export interface ExtractReport {
@@ -371,16 +391,25 @@ async function nextHeader(reader: ByteReader, meta: { announced: (bytes: number)
   }
 }
 
-const gunzipped = (archive: string): { reader: ByteReader; close: () => void } => {
+async function* paced(chunks: AsyncIterable<Buffer>, pace: () => Promise<void>): AsyncGenerator<Buffer> {
+  for await (const chunk of chunks) {
+    await pace();
+    yield chunk;
+  }
+}
+
+const gunzipped = (archive: string, pace?: () => Promise<void>): { reader: ByteReader; close: () => Promise<void> } => {
   const source = createReadStream(archive, { highWaterMark: READ_BUFFER });
   const gunzip = createGunzip({ chunkSize: ZLIB_CHUNK });
   source.on('error', (error) => gunzip.destroy(error));
   source.pipe(gunzip);
   return {
-    reader: new ByteReader(gunzip[Symbol.asyncIterator]()),
-    close: () => {
+    reader: new ByteReader(pace === undefined ? gunzip[Symbol.asyncIterator]() : paced(gunzip, pace)),
+    // done when the file is closed: Windows deletes no file that is still open
+    close: async () => {
       source.destroy();
       gunzip.destroy();
+      if (!source.closed) await new Promise<void>((resolve) => source.once('close', () => resolve()));
     },
   };
 };
@@ -431,7 +460,7 @@ export async function inspectTarGz(archive: string, options: ExtractLimits & { f
     if (typeof (error as NodeJS.ErrnoException).code === 'string' && (error as NodeJS.ErrnoException).code?.startsWith('Z_') === true) throw corrupt();
     throw error;
   } finally {
-    close();
+    await close();
   }
   return { bytes: guard.bytes, topLevel: [...topLevel], file };
 }
@@ -440,7 +469,7 @@ export async function extractTarGz(archive: string, root: string, options: Extra
   const guard = new ExtractionGuard(root, options);
   const platform = options.platform ?? process.platform;
   await mkdir(root, { recursive: true });
-  const { reader, close } = gunzipped(archive);
+  const { reader, close } = gunzipped(archive, options.pace);
   const hardlinkSources = new Map<string, string>();
 
   try {
@@ -490,15 +519,16 @@ export async function extractTarGz(archive: string, root: string, options: Extra
         throw unsafeEntry(name, `entry type "${type}" is not supported`);
       }
     }
+    if (options.complete === true) await reader.drain(MAX_TRAILER);
   } catch (error) {
-    close();
     if (error instanceof AppError) throw error;
     if ((error as NodeJS.ErrnoException).code === 'ENOSPC') {
       throw new AppError(507, 'DISK_FULL', 'There is not enough free disk space.');
     }
     if (typeof (error as NodeJS.ErrnoException).code === 'string' && (error as NodeJS.ErrnoException).code?.startsWith('Z_') === true) throw corrupt();
     throw error;
+  } finally {
+    await close();
   }
-  close();
   return { entries: guard.entries, bytes: guard.bytes };
 }

@@ -131,6 +131,8 @@ export interface BackupLayout {
   worlds: (level: string) => string[];
   configFiles: readonly string[];
   configDirs: readonly string[];
+  // Whether a file is a configFile of the same game with other settings (its name contains the port, for example)
+  otherConfigFile?: (name: string) => boolean;
   // true: the game can pause saving (Minecraft: save-off / save-all flush / save-on), so the archive is written while it runs
   live: boolean;
   // A console command that saves the world while the server runs (ARK: SaveWorld). Without `live`, a running server is

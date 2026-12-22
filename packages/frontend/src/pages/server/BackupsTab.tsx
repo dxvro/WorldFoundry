@@ -1,4 +1,4 @@
-import { Archive, Download, FileDown, FolderSearch, HardDrive, History, Pencil, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
+import { Archive, CircleAlert, CircleCheck, CircleDashed, Download, FileDown, FolderSearch, HardDrive, History, Pencil, Plus, RotateCcw, Save, ShieldCheck, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../../components/Dialog';
 import { RemoteCopiesDialog } from '../../components/RemoteCopiesDialog';
@@ -35,7 +35,41 @@ export function parseKeepLast(text: string): number | null {
   return value >= 1 && value <= 100 ? value : null;
 }
 
-function BackupRow({ serverId, backup, locked, onRestore, onEditNote, onDelete, onExport }: { serverId: string; backup: BackupView; locked: boolean; onRestore: () => void; onEditNote: () => void; onDelete: () => void; onExport: (() => void) | null }): ReactNode {
+// How far the backup was tried out. Quiet on purpose: only a broken one stands out.
+function CheckState({ check }: { check: BackupView['check'] | undefined }): ReactNode {
+  const { t } = useI18n();
+  const r = t.backups.row;
+  const s = r.checkStates;
+  if (check?.progress === 'running' || check?.progress === 'waiting') {
+    return (
+      <p className="flex items-center gap-1.5 text-sm text-dim">
+        <Spinner className="size-3.5" />
+        {s[check.progress]}
+      </p>
+    );
+  }
+  const state = check?.state ?? null;
+  const reason = renderRef(check?.errorRef ?? null, t, check?.error ?? '');
+  const [Icon, tint, text] =
+    state === 'ok'
+      ? [CircleCheck, 'text-dim', s.ok]
+      : state === 'broken'
+        ? [TriangleAlert, 'text-bad', s.broken(reason)]
+        : state === 'failed'
+          ? [CircleAlert, 'text-dim', s.failed(reason)]
+          : [CircleDashed, 'text-dim', s.none];
+  return (
+    <>
+      <p className={cx('flex items-start gap-1.5 text-sm', tint)} title={check?.at == null ? undefined : r.checkedAt(formatDateTime(check.at))}>
+        <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
+        <span className="min-w-0">{text}</span>
+      </p>
+      {state === 'broken' ? <p className="hint">{r.brokenHint}</p> : null}
+    </>
+  );
+}
+
+function BackupRow({ serverId, backup, locked, checkStarting, onCheck, onRestore, onEditNote, onDelete, onExport }: { serverId: string; backup: BackupView; locked: boolean; checkStarting: boolean; onCheck: () => void; onRestore: () => void; onEditNote: () => void; onDelete: () => void; onExport: (() => void) | null }): ReactNode {
   const { t } = useI18n();
   const r = t.backups.row;
   return (
@@ -60,6 +94,7 @@ function BackupRow({ serverId, backup, locked, onRestore, onEditNote, onDelete, 
           {backup.worlds.length === 0 ? '' : ` · ${backup.worlds.join(', ')}`}
         </p>
         {backup.error === null ? null : <p className="text-sm text-bad">{renderRef(backup.errorRef, t, backup.error)}</p>}
+        {backup.status === 'ok' ? <CheckState check={backup.check} /> : null}
         {backup.note === null ? null : <p className="hint">{renderRef(backup.noteRef, t, backup.note)}</p>}
         {backup.offsiteState === 'failed' && backup.offsiteError !== null ? <p className="text-sm text-warn">{r.offsiteFailed(backup.offsiteError)}</p> : null}
       </div>
@@ -75,6 +110,16 @@ function BackupRow({ serverId, backup, locked, onRestore, onEditNote, onDelete, 
                 {r.exportAsWorld}
               </Button>
             )}
+            <Button
+              size="sm"
+              icon={ShieldCheck}
+              title={r.checkTitle}
+              aria-label={r.checkLabel(formatDateTime(backup.createdAt))}
+              disabled={checkStarting || (backup.check?.progress ?? null) !== null}
+              onClick={onCheck}
+            >
+              {r.check}
+            </Button>
             <Button size="sm" icon={RotateCcw} disabled={locked} title={locked ? r.restoreLocked : r.restoreTitle} onClick={onRestore}>
               {r.restore}
             </Button>
@@ -385,6 +430,9 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
   const [restoreError, setRestoreError] = useState<unknown>(null);
   const [restored, setRestored] = useState<RestoreView | null>(null);
   const [exportTarget, setExportTarget] = useState<BackupView | null>(null);
+  // the backup whose check is being asked for
+  const [checkStarting, setCheckStarting] = useState<string | null>(null);
+  const [checkError, setCheckError] = useState<unknown>(null);
   const [noteTarget, setNoteTarget] = useState<BackupView | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);
@@ -395,6 +443,8 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
 
   const data = list.data;
   const backups = data?.backups ?? [];
+  // a check can end while the dialog is open
+  const restoreCheck = (backups.find((backup) => backup.id === restoreTarget?.id) ?? restoreTarget)?.check;
   const running = status.state === 'preparing' || status.state === 'starting' || status.state === 'online' || status.state === 'stopping';
   const writing = data?.running === true || backups.some((backup) => backup.status === 'running');
   const withConfig = includeConfig ?? data?.schedule.includeConfig ?? false;
@@ -437,6 +487,20 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
       setNoteError(cause);
     } finally {
       setSavingNote(false);
+    }
+  };
+
+  const check = async (backup: BackupView): Promise<void> => {
+    setCheckStarting(backup.id);
+    setCheckError(null);
+    try {
+      await backupsApi.check(server.id, backup.id);
+      // the answer is only the start; a small backup can be done before it arrives
+      reload();
+    } catch (cause) {
+      setCheckError(cause);
+    } finally {
+      setCheckStarting(null);
     }
   };
 
@@ -564,6 +628,8 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
         </Notice>
       )}
 
+      {checkError === null ? null : <ErrorNotice error={checkError} title={t.backups.list.checkFailed} />}
+
       {list.loading && data === undefined ? (
         <LoadingBlock label={t.backups.list.loading} />
       ) : list.error !== null && data === undefined ? (
@@ -584,6 +650,8 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
                 serverId={server.id}
                 backup={backup}
                 locked={running}
+                checkStarting={checkStarting === backup.id}
+                onCheck={() => void check(backup)}
                 onRestore={() => {
                   setRestoreError(null);
                   setRestoreTarget(backup);
@@ -654,6 +722,11 @@ export function BackupsTab({ server, status }: { server: ServerView; status: Run
           </>
         }
       >
+        {restoreCheck?.state === 'broken' ? (
+          <Notice tone="error" title={t.backups.restoreDialog.brokenTitle}>
+            {t.backups.restoreDialog.broken(renderRef(restoreCheck.errorRef, t, restoreCheck.error ?? ''))}
+          </Notice>
+        ) : null}
         <Notice tone="warn" title={t.backups.restoreDialog.noticeTitle}>
           {t.backups.restoreDialog.notice(restoreTarget === null ? '' : formatDateTime(restoreTarget.createdAt), restoreTarget?.includesConfig === true)}
         </Notice>

@@ -5,6 +5,7 @@ import { backupTargetApi } from '../lib/endpoints';
 import { formatBytes, formatDateTime } from '../lib/format';
 import type { BackupTargetView } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
+import { BackupCheckSection } from './BackupCheckSettings';
 import { RemoteCopiesDialog } from './RemoteCopiesDialog';
 import { Button, ErrorNotice, Field, LoadingBlock, Notice, Section, Toggle } from './ui';
 
@@ -12,6 +13,15 @@ type Kind = 'directory' | 'rclone';
 
 // System > Backup copies: a second place for every backup, and the daily copy of the database
 export function BackupTargetSection(): ReactNode {
+  return (
+    <>
+      <BackupCheckSection />
+      <CopiesSection />
+    </>
+  );
+}
+
+function CopiesSection(): ReactNode {
   const { t } = useI18n();
   const b = t.backups.target;
   const query = useQuery((signal) => backupTargetApi.get(signal), []);

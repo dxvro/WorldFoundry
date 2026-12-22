@@ -1,6 +1,6 @@
 import { index, integer, primaryKey, real, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { GAME_IDS } from '../games/types.js';
-import { BACKUP_KINDS, SELF_UPDATE_RESULTS, BACKUP_STATUSES, DEPENDENCY_TYPES, INSTALL_STATES, LOADERS, MEMBER_ROLES, OFFSITE_STATES, MOD_SOURCES, UPDATE_STATUSES } from './enums.js';
+import { BACKUP_CHECK_STATES, BACKUP_KINDS, SELF_UPDATE_RESULTS, BACKUP_STATUSES, DEPENDENCY_TYPES, INSTALL_STATES, LOADERS, MEMBER_ROLES, OFFSITE_STATES, MOD_SOURCES, UPDATE_STATUSES } from './enums.js';
 
 export const servers = sqliteTable(
   'servers',
@@ -149,6 +149,11 @@ export const backups = sqliteTable(
     offsiteState: text('offsite_state', { enum: OFFSITE_STATES }),
     offsiteError: text('offsite_error'),
     offsiteAt: integer('offsite_at', { mode: 'timestamp_ms' }),
+    // the last check of the archive (backups/check.ts): null = not checked
+    checkState: text('check_state', { enum: BACKUP_CHECK_STATES }),
+    checkError: text('check_error'),
+    checkErrorRef: text('check_error_ref'),
+    checkedAt: integer('checked_at', { mode: 'timestamp_ms' }),
   },
   (t) => [index('backups_server_created_idx').on(t.serverId, t.createdAt)],
 );

@@ -13,7 +13,7 @@ import { serializeRef, type Msg } from '../messages.js';
 import type { BackupLayouts } from './layouts.js';
 import { MAX_ENTRIES, MAX_MANIFEST_BYTES, checkManifest } from './manifest.js';
 import type { BackupPaths } from './paths.js';
-import { toBackupDto, type BackupRecords } from './records.js';
+import { NOT_CHECKED, toBackupDto, type BackupRecords } from './records.js';
 import { MANIFEST_NAME } from './world.js';
 
 // a backup from the target has no known unpacked size; the restore checks the free space against the measured one
@@ -58,11 +58,17 @@ export class BackupAdoption {
       await records.server(serverId);
       const found = await this.findArchive(serverId, source.fileName);
       if (found?.present === true) throw new AppError(409, 'BACKUP_COPY_PRESENT', 'This backup is already here.');
-      const content = { status: 'ok' as const, sizeBytes, rawBytes: summary.bytes, includesConfig: manifest.configItems.length > 0, levelName: manifest.levelName, worlds: JSON.stringify(manifest.worlds), error: null, errorRef: null };
+      const content = { status: 'ok' as const, sizeBytes, rawBytes: summary.bytes, includesConfig: manifest.configItems.length > 0, levelName: manifest.levelName, worlds: JSON.stringify(manifest.worlds), error: null, errorRef: null, ...NOT_CHECKED };
       const offsite = { offsiteState: 'copied' as const, offsiteError: null, offsiteAt: new Date() };
       const final = await paths.archiveFile({ serverId, fileName: source.fileName });
+      if (found !== null) {
+        const { row } = found;
+        return records.withoutCheck(row.id, async () => {
+          await renameWithRetry(part, final);
+          return toBackupDto(await records.settle(row, { ...content, ...offsite }));
+        });
+      }
       await renameWithRetry(part, final);
-      if (found !== null) return toBackupDto(await records.settle(found.row, { ...content, ...offsite }));
       const row: Backup = {
         id: randomUUID(),
         serverId,

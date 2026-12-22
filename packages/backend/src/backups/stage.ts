@@ -32,6 +32,7 @@ export async function stageFiles(collected: Collected, { serversDir, backupId, f
   if (free !== null && free < onDisk + archive + STAGE_GROWTH) return null;
   const dir = path.join(serversDir, `${STAGE_PREFIX}${backupId}`);
   let left = onDisk + STAGE_GROWTH;
+  let rawBytes = collected.rawBytes;
   try {
     await mkdir(dir, { mode: 0o700 });
     const sources: TarSource[] = [];
@@ -47,9 +48,11 @@ export async function stageFiles(collected: Collected, { serversDir, backupId, f
       // the second check: it grew while it was copied
       if (size === null || size > left) throw new AppError(409, 'ARCHIVE_SOURCE_CHANGED', `The file "${path.basename(source.file)}" changed during the backup.`, undefined, { file: path.basename(source.file) });
       left -= size;
+      // the recorded size is the one of the archive: a restore and a check of the backup go by it
+      rawBytes += size - source.size;
       sources.push({ kind: 'file', name: source.name, file: target, size, mtimeMs: source.mtimeMs, mode: source.mode });
     }
-    return { dir, collected: { ...collected, sources } };
+    return { dir, collected: { ...collected, sources, rawBytes } };
   } catch (error) {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     throw error;

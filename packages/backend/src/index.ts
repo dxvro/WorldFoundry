@@ -70,6 +70,8 @@ async function main(): Promise<void> {
     shuttingDown = true;
     app.log.info(signal === 'Restart' ? 'Restart requested, shutting down ...' : `${signal} received, shutting down ...`);
     try {
+      // a check of a backup only takes disk and processor from the servers that save now
+      app.services.backups.stopChecks();
       // running servers first: the world data is the one thing that must not be lost
       await manager.shutdown(config.stopTimeoutMs + SHUTDOWN_EXTRA_WAIT_MS);
       await app.close();
