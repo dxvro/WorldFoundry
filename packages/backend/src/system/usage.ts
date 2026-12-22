@@ -18,6 +18,11 @@ export type { UsageResponse, UsagePoint, ServerUsagePoint };
 export const DEFAULT_INTERVAL_MS = 5_000;
 export const DEFAULT_KEEP = 120;
 
+// a disk that answers later than this (a sleeping drive, a network folder that is gone) is not waited for
+const DISK_WAIT_MS = 2_000;
+// and its last values count as unknown after this
+const DISK_STALE_MS = 60_000;
+
 export interface CpuTimes {
   idle: number;
   total: number;
@@ -84,6 +89,7 @@ export class UsageMonitor {
   private readonly perServer = new Map<string, Ring<ServerUsagePoint>>();
   private last: CpuTimes | null = null;
   private disk: { totalBytes: number; freeBytes: number } | null = null;
+  private diskReadSince: number | null = null;
   private timer: NodeJS.Timeout | null = null;
   private diskLow = false;
   private sampling: Promise<void> | null = null;
@@ -154,8 +160,38 @@ export class UsageMonitor {
       const points = ring.all();
       if (!running.has(serverId) && (points.at(-1)?.at ?? 0) < at - this.intervalMs * this.keep) this.perServer.delete(serverId);
     }
-    this.disk = await this.sources.disk().catch(() => null);
+    await this.readDisk();
+  }
+
+  // One reading at a time, and never longer than a part of the interval: a disk that hangs must not stop the samples of
+  // CPU and memory. A late answer still counts when it comes.
+  private async readDisk(): Promise<void> {
+    if (this.diskReadSince !== null) {
+      if (this.sources.now() - this.diskReadSince > DISK_STALE_MS) this.disk = null;
+      return;
+    }
+    this.diskReadSince = this.sources.now();
+    const done = this.sources
+      .disk()
+      .catch(() => null)
+      .then((disk) => this.takeDisk(disk))
+      .finally(() => {
+        this.diskReadSince = null;
+      });
+    let timer: NodeJS.Timeout | undefined;
+    const wait = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, Math.min(DISK_WAIT_MS, this.intervalMs / 2));
+      timer.unref();
+    });
+    await Promise.race([done, wait]);
+    clearTimeout(timer);
+  }
+
+  private takeDisk(disk: { totalBytes: number; freeBytes: number } | null): void {
+    this.disk = disk;
     if (this.disk !== null && this.disk.totalBytes > 0) {
+      // at the time of the answer: the minute of the question may be written already
+      this.history?.add(this.sources.now(), HOST_ID, { cpuPercent: null, memoryBytes: null, disk: this.disk });
       const level = diskLowLevel(this.disk.totalBytes);
       if (!this.diskLow && this.disk.freeBytes < level) {
         this.diskLow = true;

@@ -145,7 +145,7 @@ export type { ModCompatibility, ModUpdateSummary, ModVersionAdjustment, VersionC
 export type { AuthRole, GuestServerView } from '@worldfoundry/backend/contract';
 export type { BackupKind, BackupStatus, ConsoleStream, DependencyType, InstallState, Loader, ServerState, UpdateStatus } from '@worldfoundry/backend/contract';
 // Translatable texts: a message reference sits next to each English text (see contract.ts)
-export type { StorageResponse, UsagePoint, ServerUsagePoint, UsageResponse, UsageHistoryPoint, UsageHistoryResponse, UsageRange } from '@worldfoundry/backend/contract';
+export type { StorageResponse, UsagePoint, ServerUsagePoint, UsageResponse, HostHistoryPoint, UsageHistoryPoint, UsageHistoryResponse, UsageRange } from '@worldfoundry/backend/contract';
 export type {
   ModpackHit,
   ModpackKeptFilePreview,

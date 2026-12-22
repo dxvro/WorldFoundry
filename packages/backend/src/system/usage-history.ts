@@ -1,8 +1,9 @@
 import { lt, sql } from 'drizzle-orm';
-import type { UsageHistoryPoint, UsageHistoryResponse, UsageRange } from '../contract.js';
+import type { HostHistoryPoint, UsageHistoryPoint, UsageHistoryResponse, UsageRange } from '../contract.js';
 import type { Db } from '../db/client.js';
 import { usageHistory } from '../db/schema.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
+import { daysUntilFull, FORECAST_SPAN_MS, type DiskReading } from './disk-forecast.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -24,12 +25,14 @@ interface Minute {
   memorySum: number;
   memoryCount: number;
   players: number | null;
+  disk: { totalBytes: number; freeBytes: number } | null;
 }
 
 export interface Reading {
   cpuPercent: number | null;
   memoryBytes: number | null;
   players?: number | null;
+  disk?: { totalBytes: number; freeBytes: number };
 }
 
 const round = (value: number): number => Math.round(value * 10) / 10;
@@ -59,7 +62,7 @@ export class UsageHistory {
     const key = `${serverId}\u0000${start}`;
     let entry = this.open.get(key);
     if (entry === undefined) {
-      entry = { serverId, at: start, minute: { cpuSum: 0, cpuCount: 0, cpuMax: null, memorySum: 0, memoryCount: 0, players: null } };
+      entry = { serverId, at: start, minute: { cpuSum: 0, cpuCount: 0, cpuMax: null, memorySum: 0, memoryCount: 0, players: null, disk: null } };
       this.open.set(key, entry);
     }
     const minute = entry.minute;
@@ -73,6 +76,7 @@ export class UsageHistory {
       minute.memoryCount += 1;
     }
     if (reading.players !== undefined && reading.players !== null) minute.players = Math.max(minute.players ?? 0, reading.players);
+    if (reading.disk !== undefined) minute.disk = reading.disk;
   }
 
   // Writes the minutes that are over (all of them with `all`, when WorldFoundry stops) and drops rows older than 30 days
@@ -87,6 +91,8 @@ export class UsageHistory {
       cpuMax: minute.cpuMax === null ? null : round(minute.cpuMax),
       memoryBytes: minute.memoryCount === 0 ? null : Math.round(minute.memorySum / minute.memoryCount),
       players: minute.players,
+      diskFreeBytes: minute.disk?.freeBytes ?? null,
+      diskTotalBytes: minute.disk?.totalBytes ?? null,
     }));
     const prune = this.now() - this.lastPrune >= HOUR;
     if (rows.length === 0 && !prune) return this.writing;
@@ -104,6 +110,8 @@ export class UsageHistory {
                   cpuMax: sql`excluded.cpu_max`,
                   memoryBytes: sql`excluded.memory_bytes`,
                   players: sql`excluded.players`,
+                  diskFreeBytes: sql`excluded.disk_free_bytes`,
+                  diskTotalBytes: sql`excluded.disk_total_bytes`,
                 },
               }),
           );
@@ -121,6 +129,25 @@ export class UsageHistory {
       }
     });
     return this.writing;
+  }
+
+  // The last reading of each bucket, not the average: free space is a level, and after the disk was enlarged an average
+  // of both sizes would be one that never existed. With a single max() SQLite takes the other columns from its row.
+  private async disk(from: number, to: number, bucketMs: number): Promise<DiskReading[]> {
+    const width = sql.raw(String(Math.trunc(bucketMs)));
+    const bucket = sql<number>`(${usageHistory.at} / ${width}) * ${width}`;
+    const rows = await this.db
+      .select({
+        at: bucket,
+        last: sql<number>`max(${usageHistory.at})`,
+        freeBytes: usageHistory.diskFreeBytes,
+        totalBytes: usageHistory.diskTotalBytes,
+      })
+      .from(usageHistory)
+      .where(sql`${usageHistory.serverId} = ${HOST_ID} and ${usageHistory.at} >= ${from} and ${usageHistory.at} <= ${to} and ${usageHistory.diskTotalBytes} is not null and ${usageHistory.diskFreeBytes} is not null`)
+      .groupBy(bucket)
+      .orderBy(bucket);
+    return rows.map((row) => ({ at: Number(row.at), freeBytes: row.freeBytes ?? 0, totalBytes: row.totalBytes ?? 0 }));
   }
 
   async query(range: UsageRange): Promise<UsageHistoryResponse> {
@@ -147,6 +174,8 @@ export class UsageHistory {
       .from(usageHistory)
       .where(sql`${usageHistory.at} >= ${from}`)
       .groupBy(usageHistory.serverId, bucket);
+    const disk = new Map((await this.disk(from, now, bucketMs)).map((reading) => [reading.at, reading]));
+    const diskFullInDays = daysUntilFull(await this.disk(now - FORECAST_SPAN_MS, now, HOUR), now);
 
     const byServer = new Map<string, Map<number, UsageHistoryPoint>>();
     for (const row of rows) {
@@ -175,7 +204,11 @@ export class UsageHistory {
       bucketMs,
       from,
       to,
-      host: series(byServer.get(HOST_ID)),
+      host: series(byServer.get(HOST_ID)).map((point): HostHistoryPoint => {
+        const reading = disk.get(point.at);
+        return { ...point, diskFreeBytes: reading?.freeBytes ?? null, diskTotalBytes: reading?.totalBytes ?? null };
+      }),
+      diskFullInDays,
       servers: [...byServer.keys()].filter((id) => id !== HOST_ID).map((serverId) => ({ serverId, points: series(byServer.get(serverId)) })),
     };
     if (this.cacheVersion === version && Math.floor(this.now() / MINUTE) === minute) {

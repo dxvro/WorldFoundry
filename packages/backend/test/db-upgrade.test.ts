@@ -23,12 +23,12 @@ afterEach(() => {
   handle?.close();
 });
 
-// the migrations as they were before this release: every file up to and including 0001
-async function previousMigrations(): Promise<string> {
+// the migrations as they were before this release: every file up to and including `last`
+async function previousMigrations(last = 1): Promise<string> {
   const target = path.join(dir, 'previous');
   await mkdir(path.join(target, 'meta'), { recursive: true });
   const journal = JSON.parse(await readFile(path.join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')) as Journal;
-  const kept = journal.entries.filter((entry) => entry.idx <= 1);
+  const kept = journal.entries.filter((entry) => entry.idx <= last);
   for (const entry of kept) await cp(path.join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), path.join(target, `${entry.tag}.sql`));
   await writeFile(path.join(target, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries: kept }));
   return target;
@@ -123,7 +123,19 @@ describe('upgrading a database from the previous schema', () => {
     expect(await scalar('SELECT count(*) FROM invites')).toBe(0);
     expect(await scalar("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'activity_server_id_idx'")).toBe(1);
     expect(await scalar("SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'activity_server_at_idx'")).toBe(0);
-    expect(await scalar('SELECT count(*) FROM __drizzle_migrations')).toBe(22);
+    expect(await scalar('SELECT count(*) FROM __drizzle_migrations')).toBe(23);
+  });
+
+  it('keeps the usage history from before the disk was part of it', async () => {
+    handle = await openDb(path.join(dir, 'worldfoundry.db'));
+    await migrate(handle.db, { migrationsFolder: await previousMigrations(21) });
+    await handle.client.execute("INSERT INTO usage_history (server_id, at, cpu_avg, cpu_max, memory_bytes, players) VALUES ('', 60000, 1.5, 2.5, 1000, NULL), ('s-1', 60000, 3, 4, 500, 2)");
+    await runMigrations(handle.db);
+    const rows = (await handle.client.execute('SELECT * FROM usage_history ORDER BY server_id')).rows.map((row) => ({ ...row }));
+    expect(rows).toEqual([
+      { server_id: '', at: 60000, cpu_avg: 1.5, cpu_max: 2.5, memory_bytes: 1000, players: null, disk_free_bytes: null, disk_total_bytes: null },
+      { server_id: 's-1', at: 60000, cpu_avg: 3, cpu_max: 4, memory_bytes: 500, players: 2, disk_free_bytes: null, disk_total_bytes: null },
+    ]);
   });
 
   it('marks only a database it created as a new installation, until that is settled', async () => {
@@ -169,7 +181,7 @@ describe('upgrading a database from the previous schema', () => {
     await seedPreviousSchema();
     await runMigrations(handle.db);
     await runMigrations(handle.db);
-    expect(await scalar('SELECT count(*) FROM __drizzle_migrations')).toBe(22);
+    expect(await scalar('SELECT count(*) FROM __drizzle_migrations')).toBe(23);
 
     const app = buildApp({ db: handle.db, config: { ...testConfig(dir), javaAutoInstall: false }, modrinth: new FakeModrinth().api(), javaStandardRoots: [] });
     await app.ready();
@@ -193,7 +205,7 @@ describe('upgrading a database from the previous schema', () => {
 
   it('keeps the earlier migrations untouched while new ones are only added', async () => {
     const files = (await readdir(MIGRATIONS_FOLDER)).filter((name) => name.endsWith('.sql')).sort();
-    expect(files).toHaveLength(22);
+    expect(files).toHaveLength(23);
     expect(files.slice(0, 2)).toEqual(['0000_dazzling_onslaught.sql', '0001_dry_thunderbolt.sql']);
     // the line endings depend on the checkout (core.autocrlf), the content does not
     const earlier = (await readFile(path.join(MIGRATIONS_FOLDER, files[1] as string), 'utf8')).replace(/\r\n/g, '\n');

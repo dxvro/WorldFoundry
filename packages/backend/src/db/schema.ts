@@ -266,6 +266,9 @@ export const usageHistory = sqliteTable(
     memoryBytes: integer('memory_bytes'),
     // most players online at once in the minute (servers only)
     players: integer('players'),
+    // the disk of the data folder at the end of the minute (the machine only; null: not measured)
+    diskFreeBytes: integer('disk_free_bytes'),
+    diskTotalBytes: integer('disk_total_bytes'),
   },
   (t) => [primaryKey({ columns: [t.serverId, t.at] }), index('usage_history_at_idx').on(t.at)],
 );

@@ -224,12 +224,21 @@ export interface UsageHistoryPoint {
   players: number | null;
 }
 
+export interface HostHistoryPoint extends UsageHistoryPoint {
+  // the disk of the data folder at the end of the bucket
+  diskFreeBytes: number | null;
+  diskTotalBytes: number | null;
+}
+
 export interface UsageHistoryResponse {
   range: UsageRange;
   bucketMs: number;
   from: number;
   to: number;
-  host: UsageHistoryPoint[];
+  host: HostHistoryPoint[];
+  // in about how many days the disk of the data folder is full, from the growth of the last days whatever the range is;
+  // null: not within 60 days, or too little data
+  diskFullInDays: number | null;
   servers: Array<{ serverId: string; points: UsageHistoryPoint[] }>;
 }
 

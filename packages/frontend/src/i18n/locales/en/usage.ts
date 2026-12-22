@@ -54,7 +54,7 @@ export const usage = {
   storageMeterLabel: (server: string) => `Storage of ${server}`,
   storageUnreadable: 'The server folder could not be read.',
   history: 'History',
-  historyIntro: 'Kept for 30 days, also across restarts. The lines show the average of each period; the peak is in the text. Gaps: WorldFoundry or the server was not running.',
+  historyIntro: 'Kept for 30 days, also across restarts. The lines show the average of each period; the peak is in the text. Gaps: WorldFoundry or the server was not running. For the disk, the line shows the used space at the end of each period; it is the disk of the data folder, so folders on other disks are not part of it.',
   ranges: {
     day: '24 hours',
     week: '7 days',
@@ -66,5 +66,6 @@ export const usage = {
   playersPeak: (count: number) => (count === 1 ? 'at most 1 player at once' : `at most ${count} players at once`),
   noPlayersData: 'No players online in this period.',
   historyEmpty: 'Nothing recorded in this period yet.',
+  diskFull: (days: number) => `At this rate the disk is full in about ${days === 1 ? '1 day' : `${days} days`}.`,
   historyChart: (what: string, server: string, range: string) => `${what} of ${server}, ${range}`,
 };

@@ -33,8 +33,8 @@ describe('the usage history', () => {
     await history.flush();
     const rows = await t.db.select().from(usageHistory);
     expect(rows.map((row) => ({ ...row, at: row.at.getTime() })).sort((a, b) => a.serverId.localeCompare(b.serverId))).toEqual([
-      { serverId: HOST_ID, at: START, cpuAvg: 20, cpuMax: 30, memoryBytes: 2000, players: null },
-      { serverId: 's1', at: START, cpuAvg: 5, cpuMax: 5, memoryBytes: 500, players: 3 },
+      { serverId: HOST_ID, at: START, cpuAvg: 20, cpuMax: 30, memoryBytes: 2000, players: null, diskFreeBytes: null, diskTotalBytes: null },
+      { serverId: 's1', at: START, cpuAvg: 5, cpuMax: 5, memoryBytes: 500, players: 3, diskFreeBytes: null, diskTotalBytes: null },
     ]);
     // stopping writes the open minute too
     await history.flush(true);
@@ -57,9 +57,9 @@ describe('the usage history', () => {
     expect(day.host).toHaveLength(288);
     expect(day.to).toBe(START + 10 * MINUTE);
     const first = day.host.find((point) => point.at === START);
-    expect(first).toEqual({ at: START, cpuAvg: 20, cpuMax: 40, memoryBytes: 100, players: null });
+    expect(first).toEqual({ at: START, cpuAvg: 20, cpuMax: 40, memoryBytes: 100, players: null, diskFreeBytes: null, diskTotalBytes: null });
     expect(day.host.find((point) => point.at === START + 5 * MINUTE)?.cpuMax).toBe(90);
-    expect(day.host[0]).toEqual({ at: day.from, cpuAvg: null, cpuMax: null, memoryBytes: null, players: null });
+    expect(day.host[0]).toEqual({ at: day.from, cpuAvg: null, cpuMax: null, memoryBytes: null, players: null, diskFreeBytes: null, diskTotalBytes: null });
     expect(day.servers).toHaveLength(1);
     expect(day.servers[0]?.points.filter((point) => point.players !== null).map((point) => point.players)).toEqual([1, 4]);
 
@@ -126,28 +126,143 @@ describe('the usage history', () => {
 
     // first query hits the database; a second one in the same minute reuses the cache
     const first = await history.query('day');
-    expect(selects).toBe(1);
+    const perQuery = selects;
+    expect(perQuery).toBeGreaterThan(0);
     const cached = await history.query('day');
-    expect(selects).toBe(1);
+    expect(selects).toBe(perQuery);
     expect(cached).toBe(first);
 
     // another range has its own cache entry
     await history.query('week');
-    expect(selects).toBe(2);
+    expect(selects).toBe(2 * perQuery);
     await history.query('week');
-    expect(selects).toBe(2);
+    expect(selects).toBe(2 * perQuery);
 
     // flushing new rows in the same minute invalidates the cache immediately
     history.add(now, HOST_ID, { cpuPercent: 80, memoryBytes: 800 });
     await history.flush(true);
     const afterFlush = await history.query('day');
-    expect(selects).toBe(3);
+    expect(selects).toBe(3 * perQuery);
     expect(afterFlush.host.find((point) => point.at === START + 5 * MINUTE)?.cpuAvg).toBe(80);
 
     // advancing to the next minute invalidates the cache even without a flush
     now += MINUTE;
     await history.query('day');
-    expect(selects).toBe(4);
+    expect(selects).toBe(4 * perQuery);
+  });
+});
+
+describe('the disk in the history', () => {
+  const GB = 1024 ** 3;
+  const HOUR = 60 * MINUTE;
+  let t: TestDb;
+  afterEach(async () => {
+    await t.cleanup();
+  });
+  const load = { cpuPercent: 1, memoryBytes: 1 };
+  const monitorSources = (now: () => number, disk: UsageSources['disk']): UsageSources => ({
+    cpuTimes: () => ({ idle: 1, total: 2 }),
+    totalMemory: () => 1000,
+    freeMemory: () => 400,
+    loadAverage: () => [0, 0, 0],
+    uptimeSeconds: () => 1,
+    disk,
+    servers: () => [],
+    ownMemory: () => 1,
+    now,
+  });
+
+  it('is stored once per minute with its last value, for the machine only', async () => {
+    t = await createTestDb();
+    let now = START;
+    let free = 50 * GB;
+    const history = new UsageHistory(t.db, () => now);
+    const monitor = new UsageMonitor({ ...monitorSources(() => now, async () => ({ totalBytes: 100 * GB, freeBytes: free })), servers: () => [{ serverId: 's1', cpuPercent: 1, rssBytes: 1 }] }, 5000, 120, history);
+    await monitor.sample();
+    now += 5000;
+    free = 40 * GB;
+    await monitor.sample();
+    await monitor.flush();
+    const rows = await t.db.select().from(usageHistory);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.serverId === HOST_ID)).toMatchObject({ memoryBytes: 600, diskFreeBytes: 40 * GB, diskTotalBytes: 100 * GB });
+    expect(rows.find((row) => row.serverId === 's1')).toMatchObject({ diskFreeBytes: null, diskTotalBytes: null });
+  });
+
+  it('gives the last value of each bucket, also when the disk was enlarged in it, and null where it was not measured', async () => {
+    t = await createTestDb();
+    let now = START;
+    const history = new UsageHistory(t.db, () => now);
+    history.add(START, HOST_ID, { ...load, disk: { totalBytes: 100 * GB, freeBytes: 10 * GB } });
+    history.add(START + MINUTE, HOST_ID, { ...load, disk: { totalBytes: 200 * GB, freeBytes: 110 * GB } });
+    // reading the disk failed, the load was measured
+    history.add(START + 2 * MINUTE, HOST_ID, load);
+    history.add(START + 5 * MINUTE, HOST_ID, load);
+    // the clock was ahead for a moment
+    history.add(START + 9 * MINUTE, HOST_ID, { ...load, disk: { totalBytes: 1, freeBytes: 1 } });
+    await history.flush(true);
+    now = START + 6 * MINUTE;
+
+    for (const range of ['day', 'week', 'month'] as const) {
+      const { host, servers, diskFullInDays } = await history.query(range);
+      const measured = host.filter((point) => point.diskTotalBytes !== null);
+      expect(measured.map((point) => [point.diskFreeBytes, point.diskTotalBytes])).toEqual([[110 * GB, 200 * GB]]);
+      expect(host.at(-1)?.cpuAvg).toBe(1);
+      expect(diskFullInDays).toBeNull();
+      expect(servers).toEqual([]);
+    }
+    expect((await history.query('day')).host.at(-1)).toMatchObject({ at: START + 5 * MINUTE, diskFreeBytes: null, diskTotalBytes: null });
+  });
+
+  it('estimates from all stored days, whatever the range is', async () => {
+    t = await createTestDb();
+    const now = START + 5 * 24 * HOUR;
+    const history = new UsageHistory(t.db, () => now);
+    // 10 GB a day, 100 GB free at the end
+    for (let hour = 0; hour <= 120; hour++) history.add(START + hour * HOUR, HOST_ID, { ...load, disk: { totalBytes: 500 * GB, freeBytes: Math.round((150.5 - (hour * 10) / 24) * GB) } });
+    await history.flush(true);
+    expect((await history.query('day')).diskFullInDays).toBe(10);
+    expect((await history.query('month')).diskFullInDays).toBe(10);
+  });
+
+  it('goes on with CPU and memory while reading the disk hangs, asks only once, and takes a late answer', async () => {
+    t = await createTestDb();
+    let now = START;
+    let calls = 0;
+    let answer!: (disk: { totalBytes: number; freeBytes: number }) => void;
+    const history = new UsageHistory(t.db, () => now);
+    const monitor = new UsageMonitor(
+      monitorSources(() => now, () => {
+        calls++;
+        return calls === 1 ? Promise.resolve({ totalBytes: 100, freeBytes: 60 }) : new Promise((resolve) => (answer = resolve));
+      }),
+      20,
+      120,
+      history,
+    );
+    for (let i = 0; i < 4; i++) {
+      await monitor.sample();
+      now += MINUTE;
+    }
+    expect(calls).toBe(2);
+    expect(monitor.snapshot().samples).toHaveLength(4);
+    // the value from before is not passed off as the present one
+    expect(monitor.snapshot().host.disk).toBeNull();
+    answer({ totalBytes: 100, freeBytes: 30 });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(monitor.snapshot().host.disk).toEqual({ totalBytes: 100, freeBytes: 30 });
+    await monitor.flush();
+    const rows = await t.db.select().from(usageHistory).orderBy(usageHistory.at);
+    expect(rows.map((row) => [row.memoryBytes, row.diskFreeBytes])).toEqual([[600, 60], [600, null], [600, null], [600, null], [null, 30]]);
+  });
+
+  it('records the load when reading the disk fails', async () => {
+    t = await createTestDb();
+    const history = new UsageHistory(t.db, () => START);
+    const monitor = new UsageMonitor(monitorSources(() => START, async () => Promise.reject(new Error('EIO'))), 5000, 120, history);
+    await monitor.sample();
+    await monitor.flush();
+    expect(await t.db.select().from(usageHistory)).toEqual([expect.objectContaining({ memoryBytes: 600, diskFreeBytes: null, diskTotalBytes: null })]);
   });
 });
 
@@ -167,6 +282,8 @@ describe('the history route', () => {
       const response = await env.call<UsageHistoryResponse>('GET', `/api/system/usage/history?range=${range}`);
       expect(response.status).toBe(200);
       expect(response.body.host).toHaveLength(points);
+      expect(response.body.host[0]).toMatchObject({ diskFreeBytes: null, diskTotalBytes: null });
+      expect(response.body.diskFullInDays).toBeNull();
     }
     expect((await env.call('GET', '/api/system/usage/history?range=year')).status).toBe(400);
   });

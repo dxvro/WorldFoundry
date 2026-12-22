@@ -187,7 +187,9 @@ describe('usage history', () => {
       bucketMs,
       from: points[0],
       to,
-      host: points.map((at, i) => point(at, { cpuAvg: 10 + i, cpuMax: range === 'day' ? 70 : 95, memoryBytes: 8 * GB })),
+      // the disk is measured from the second point on
+      host: points.map((at, i) => ({ ...point(at, { cpuAvg: 10 + i, cpuMax: range === 'day' ? 70 : 95, memoryBytes: 8 * GB }), diskFreeBytes: i === 0 ? null : (50 - 10 * i) * GB, diskTotalBytes: i === 0 ? null : 100 * GB })),
+      diskFullInDays: null as number | null,
       servers: [{ serverId: 'srv-1', points: points.map((at, i) => point(at, { cpuAvg: 5, cpuMax: 9, memoryBytes: 1.5 * GB, players: i })) }],
     };
   };
@@ -210,11 +212,62 @@ describe('usage history', () => {
     expect(api.callsTo('GET /api/system/usage/history').map((call) => new URL(call.url, 'http://x').searchParams.get('range'))).toEqual(['day', 'week']);
   });
 
+  it('shows the used space of the disk, and no estimate when there is none', async () => {
+    mockApi({
+      ...baseRoutes(serverFixture({ name: 'Survival', status: running })),
+      'GET /api/system/usage': () => ({ body: usage }),
+      'GET /api/system/usage/history': () => ({ body: history('day') }),
+    });
+    render(<App />);
+    const section = (await screen.findByRole('heading', { name: 'History' })).closest('section') as HTMLElement;
+    // 100 GB with 30 GB free at the end
+    expect(await within(section).findByRole('img', { name: 'Disk (data folder) of This machine, 24 hours: 70 GB' })).toBeInTheDocument();
+    expect(within(section).getByText('30 GB free of 100 GB')).toBeInTheDocument();
+    expect(within(section).queryByText(/At this rate/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [12, 'At this rate the disk is full in about 12 days.'],
+    [1, 'At this rate the disk is full in about 1 day.'],
+  ])('says when the disk is full in %i days', async (days, text) => {
+    mockApi({
+      ...baseRoutes(serverFixture({ name: 'Survival', status: running })),
+      'GET /api/system/usage': () => ({ body: usage }),
+      'GET /api/system/usage/history': () => ({ body: { ...history('day'), diskFullInDays: days } }),
+    });
+    render(<App />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('leaves the disk out where it was never measured', async () => {
+    const day = history('day');
+    mockApi({
+      ...baseRoutes(serverFixture({ name: 'Survival', status: running })),
+      'GET /api/system/usage': () => ({ body: usage }),
+      'GET /api/system/usage/history': () => ({ body: { ...day, host: day.host.map((entry) => ({ ...entry, diskFreeBytes: null, diskTotalBytes: null })) } }),
+    });
+    render(<App />);
+    const section = (await screen.findByRole('heading', { name: 'History' })).closest('section') as HTMLElement;
+    expect(await within(section).findByRole('img', { name: /CPU of This machine/ })).toBeInTheDocument();
+    expect(within(section).queryByRole('img', { name: /Disk/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the disk also when nothing else was measured', async () => {
+    mockApi({
+      ...baseRoutes(serverFixture({ name: 'Survival', status: running })),
+      'GET /api/system/usage': () => ({ body: usage }),
+      // more free than there is: never drawn below zero
+      'GET /api/system/usage/history': () => ({ body: { ...history('day'), host: [{ ...point(0), diskFreeBytes: 101 * GB, diskTotalBytes: 100 * GB }], servers: [] } }),
+    });
+    render(<App />);
+    expect(await screen.findByRole('img', { name: 'Disk (data folder) of This machine, 24 hours: 0 B' })).toBeInTheDocument();
+  });
+
   it('says when nothing was recorded yet', async () => {
     mockApi({
       ...baseRoutes(serverFixture({ name: 'Survival', status: running })),
       'GET /api/system/usage': () => ({ body: usage }),
-      'GET /api/system/usage/history': () => ({ body: { ...history('day'), host: [point(0)], servers: [] } }),
+      'GET /api/system/usage/history': () => ({ body: { ...history('day'), host: [{ ...point(0), diskFreeBytes: null, diskTotalBytes: null }], servers: [] } }),
     });
     render(<App />);
     expect(await screen.findByText('Nothing recorded in this period yet.')).toBeInTheDocument();

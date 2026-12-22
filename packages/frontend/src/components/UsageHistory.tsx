@@ -3,10 +3,10 @@ import { useI18n } from '../i18n';
 import { systemApi } from '../lib/endpoints';
 import { formatBytes, formatDayTime, formatPercent } from '../lib/format';
 import { useGlide } from '../lib/motion';
-import type { ServerView, UsageHistoryPoint, UsageRange } from '../lib/types';
+import type { HostHistoryPoint, ServerView, UsageHistoryPoint, UsageRange } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
 import { Sparkline } from './Sparkline';
-import { ErrorNotice, LoadingBlock, Section } from './ui';
+import { ErrorNotice, LoadingBlock, Notice, Section } from './ui';
 
 const RANGES: readonly UsageRange[] = ['day', 'week', 'month'];
 const HIGH = 85;
@@ -22,13 +22,29 @@ const peakOf = (points: readonly UsageHistoryPoint[], pick: (point: UsageHistory
 
 function Chart({ title, detail, children }: { title: string; detail: string | null; children: ReactNode }): ReactNode {
   return (
-    <div className="min-w-0 space-y-1">
+    // the chart at the bottom: charts of a row stay in line when one heading needs two lines
+    <div className="flex min-w-0 flex-col justify-between gap-1">
       <p className="flex flex-wrap items-baseline justify-between gap-x-2">
         <span className="label">{title}</span>
         {detail === null ? null : <span className="hint">{detail}</span>}
       </p>
       {children}
     </div>
+  );
+}
+
+// The used space of the disk; the scale is the largest size it had in the period, so an enlarged disk keeps one scale
+function DiskChart({ points, title, label }: { points: readonly HostHistoryPoint[]; title: string; label: string }): ReactNode {
+  const { t } = useI18n();
+  const last = points.findLast((point) => point.diskTotalBytes !== null && point.diskFreeBytes !== null);
+  // recorded since a later version than the rest: older days have no disk
+  if (last === undefined) return null;
+  const size = Math.max(...points.map((point) => point.diskTotalBytes ?? 0));
+  const used = points.map((point) => ({ at: point.at, value: point.diskTotalBytes === null || point.diskFreeBytes === null ? null : Math.max(0, point.diskTotalBytes - point.diskFreeBytes) }));
+  return (
+    <Chart title={title} detail={t.usage.diskDetail(formatBytes(last.diskFreeBytes ?? 0), formatBytes(last.diskTotalBytes ?? 0))}>
+      <Sparkline points={used} max={size} warnAt={size * (HIGH / 100)} label={label} format={formatBytes} formatAt={formatDayTime} />
+    </Chart>
   );
 }
 
@@ -67,11 +83,11 @@ export function UsageHistorySection({ servers, totalMemoryBytes }: { servers: re
           ) : (
             <ErrorNotice error={query.error} title={u.loadFailed} />
           )
-        ) : data.host.every((point) => point.cpuAvg === null && point.memoryBytes === null) ? (
+        ) : data.host.every((point) => point.cpuAvg === null && point.memoryBytes === null && point.diskTotalBytes === null) ? (
           <p className="hint">{u.historyEmpty}</p>
         ) : (
           <>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <Chart title={`${u.host}: ${u.cpu}`} detail={peakText(peakOf(data.host, (point) => point.cpuMax), formatPercent)}>
                 <Sparkline points={series(data.host, (point) => point.cpuAvg)} max={100} warnAt={HIGH} label={u.historyChart(u.cpu, u.host, rangeText)} format={formatPercent} formatAt={formatDayTime} />
               </Chart>
@@ -85,7 +101,9 @@ export function UsageHistorySection({ servers, totalMemoryBytes }: { servers: re
                   formatAt={formatDayTime}
                 />
               </Chart>
+              <DiskChart points={data.host} title={`${u.host}: ${u.disk}`} label={u.historyChart(u.disk, u.host, rangeText)} />
             </div>
+            {data.diskFullInDays === null ? null : <Notice tone="warn">{u.diskFull(data.diskFullInDays)}</Notice>}
             <ul className="space-y-3" aria-label={`${u.history}: ${u.servers}`}>
               {servers.map((server) => {
                 const points = data.servers.find((entry) => entry.serverId === server.id)?.points ?? [];
