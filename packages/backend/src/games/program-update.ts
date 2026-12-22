@@ -1,6 +1,6 @@
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Server } from '../db/schema.js';
+import { readServerText } from '../lib/server-files.js';
 import { exists } from './steam-game.js';
 import type { ProgramUpdateSupport } from './types.js';
 
@@ -34,7 +34,7 @@ export function parseSteamManifest(text: string): SteamManifest | null {
 
 export function steamProgramUpdate(appId: number, programDir: (dir: string) => string, programs: (dir: string) => string[]): ProgramUpdateSupport {
   const manifest = async (dir: string): Promise<SteamManifest | null> =>
-    parseSteamManifest(await readFile(path.join(programDir(dir), 'steamapps', `appmanifest_${appId}.acf`), 'utf8').catch(() => ''));
+    parseSteamManifest(await readServerText(dir, path.join(programDir(dir), 'steamapps', `appmanifest_${appId}.acf`)).catch(() => ''));
   return {
     installed: async (_server: Server, dir: string) => {
       const found = await manifest(dir);

@@ -256,6 +256,15 @@ export const errors = {
     EXPORT_NOTHING: 'There is no world data to export, or the backup contains no world.',
     CHECKSUM_UNAVAILABLE: 'No checksum is published for the installer. The download was cancelled for safety reasons.',
     FILE_EXISTS: (p: Details) => (text(p.file) === undefined ? 'A file with this name already exists in the server folder.' : `The file "${p.file}" already exists in the server folder.`),
+    SERVER_FILE_OUTSIDE: (p: Details) =>
+      p.use === 'install'
+        ? `"${p.file}" leads out of the server folder through a link. A program is neither installed nor updated there, because it would overwrite files elsewhere. Please put a real folder or file in its place. To keep servers on another disk, move the whole folder of all servers there instead.`
+        : text(p.file) === undefined ? 'A file or folder leads out of the server folder through a link, or to nothing. WorldFoundry neither reads nor changes it. Please replace the link with a real file or folder.' : `"${p.file}" leads out of the server folder through a link, or to nothing. WorldFoundry neither reads nor changes it. Please replace the link with a real file or folder.`,
+    SERVER_FILE_IRREGULAR: (p: Details) =>
+      p.use === 'hardlink'
+        ? `"${p.file}" in the server folder is the same file as another one (a hard link). WorldFoundry does not change it. Please replace it with a copy of its own.`
+        : text(p.file) === undefined ? 'A file in the server folder is not a regular file. Please remove it.' : `"${p.file}" in the server folder is not a regular file. Please remove it.`,
+    SERVER_FILE_TOO_LARGE: (p: Details) => (text(p.file) === undefined ? 'A file in the server folder is too large to be read.' : `The file "${p.file}" in the server folder is too large to be read.`),
     FILE_LOCKED: (details: Details) =>
       text(details.fileName) === undefined
         ? 'The file is used by another program or is read-only. Please stop that program (e.g. the Minecraft server) and try again.'

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
-import { lstatSync } from 'node:fs';
-import { cp, lstat, readFile, readdir } from 'node:fs/promises';
+import type { Dirent } from 'node:fs';
+import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { BackupService } from '../backups/service.js';
@@ -24,8 +24,8 @@ import { SANDBOX_DIR } from '../process/sandbox.js';
 import type { ProcessManager } from '../process/manager.js';
 import { moveProperties } from '../properties/move-ports.js';
 import { compareWorldToTarget } from '../worldio/data-versions.js';
-import { parseLevelDat } from '../worldio/level-dat.js';
-import { STAGING } from './clone.js';
+import { readLevelDat } from '../worldio/level-dat.js';
+import { copyEntry, STAGING, type TreeCopy } from './clone.js';
 import { ServerNameSchema, stripControlChars } from './schemas.js';
 import type { ServerService } from './service.js';
 
@@ -226,19 +226,17 @@ export class VersionChangeService {
             this.assertNotBusy(current);
             const entries = await this.copyEntries(sourceDir);
             await assertFreeSpace(this.freeSpace, targetDir, (await sizeOf(entries)) + 64 * 1024 * 1024, 'server-copy');
-            for (const entry of entries) {
+            const tree: TreeCopy = { root: sourceDir, targetRoot: targetDir, entriesOf: carriedOver };
+            let links = 0;
+            for (const { name, abs, entry } of entries) {
               try {
-                await cp(entry.abs, path.join(targetDir, entry.name), {
-                  recursive: true,
-                  force: true,
-                  verbatimSymlinks: true,
-                  filter: (from) => from === entry.abs || !leftOut(path.basename(from), isDirSync(from)),
-                });
+                links += await copyEntry(tree, abs, entry, path.join(targetDir, name));
               } catch (error) {
-                this.logger.warn({ err: error, serverId: source.id, item: entry.name }, 'Copying for a new version failed');
-                warnings.push(msg('VERSION_COPY_WARN_ITEM', { item: entry.name }));
+                this.logger.warn({ err: error, serverId: source.id, item: name }, 'Copying for a new version failed');
+                warnings.push(msg('VERSION_COPY_WARN_ITEM', { item: name }));
               }
             }
+            if (links > 0) warnings.push(msg('CLONE_WARN_LINKS', { count: links }));
           });
           const port = (await this.row(id)).port;
           await moveProperties(sourceDir, targetDir, source.port, port).catch(() => warnings.push(msg('VERSION_COPY_WARN_ITEM', { item: 'server.properties' })));
@@ -263,13 +261,13 @@ export class VersionChangeService {
     }
   }
 
-  private async copyEntries(sourceDir: string): Promise<{ name: string; abs: string }[]> {
-    const out: { name: string; abs: string }[] = [];
+  private async copyEntries(sourceDir: string): Promise<{ name: string; abs: string; entry: Dirent }[]> {
+    const out: { name: string; abs: string; entry: Dirent }[] = [];
     for (const entry of await readdir(sourceDir, { withFileTypes: true })) {
       const name = entry.name;
       if (entry.isSymbolicLink() || STAGING.test(name)) continue;
       if (entry.isDirectory() ? VERSION_BOUND_DIRS.has(name) : VERSION_BOUND_FILES.has(name) || ROOT_JAR.test(name)) continue;
-      out.push({ name, abs: path.join(sourceDir, name) });
+      out.push({ name, abs: path.join(sourceDir, name), entry });
     }
     return out;
   }
@@ -296,7 +294,7 @@ export class VersionChangeService {
     const dir = this.serverDir(server.id);
     try {
       const level = await readLevelName(dir);
-      const info = parseLevelDat(await readFile(path.join(dir, level, 'level.dat')));
+      const info = await readLevelDat(path.join(dir, level));
       return { name: info.mcVersion, dataVersion: info.dataVersion };
     } catch {
       return null;
@@ -314,14 +312,9 @@ export class VersionChangeService {
   }
 }
 
-// cp calls its filter for every path; a name is only left out when it is of the matching kind
-function isDirSync(file: string): boolean {
-  try {
-    return lstatSync(file).isDirectory();
-  } catch {
-    return false;
-  }
-}
+// what of a folder goes into the copy; a name is only left out when it is of the matching kind
+const carriedOver = async (folder: string): Promise<{ abs: string; entry: Dirent }[]> =>
+  (await readdir(folder, { withFileTypes: true })).filter((entry) => !leftOut(entry.name, entry.isDirectory())).map((entry) => ({ abs: path.join(folder, entry.name), entry }));
 
 async function sizeOf(entries: readonly { abs: string }[]): Promise<number> {
   let total = 0;

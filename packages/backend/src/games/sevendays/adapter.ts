@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { telnetCommand, type TelnetTarget } from '../../lib/telnet.js';
+import { assertInstallFolder, copyServerFile, keepOrMakeServerFolder, readServerText, writeServerFile } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema, stripControlChars } from '../../servers/schemas.js';
@@ -205,13 +205,17 @@ export class SevenDaysAdapter implements GameAdapter {
     if (this.platform !== 'linux' && this.platform !== 'win32') throw new AppError(422, 'STEAMCMD_PLATFORM', 'SteamCMD servers are supported on Windows and Linux only.');
   }
 
-  async install(_server: Server, ctx: InstallContext): Promise<Partial<Server>> {
-    await steamInstall(ctx, { steam: this.options.steam, appId: SEVENDAYS_APP_ID, branch: 'public', title: '7 Days to Die', dir: binaryDir(ctx.dir) });
-    await requireProgram(this.executable(ctx.dir), 'install');
-    await mkdir(dataDir(ctx.dir), { recursive: true });
+  checkInstallFolder(_server: Server, dir: string): Promise<void> {
+    return assertInstallFolder(dir, binaryDir(dir));
+  }
+
+  async install(server: Server, ctx: InstallContext): Promise<Partial<Server>> {
+    await steamInstall(ctx, { steam: this.options.steam, appId: SEVENDAYS_APP_ID, branch: 'public', title: '7 Days to Die', dir: binaryDir(ctx.dir), check: () => this.checkInstallFolder(server, ctx.dir) });
+    await requireProgram(ctx.dir, this.executable(ctx.dir), 'install');
+    await keepOrMakeServerFolder(ctx.dir, dataDir(ctx.dir));
     // the template that ships with the server, so every setting is documented in the file
     if (!(await exists(configPath(ctx.dir))) && (await exists(path.join(binaryDir(ctx.dir), 'serverconfig.xml')))) {
-      await copyFile(path.join(binaryDir(ctx.dir), 'serverconfig.xml'), configPath(ctx.dir));
+      await copyServerFile(ctx.dir, path.join(binaryDir(ctx.dir), 'serverconfig.xml'), configPath(ctx.dir), ctx.dir);
     }
     return {};
   }
@@ -219,9 +223,10 @@ export class SevenDaysAdapter implements GameAdapter {
   // The settings WorldFoundry owns are written into serverconfig.xml on every start; everything else in it is the user's
   private async writeConfig(server: Server, dir: string): Promise<void> {
     const settings = parseSevenDaysSettings(server);
-    const current = await readFile(configPath(dir), 'utf8').catch(() => '<?xml version="1.0"?>\n<ServerSettings>\n</ServerSettings>\n');
+    const current = await readServerText(dir, configPath(dir), { missing: '<?xml version="1.0"?>\n<ServerSettings>\n</ServerSettings>\n' });
     const serverName = stripControlChars(server.name).trim() || 'Server';
-    await writeFile(
+    await writeServerFile(
+      dir,
       configPath(dir),
       setProperties(current, {
         ServerName: serverName,
@@ -245,8 +250,8 @@ export class SevenDaysAdapter implements GameAdapter {
   async planStart(server: Server, dir: string): Promise<StartPlan> {
     const settings = parseSevenDaysSettings(server);
     const executable = this.executable(dir);
-    await requireProgram(executable, 'start');
-    await mkdir(dataDir(dir), { recursive: true });
+    await requireProgram(dir, executable, 'start');
+    await keepOrMakeServerFolder(dir, dataDir(dir));
     await this.writeConfig(server, dir);
     return {
       kind: 'launch',

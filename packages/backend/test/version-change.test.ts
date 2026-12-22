@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, readlink, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { VersionChangePreview } from '../src/contract.js';
@@ -48,6 +48,24 @@ const finished = (id: string): Promise<VersionJob> =>
     const job = (await env.call<{ job: VersionJob | null }>('GET', `/api/servers/${id}/version/job`)).body.job;
     return job !== null && job.status !== 'running' ? job : undefined;
   });
+
+describe.skipIf(process.platform === 'win32')('links in the server folder', () => {
+  it('are copied when they stay inside, and left out with a warning when they lead outside', async () => {
+    const server = await oldServer();
+    const dir = env.serverDir(server.id);
+    const outside = path.join(env.config.dataDir, 'outside');
+    await mkdir(outside, { recursive: true });
+    await symlink(outside, path.join(dir, 'config', 'elsewhere'));
+    await symlink(path.join(dir, 'config', 'mod.toml'), path.join(dir, 'config', 'same.toml'));
+    await change(server.id, { mcVersion: '1.21.1', mode: 'copy' });
+    const job = await finished(server.id);
+    expect(job.status).toBe('done');
+    const copy = env.serverDir(job.result?.serverId as string);
+    expect((await readdir(path.join(copy, 'config'))).sort()).toEqual(['mod.toml', 'same.toml']);
+    expect(await readlink(path.join(copy, 'config', 'same.toml'))).toBe(path.join(copy, 'config', 'mod.toml'));
+    expect(job.result?.warnings).toContain('1 link(s) that lead out of the server folder were not copied.');
+  });
+});
 
 describe('preview', () => {
   it('tells how the world compares to the target and has no mods for vanilla', async () => {

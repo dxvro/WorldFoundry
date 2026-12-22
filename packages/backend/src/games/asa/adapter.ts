@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readdir } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { rconCommand } from '../../lib/rcon.js';
+import { assertInstallFolder } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema } from '../../servers/schemas.js';
@@ -204,20 +205,26 @@ export class AsaAdapter implements GameAdapter {
     if (this.platform !== 'linux' && this.platform !== 'win32') throw new AppError(422, 'STEAMCMD_PLATFORM', 'SteamCMD servers are supported on Windows and Linux only.');
   }
 
-  async install(_server: Server, ctx: InstallContext): Promise<Partial<Server>> {
+  // server/ also holds the worlds, which may lie on another disk
+  checkInstallFolder(_server: Server, dir: string): Promise<void> {
+    return assertInstallFolder(dir, binaryDir(dir), [path.join(savedDir(dir), 'SavedArks')]);
+  }
+
+  async install(server: Server, ctx: InstallContext): Promise<Partial<Server>> {
     await steamInstall(ctx, {
       steam: this.options.steam,
       appId: ASA_APP_ID,
       branch: 'public',
       title: 'ARK: Survival Ascended',
       dir: binaryDir(ctx.dir),
+      check: () => this.checkInstallFolder(server, ctx.dir),
       ...(this.platform === 'win32' ? {} : { platformType: 'windows' as const }),
     });
     if (this.platform !== 'win32' && !(await exists(this.linuxExecutable(ctx.dir)))) {
       const proton = await ensureProton(this.options.protonRoot, ctx, this.options.fetch);
       ctx.log(`Proton: ${await protonVersion(proton)}`);
     }
-    if (!(await exists(this.linuxExecutable(ctx.dir)))) await requireProgram(this.windowsExecutable(ctx.dir), 'install');
+    if (!(await exists(this.linuxExecutable(ctx.dir)))) await requireProgram(ctx.dir, this.windowsExecutable(ctx.dir), 'install');
     return {};
   }
 
@@ -264,10 +271,10 @@ export class AsaAdapter implements GameAdapter {
     };
     if (this.platform === 'win32' || (await exists(this.linuxExecutable(dir)))) {
       const executable = this.platform === 'win32' ? this.windowsExecutable(dir) : this.linuxExecutable(dir);
-      await requireProgram(executable, 'start');
+      await requireProgram(dir, executable, 'start');
       return { kind: 'launch', plan: { ...common, command: executable, args: [query, ...flags], cwd: path.dirname(executable) } };
     }
-    await requireProgram(this.windowsExecutable(dir), 'start');
+    await requireProgram(dir, this.windowsExecutable(dir), 'start');
     const proton = await installedProton(this.options.protonRoot);
     if (proton === null) throw new AppError(409, 'SERVER_FILES_MISSING', 'GE-Proton is missing. Please start the installation again.');
     await requireVulkanLoader(proton);

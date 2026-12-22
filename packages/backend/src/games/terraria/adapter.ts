@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { extractZip } from '../../archive/zip.js';
@@ -6,6 +6,7 @@ import type { BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { renameWithRetry } from '../../lib/fs-retry.js';
+import { assertInstallFolder, keepOrMakeServerFolder, readServerText, removeFromServer, writeServerFile } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import { downloadToTmp } from '../../mods/downloader.js';
 import { stripColors } from '../../process/lines.js';
@@ -206,6 +207,12 @@ export class TerrariaAdapter implements GameAdapter {
     return fileName;
   }
 
+  // The new program is swapped in as a whole, so only server/ itself counts. The swap would move a link away and leave
+  // the folder behind it, which the administrator set up, unused.
+  async checkInstallFolder(_server: Server, dir: string): Promise<void> {
+    await assertInstallFolder(dir, binaryDir(dir));
+  }
+
   // the newest server from the official list, unpacked for this platform into server/
   async install(server: Server, ctx: InstallContext): Promise<Partial<Server>> {
     const fetcher = this.options.fetch ?? fetch;
@@ -236,11 +243,11 @@ export class TerrariaAdapter implements GameAdapter {
       // copied next to the old program and swapped at the end, so a failed update leaves the old version as it was
       const next = `${binaryDir(ctx.dir)}.new`;
       const old = `${binaryDir(ctx.dir)}.old`;
-      await rm(next, { recursive: true, force: true });
-      await rm(old, { recursive: true, force: true });
+      await removeFromServer(ctx.dir, next);
+      await removeFromServer(ctx.dir, old);
       try {
         await cp(source, next, { recursive: true });
-        await requireProgram(path.join(next, path.basename(this.executable(ctx.dir))), 'install');
+        await requireProgram(ctx.dir, path.join(next, path.basename(this.executable(ctx.dir))), 'install');
         ctx.signal.throwIfAborted();
         const replaces = await exists(binaryDir(ctx.dir));
         // with retries: a virus scanner holds new programs open for a moment on Windows
@@ -252,22 +259,23 @@ export class TerrariaAdapter implements GameAdapter {
           throw error;
         }
       } finally {
-        await rm(next, { recursive: true, force: true }).catch(() => undefined);
+        await removeFromServer(ctx.dir, next).catch(() => undefined);
       }
-      await rm(old, { recursive: true, force: true }).catch(() => undefined);
+      await removeFromServer(ctx.dir, old).catch(() => undefined);
     } finally {
       await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
     }
-    await requireProgram(this.executable(ctx.dir), 'install');
-    await mkdir(worldsDir(ctx.dir), { recursive: true });
+    await requireProgram(ctx.dir, this.executable(ctx.dir), 'install');
+    await keepOrMakeServerFolder(ctx.dir, worldsDir(ctx.dir));
     return { gameSettings: JSON.stringify({ ...parseTerrariaSettings(server), version }) };
   }
 
   // serverconfig.txt is written from the settings on every start; lines the user added (motd, secure, ...) stay
   private async writeSettings(server: Server, dir: string): Promise<void> {
     const settings = parseTerrariaSettings(server);
-    const current = await readFile(configFile(dir), 'utf8').catch(() => '');
-    await writeFile(
+    const current = await readServerText(dir, configFile(dir), { missing: '' });
+    await writeServerFile(
+      dir,
       configFile(dir),
       writeConfig(current, {
         world: path.join(worldsDir(dir), `${settings.world}.wld`),
@@ -290,8 +298,8 @@ export class TerrariaAdapter implements GameAdapter {
   async planStart(server: Server, dir: string): Promise<StartPlan> {
     const settings = parseTerrariaSettings(server);
     const executable = this.executable(dir);
-    await requireProgram(executable, 'start');
-    await mkdir(worldsDir(dir), { recursive: true });
+    await requireProgram(dir, executable, 'start');
+    await keepOrMakeServerFolder(dir, worldsDir(dir));
     await this.writeSettings(server, dir);
     return {
       kind: 'launch',

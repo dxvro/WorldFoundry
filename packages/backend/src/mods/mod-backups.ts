@@ -1,9 +1,10 @@
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
-import { lstat, readdir, rm } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { ModBackupEntry, ModBackupList } from '../contract.js';
 import type { Db } from '../db/client.js';
 import { modUpdateLog } from '../db/schema.js';
+import { assertInServer, removeFromServer } from '../lib/server-files.js';
 import { rethrowFsError } from './fs-errors.js';
 import type { LoaderProfile } from './profile.js';
 
@@ -42,6 +43,8 @@ async function listFiles(dir: string): Promise<Array<{ name: string; size: numbe
 // Backups are grouped per mod using the update log (which file belongs to which update); the newest `keep`
 // per mod stay. Files the log does not know are shown but never removed.
 async function analyze(env: ModBackupEnv, keep: number, protectedFile: string | null): Promise<Analysis> {
+  // the server may run and have put a link there
+  await assertInServer(env.serverDir, backupDirOf(env));
   const files = await listFiles(backupDirOf(env));
   if (files.length === 0) return { entries: [], removable: [] };
   const log = await env.db
@@ -109,7 +112,7 @@ export async function pruneModBackups(env: ModBackupEnv, keep: number, protected
   const gone: ModBackupEntry[] = [];
   for (const entry of removable) {
     try {
-      await rm(path.join(backupDirOf(env), entry.fileName), { force: true });
+      await removeFromServer(env.serverDir, path.join(backupDirOf(env), entry.fileName));
     } catch (error) {
       rethrowFsError(error, entry.fileName);
     }

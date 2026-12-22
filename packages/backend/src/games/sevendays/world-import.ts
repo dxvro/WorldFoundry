@@ -1,5 +1,6 @@
 import { cp } from 'node:fs/promises';
 import path from 'node:path';
+import { assertInServer, copyServerFile } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import { findDirs, isDir, isFile, moveInto, noWorld } from '../../worldio/game-world.js';
 import type { WorldImportSupport } from '../types.js';
@@ -24,9 +25,10 @@ export const sevenDaysWorldImport: WorldImportSupport = {
     }
     // the admin list of the upload, else the one of this server; Saves and GeneratedWorlds are replaced as a whole
     const uploadedAdmin = (await findDirs(staged, (_dir, files) => files.includes('serveradmin.xml')))[0];
+    for (const folder of worlds.includes('GeneratedWorlds') ? ['Saves'] : ['Saves', 'GeneratedWorlds']) await assertInServer(ctx.layout.linkRoot ?? ctx.dir, path.join(ctx.layout.root, folder));
     const currentAdmin = path.join(ctx.layout.root, 'Saves', 'serveradmin.xml');
     if (uploadedAdmin !== undefined) await moveInto(path.join(uploadedAdmin, 'serveradmin.xml'), path.join(out, 'Saves', 'serveradmin.xml'));
-    else if (await isFile(currentAdmin)) await cp(currentAdmin, path.join(out, 'Saves', 'serveradmin.xml'));
+    else if (await isFile(currentAdmin)) await copyServerFile(out, currentAdmin, path.join(out, 'Saves', 'serveradmin.xml'), ctx.dir);
     if (!worlds.includes('GeneratedWorlds') && (await isDir(path.join(ctx.layout.root, 'GeneratedWorlds')))) {
       await cp(path.join(ctx.layout.root, 'GeneratedWorlds'), path.join(out, 'GeneratedWorlds'), { recursive: true });
       worlds.push('GeneratedWorlds');

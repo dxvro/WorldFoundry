@@ -1,5 +1,4 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { InstallResult, ModBackupList, ModCompatibility, ModVersionAdjustment, ModUpdateLogEntry, RemoveResult, SearchHitDto, SearchResponse, ToggleResult } from '../contract.js';
 import type { Db } from '../db/client.js';
@@ -16,6 +15,7 @@ import { installPlan } from './installer.js';
 import { installFromCurseForge, type CfInstallResult } from './curseforge.js';
 import type { CurseForgeApi } from '../curseforge/client.js';
 import { KeyedLock } from '../lib/keyed-lock.js';
+import { assertInServer, removeFromServer } from '../lib/server-files.js';
 import { requireLoaderProfile, type LoaderProfile } from './profile.js';
 import { planInstall } from './resolver.js';
 import { assertNotRunning, type ServerRuntimeGuard } from './runtime-guard.js';
@@ -61,6 +61,11 @@ interface Context {
   server: Server;
   profile: LoaderProfile;
   env: UpdateEnv;
+}
+
+// The game can put links in the place of these folders; mods must not be moved to or deleted from another server
+async function assertOwnFolders({ env, profile }: Context): Promise<void> {
+  for (const folder of [profile.contentDir, profile.backupDir, '.tmp']) await assertInServer(env.serverDir, path.join(env.serverDir, folder));
 }
 
 export class ModService {
@@ -221,8 +226,8 @@ export class ModService {
       try {
         // both spellings, so a file switched by hand since the last scan does not stay behind
         const file = path.join(env.serverDir, env.profile.contentDir, mod.fileName);
-        await rm(file, { force: true });
-        await rm(`${file}${DISABLED_SUFFIX}`, { force: true });
+        await removeFromServer(env.serverDir, file);
+        await removeFromServer(env.serverDir, `${file}${DISABLED_SUFFIX}`);
       } catch (error) {
         this.options.logger?.error({ err: error, modId: mod.id, fileName: mod.fileName }, 'Mod file could not be deleted');
         rethrowFsError(error, mod.fileName);
@@ -257,7 +262,7 @@ export class ModService {
 
   // not a "mutating" operation: the backup folder is not read by the game, so it may run next to a started server
   cleanBackups(serverId: string): Promise<PruneResult> {
-    return this.locked(serverId, false, ({ env }) => pruneModBackups(env, this.backupKeep, null));
+    return this.locked(serverId, false, async ({ env }) => pruneModBackups(env, this.backupKeep, null));
   }
 
   checkUpdates(serverId: string): Promise<{ updates: UpdateCandidate[]; scan: ScanReport }> {
@@ -290,8 +295,11 @@ export class ModService {
   private async locked<T>(serverId: string, mutating: boolean, task: (context: Context) => Promise<T>): Promise<T> {
     const context = await this.context(serverId);
     if (mutating) assertNotRunning(this.options.guard, serverId);
-    return this.lock.run(serverId, () => {
-      if (mutating) assertNotRunning(this.options.guard, serverId);
+    return this.lock.run(serverId, async () => {
+      if (mutating) {
+        assertNotRunning(this.options.guard, serverId);
+        await assertOwnFolders(context);
+      }
       return task(context);
     });
   }

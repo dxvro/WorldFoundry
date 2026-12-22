@@ -211,7 +211,7 @@ export async function gatherFacts(stageRoot: string): Promise<ImportFacts> {
   const world = await detectStagedWorld(stageRoot);
   let level: LevelInfo;
   try {
-    level = await readLevelDat(path.join(world.worldDir, 'level.dat'));
+    level = await readLevelDat(world.worldDir);
   } catch (error) {
     if (error instanceof AppError) throw error;
     throw new AppError(422, 'LEVEL_DAT_INVALID', 'The level.dat file could not be read.');

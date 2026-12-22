@@ -1,13 +1,14 @@
-import { randomUUID } from 'node:crypto';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { AppError } from '../http/errors.js';
+import { readServerFile, removeFromServer, writeServerFile } from '../lib/server-files.js';
 
 // Minecraft shows server-icon.png from the server folder in the server list: a PNG of exactly 64 x 64 pixels.
 // It is read when the server starts.
 export const ICON_FILE = 'server-icon.png';
 export const ICON_SIZE = 64;
 export const MAX_ICON_BYTES = 256 * 1024;
+// one put there by hand may be larger than an upload
+const MAX_READ_ICON_BYTES = 8 * 1024 * 1024;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 // width and height from the IHDR chunk, which the PNG format requires right after the signature
@@ -31,26 +32,18 @@ export function assertValidIcon(data: Buffer): void {
 
 export async function readIcon(dir: string): Promise<Buffer | null> {
   try {
-    const data = await readFile(path.join(dir, ICON_FILE));
+    const data = await readServerFile(dir, path.join(dir, ICON_FILE), { maxBytes: MAX_READ_ICON_BYTES });
     return pngSize(data) === null ? null : data;
   } catch {
     return null;
   }
 }
 
-// through a temporary file, so a running server never reads half an icon
 export async function writeIcon(dir: string, data: Buffer): Promise<void> {
   assertValidIcon(data);
-  const tmp = path.join(dir, `.${ICON_FILE}.${randomUUID()}.tmp`);
-  try {
-    await writeFile(tmp, data, { flag: 'wx' });
-    await rename(tmp, path.join(dir, ICON_FILE));
-  } catch (error) {
-    await rm(tmp, { force: true }).catch(() => undefined);
-    throw error;
-  }
+  await writeServerFile(dir, path.join(dir, ICON_FILE), data);
 }
 
 export async function removeIcon(dir: string): Promise<void> {
-  await rm(path.join(dir, ICON_FILE), { force: true });
+  await removeFromServer(dir, path.join(dir, ICON_FILE));
 }

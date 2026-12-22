@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { copyFile, lstat, mkdir, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { unsafeEntry } from '../archive/safe-path.js';
@@ -16,6 +16,7 @@ import { parseLaunchSpec } from '../installer/launch-spec.js';
 import type { InstallService } from '../installer/service.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
+import { copyServerFile, removeFromServer, writeServerFile } from '../lib/server-files.js';
 import { msg, MsgList, parseRef } from '../messages.js';
 import type { DownloaderOptions } from '../mods/downloader.js';
 import { mapLimit, removeQuietly } from '../mods/files.js';
@@ -27,7 +28,6 @@ import type { ProcessManager } from '../process/manager.js';
 import { compareWorldToTarget } from '../worldio/data-versions.js';
 import { readLevelDat } from '../worldio/level-dat.js';
 import {
-  assertNoSymlinks,
   collectPackInventory,
   detectWorldDirs,
   isProtectedPath,
@@ -231,7 +231,7 @@ export class ModpackUpdateService {
       const serverDir = this.serverDir(server.id);
       const packDir = path.join(serverDir, PACK_DIR);
       packDirToClean = packDir;
-      await rm(packDir, { recursive: true, force: true }).catch(() => undefined);
+      await removeFromServer(serverDir, packDir).catch(() => undefined);
 
       const newPack = await this.options.modpacks.downloadPackArchive(
         currentRef.projectId,
@@ -299,7 +299,7 @@ export class ModpackUpdateService {
       return job;
     } finally {
       if (!started) {
-        if (packDirToClean !== null) await rm(packDirToClean, { recursive: true, force: true }).catch(() => undefined);
+        if (packDirToClean !== null) await removeFromServer(path.dirname(packDirToClean), packDirToClean).catch(() => undefined);
         if (this.active.get(serverId) === reservation) this.active.delete(serverId);
         release();
       }
@@ -345,7 +345,7 @@ export class ModpackUpdateService {
       const stagedFiles = new Map<string, string>();
       const stagingDir = path.join(packDir, 'staging');
       const dlTmpDir = path.join(stagingDir, 'tmp');
-      await this.stageDownloads(job, initialPlan, stagingDir, dlTmpDir, stagedFiles, signal);
+      await this.stageDownloads(job, initialPlan, serverDir, stagingDir, dlTmpDir, stagedFiles, signal);
 
       // Phase 2: Lock server, re-verify state, safety backup, apply with rollback journal, optional loader install, scan mods.
       return await this.options.lock.run(server.id, async () => {
@@ -363,7 +363,7 @@ export class ModpackUpdateService {
           oldManifest,
           newInventory,
         });
-        await this.stageDownloads(job, plan, stagingDir, dlTmpDir, stagedFiles, signal);
+        await this.stageDownloads(job, plan, serverDir, stagingDir, dlTmpDir, stagedFiles, signal);
         this.checkAborted();
 
         job.phase = 'backup';
@@ -429,19 +429,14 @@ export class ModpackUpdateService {
           }
 
           for (const write of plan.writes) {
-            const { rel, segments, target } = await validateSafeServerPath(serverDir, write.targetRelPath);
+            const { rel, target } = await validateSafeServerPath(serverDir, write.targetRelPath);
             if (isProtectedPath(rel, worldDirs)) continue;
             const sourceFile = write.entry.source === 'download' ? stagedFiles.get(write.entry.path) : write.entry.overrideFile;
             if (sourceFile === undefined) throw new AppError(500, 'INTERNAL_ERROR', 'Missing staged file for modpack update.');
             const existed = await snapshot(target, write.targetRelPath);
-            await mkdir(path.dirname(target), { recursive: true });
-            await assertNoSymlinks(serverDir, segments, write.targetRelPath);
-            const tmpTarget = `${target}.wf-tmp`;
             try {
-              await copyFile(sourceFile, tmpTarget);
-              await rename(tmpTarget, target);
+              await copyServerFile(serverDir, sourceFile, target, serverDir);
             } catch (error) {
-              await removeQuietly(tmpTarget);
               rethrowFsError(error, write.targetRelPath);
             }
             if (!existed) created.push(target);
@@ -539,13 +534,14 @@ export class ModpackUpdateService {
         }
       });
     } finally {
-      await rm(packDir, { recursive: true, force: true }).catch(() => undefined);
+      await removeFromServer(serverDir, packDir).catch(() => undefined);
     }
   }
 
   private async stageDownloads(
     job: ModpackUpdateJob,
     plan: ModpackUpdatePlan,
+    serverDir: string,
     stagingDir: string,
     dlTmpDir: string,
     stagedFiles: Map<string, string>,
@@ -570,7 +566,7 @@ export class ModpackUpdateService {
     await mapLimit(missing, DOWNLOAD_CONCURRENCY, async (entry) => {
       this.checkAborted();
       const dest = path.join(filesDir, `${index++}-${path.posix.basename(entry.path)}`);
-      await this.options.modpacks.downloadPackFile(entry.packFile, dest, dlTmpDir, downloader);
+      await this.options.modpacks.downloadPackFile(entry.packFile, dest, dlTmpDir, downloader, serverDir);
       stagedFiles.set(entry.path, dest);
       done++;
       job.progress = { done, total: missing.length };
@@ -594,9 +590,7 @@ export class ModpackUpdateService {
       const { target } = await validateSafeServerPath(serverDir, relPath);
       const info = await lstat(target).catch(() => null);
       if (info === null || info.isSymbolicLink() || !info.isFile()) continue;
-      await mkdir(backupDir, { recursive: true });
-      const dest = path.join(backupDir, `${prefix}${path.posix.basename(relPath)}`);
-      await copyFile(target, dest);
+      await copyServerFile(serverDir, target, path.join(backupDir, `${prefix}${path.posix.basename(relPath)}`), serverDir);
     }
   }
 
@@ -624,8 +618,7 @@ export class ModpackUpdateService {
       await pruneEmptyParents(ctx.serverDir, path.dirname(file)).catch(() => undefined);
     }
     for (const entry of [...ctx.restorable].reverse()) {
-      await mkdir(path.dirname(entry.targetAbs), { recursive: true }).catch(() => undefined);
-      await copyFile(entry.backupAbs, entry.targetAbs).catch((error: unknown) => {
+      await copyServerFile(ctx.serverDir, entry.backupAbs, entry.targetAbs, ctx.serverDir).catch((error: unknown) => {
         this.logger.error({ err: error, serverId: ctx.serverId, file: entry.targetAbs }, 'Modpack rollback: file could not be restored');
       });
     }
@@ -633,10 +626,9 @@ export class ModpackUpdateService {
       target: path.join(ctx.serverDir, MANIFEST_REL_PATH),
     }));
     if (ctx.previousManifestRaw !== null) {
-      await mkdir(path.dirname(manifestTarget), { recursive: true }).catch(() => undefined);
-      await writeFile(manifestTarget, ctx.previousManifestRaw).catch(() => undefined);
+      await writeServerFile(ctx.serverDir, manifestTarget, ctx.previousManifestRaw).catch(() => undefined);
     } else {
-      await rm(manifestTarget, { force: true }).catch(() => undefined);
+      await removeFromServer(ctx.serverDir, manifestTarget).catch(() => undefined);
     }
     await this.options.db
       .transaction((tx) =>
@@ -737,7 +729,7 @@ export class ModpackUpdateService {
     const dir = this.serverDir(server.id);
     try {
       const level = await readLevelName(dir);
-      const info = await readLevelDat(path.join(dir, level, 'level.dat'));
+      const info = await readLevelDat(path.join(dir, level));
       return { name: info.mcVersion, dataVersion: info.dataVersion };
     } catch {
       return null;

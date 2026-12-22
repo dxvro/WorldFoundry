@@ -1,13 +1,15 @@
 import { eq } from 'drizzle-orm';
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { extractTarGz } from '../src/archive/tar.js';
 import { extractZip } from '../src/archive/zip.js';
 import type { ExportJobDto, ImportJobDto, ImportReviewDto } from '../src/contract.js';
 import { mods, servers } from '../src/db/schema.js';
 import { parseManifest } from '../src/worldio/manifest.js';
+import { MAX_NBT_BYTES } from '../src/worldio/nbt.js';
 import { buildTarGz, buildZip, type ZipEntry } from './archive-builders.js';
 import { sha512Of } from './fake-modrinth.js';
 import { ServerEnv, scratchDir, waitFor } from './server-env.js';
@@ -129,6 +131,19 @@ describe('exporting a world', () => {
       mods: [],
     });
     expect(await exists(server.id, 'world/session.lock')).toBe(false);
+  });
+
+  it('does not read a level.dat that is far too large', async () => {
+    const server = await env.addServer();
+    await seedWorld(server.id);
+    // valid content, blown up to more than 64 MB with a hole at the end
+    const file = path.join(env.serverDir(server.id), 'world', 'level.dat');
+    await writeFile(file, gunzipSync(await readFile(file)));
+    await truncate(file, MAX_NBT_BYTES + 1);
+    const job = await runExport(server.id, { format: 'zip', mods: 'none', includeConfig: false });
+    expect(job).toMatchObject({ status: 'ready', error: null });
+    const { dir } = await download(job);
+    expect(parseManifest(await readFile(path.join(dir, 'worldfoundry-export.json'))).world.dataVersion).toBeNull();
   });
 
   it('leaves out the config unless asked', async () => {
@@ -530,6 +545,7 @@ describe('upload limits, hostile archives and cleanup', () => {
     await mkdir(path.join(env.config.dataDir, 'tmp', 'imports', 'old', 'content'), { recursive: true });
     await mkdir(path.join(env.serverDir(server.id), '.import-new-abc'), { recursive: true });
     await env.services.imports.recoverInterrupted();
+    await env.services.leftovers.idle();
     expect(await tmpEntries('imports')).toEqual([]);
     expect(await exists(server.id, '.import-new-abc')).toBe(false);
   });

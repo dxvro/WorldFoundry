@@ -34,6 +34,7 @@ class OtherGame implements GameAdapter {
     return 'other';
   }
   async validateInstall(): Promise<void> {}
+  async checkInstallFolder(): Promise<void> {}
   async install(): Promise<Record<string, never>> {
     return {};
   }

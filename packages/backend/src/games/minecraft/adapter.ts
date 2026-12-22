@@ -11,6 +11,7 @@ import type { InstallerRunner } from '../../installer/runner.js';
 import type { ResolvedInstall } from '../../installer/types.js';
 import type { JavaService } from '../../java/service.js';
 import { silentLogger, type Logger } from '../../lib/logger.js';
+import { assertInServer, assertInstallFiles, assertInstallFolder, removeFromServer } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import { downloadToTmp } from '../../mods/downloader.js';
 import { removeQuietly } from '../../mods/files.js';
@@ -90,6 +91,14 @@ export class MinecraftAdapter implements GameAdapter {
     await this.options.java.plan({ javaPath: server.javaPath, loader: server.loader, mcVersion: server.mcVersion, requiredMajor: server.requiredJavaMajor });
   }
 
+  // The installer of Forge and NeoForge writes into libraries/ and puts files next to it. Everything else is moved into
+  // place by WorldFoundry itself, which replaces a link instead of following it.
+  async checkInstallFolder(server: Server, dir: string): Promise<void> {
+    if (!LOADER_INFO[server.loader].requiresInstallerJava) return;
+    await assertInstallFolder(dir, path.join(dir, 'libraries'));
+    await assertInstallFiles(dir);
+  }
+
   async install(server: Server, ctx: InstallContext): Promise<Partial<Server>> {
     const { catalog, java } = this.options;
     const { dir, signal, log, progress } = ctx;
@@ -124,7 +133,7 @@ export class MinecraftAdapter implements GameAdapter {
     }
 
     const tmpDir = path.join(dir, '.tmp');
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeFromServer(dir, tmpDir);
     let lastReport = 0;
     const part = await downloadToTmp(
       {
@@ -218,6 +227,7 @@ export class MinecraftAdapter implements GameAdapter {
       });
     }
     if (server.loader !== 'forge' && server.loader !== 'neoforge') throw new AppError(500, 'INTERNAL_ERROR', 'Invalid installation mode.');
+    await this.checkInstallFolder(server, ctx.dir);
     return detectForgeLaunch(ctx.dir, server.loader, server.mcVersion, plan.loaderVersion);
   }
 
@@ -234,6 +244,7 @@ export class MinecraftAdapter implements GameAdapter {
     if (launch === null || target === null || !(await exists(path.join(dir, target.file)))) {
       throw new AppError(409, 'SERVER_FILES_MISSING', 'The start file of the server is missing. Please start the installation again.');
     }
+    await assertInServer(dir, path.join(dir, target.file));
 
     const java = this.options.java;
     const plan = await java.plan({ javaPath: server.javaPath, loader: server.loader, mcVersion: server.mcVersion, requiredMajor: server.requiredJavaMajor });

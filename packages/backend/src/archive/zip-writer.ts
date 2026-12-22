@@ -1,11 +1,11 @@
 import { createWriteStream } from 'node:fs';
-import { open } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { crc32, createDeflateRaw, deflateRawSync } from 'node:zlib';
 import { AppError } from '../http/errors.js';
-import type { TarSource } from './tar.js';
+import { ServerFileReader } from '../lib/server-files.js';
+import { openSource, type TarSource } from './tar.js';
 
 const CHUNK = 256 * 1024;
 const U32 = 0xffffffff;
@@ -84,6 +84,15 @@ function localHeader(name: Buffer, method: number, flags: number, crc: number, c
 }
 
 async function* zipChunks(sources: AsyncIterable<TarSource> | Iterable<TarSource>, options: ZipWriteOptions): AsyncGenerator<Buffer> {
+  const reader = new ServerFileReader();
+  try {
+    yield* zipParts(sources, options, reader);
+  } finally {
+    await reader.close();
+  }
+}
+
+async function* zipParts(sources: AsyncIterable<TarSource> | Iterable<TarSource>, options: ZipWriteOptions, reader: ServerFileReader): AsyncGenerator<Buffer> {
   const check = options.checkpoint ?? (() => undefined);
   const level = options.level ?? 6;
   const records: CentralRecord[] = [];
@@ -132,7 +141,7 @@ async function* zipChunks(sources: AsyncIterable<TarSource> | Iterable<TarSource
     const zip64 = options.forceZip64 === true || source.size >= ZIP64_THRESHOLD || startOffset >= ZIP64_THRESHOLD;
     const method = STORED_EXTENSIONS.test(rawName) || level === 0 || source.size === 0 ? 0 : 8;
     yield emit(localHeader(name, method, 0x0808, 0, 0, 0, time, zip64));
-    const handle = await open(source.file, 'r');
+    const handle = await openSource(source, reader);
     let crc = 0;
     let size = 0;
     let compressed = 0;

@@ -1,11 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import { access, cp, mkdir, readFile } from 'node:fs/promises';
+import { cp } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { rconCommand } from '../../lib/rcon.js';
+import { removeTree } from '../../lib/remove-tree.js';
+import { assertInstallFolder, inServerFolder, readServerText } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema } from '../../servers/schemas.js';
@@ -13,10 +15,9 @@ import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
-import { parseGameSettings } from '../steam-game.js';
+import { exists, parseGameSettings, requireProgram, steamInstall } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
 import { getSectionValue } from './ini.js';
-import { steamProgressMessage } from '../../steam/steamcmd.js';
 import { arkWorldImport } from './world-import.js';
 import { arkCustomMods, customArkIds } from './custom-mods.js';
 
@@ -74,12 +75,6 @@ export const CreateArkSchema = z
   .strict();
 
 export const parseArkSettings = (server: Pick<Server, 'gameSettings'>): ArkSettings => parseGameSettings(ArkSettingsSchema, server);
-
-const exists = (file: string): Promise<boolean> =>
-  access(file).then(
-    () => true,
-    () => false,
-  );
 
 // "0. Bob, 76561198000000001" per player (Survival Ascended: the 32 hex digits of an Epic account); "No Players
 // Connected" when empty. Community-documented format.
@@ -190,24 +185,19 @@ export class ArkAdapter implements GameAdapter {
     if (this.platform !== 'linux' && this.platform !== 'win32') throw new AppError(422, 'STEAMCMD_PLATFORM', 'SteamCMD servers are supported on Windows and Linux only.');
   }
 
-  async install(_server: Server, ctx: InstallContext): Promise<Partial<Server>> {
-    ctx.progress('download', null, msg('INSTALL_STEP_RESOLVE'));
-    ctx.log(`SteamCMD: app ${ARK_APP_ID}, anonymous login`);
-    await this.options.steam.appUpdate({
-      appId: ARK_APP_ID,
-      branch: 'public',
-      dir: binaryDir(ctx.dir),
-      validate: true,
-      signal: ctx.signal,
-      onLine: ctx.log,
-      onProgress: (progress) => ctx.progress('download', progress.percent, steamProgressMessage('ARK', progress)),
-    });
-    if (!(await exists(this.executable(ctx.dir)))) throw new AppError(500, 'SERVER_FILES_MISSING', 'SteamCMD finished, but the server program is missing.');
+  // server/ also holds the worlds, which may lie on another disk
+  checkInstallFolder(_server: Server, dir: string): Promise<void> {
+    return assertInstallFolder(dir, binaryDir(dir), [path.join(savedDir(dir), 'SavedArks')]);
+  }
+
+  async install(server: Server, ctx: InstallContext): Promise<Partial<Server>> {
+    await steamInstall(ctx, { steam: this.options.steam, appId: ARK_APP_ID, branch: 'public', title: 'ARK', dir: binaryDir(ctx.dir), check: () => this.checkInstallFolder(server, ctx.dir) });
+    await requireProgram(ctx.dir, this.executable(ctx.dir), 'install');
     return {};
   }
 
   async activeMods(dir: string): Promise<string[]> {
-    const text = await readFile(this.gameUserSettings(dir), 'utf8').catch(() => '');
+    const text = await readServerText(dir, this.gameUserSettings(dir), { missing: '' });
     return (getSectionValue(text, 'ServerSettings', 'ActiveMods') ?? '')
       .split(',')
       .map((id) => id.trim())
@@ -217,7 +207,7 @@ export class ArkAdapter implements GameAdapter {
   async planStart(server: Server, dir: string): Promise<StartPlan> {
     const settings = parseArkSettings(server);
     const executable = this.executable(dir);
-    if (!(await exists(executable))) throw new AppError(409, 'SERVER_FILES_MISSING', 'The server program is missing. Please start the installation again.');
+    await requireProgram(dir, executable, 'start');
     // uploaded mods are already in place; only Workshop mods make the server run SteamCMD (-automanagedmods)
     const custom = new Set(await customArkIds(dir));
     const mods = (await this.activeMods(dir)).filter((id) => !custom.has(id));
@@ -226,12 +216,16 @@ export class ArkAdapter implements GameAdapter {
       const target = path.join(binaryDir(dir), 'Engine', 'Binaries', 'ThirdParty', 'SteamCMD', 'Linux');
       if (!(await exists(path.join(target, 'steamcmd.sh')))) {
         await this.options.steam.prepare(new AbortController().signal, () => undefined);
-        await mkdir(target, { recursive: true });
-        // only the program itself: the folder of a configured SteamCMD may hold anything else
-        for (const entry of ['steamcmd.sh', 'linux32', 'linux64']) {
-          const from = path.join(this.options.steam.directory, entry);
-          if (await exists(from)) await cp(from, path.join(target, entry), { recursive: true });
-        }
+        await inServerFolder(dir, target, async (folder) => {
+          // only the program itself: the folder of a configured SteamCMD may hold anything else
+          for (const entry of ['steamcmd.sh', 'linux32', 'linux64']) {
+            const from = path.join(this.options.steam.directory, entry);
+            if (!(await exists(from))) continue;
+            // a link in its place must not be followed
+            await removeTree(folder, entry);
+            await cp(from, path.join(folder, entry), { recursive: true });
+          }
+        });
       }
     }
     const sessionName = sanitizeArkOption(server.name).trim() || 'Server';

@@ -1,10 +1,12 @@
-import { cp, readFile, rename, writeFile } from 'node:fs/promises';
+import { cp, rename } from 'node:fs/promises';
 import path from 'node:path';
 import type { WorldImportSupport } from '../types.js';
+import { AppError } from '../../http/errors.js';
+import { assertInServer, readServerText, writeServerFile } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import { findDirs, isDir, isFile, moveInto, noWorld } from '../../worldio/game-world.js';
 import { readIniValues, setIniValues } from './ini.js';
-import { iniFile, parseZomboidSettings } from './adapter.js';
+import { iniFile, PROFILE_NAME, parseZomboidSettings } from './adapter.js';
 
 // Files in Server/ that carry the profile in their name
 const PROFILE_FILES = ['.ini', '_SandboxVars.lua', '_spawnregions.lua', '_spawnpoints.lua'];
@@ -13,6 +15,8 @@ const isSave = (files: string[]): boolean => files.includes('map_ver.bin');
 
 // Renames everything that carries the old profile name to the profile of this server
 async function renameProfile(out: string, from: string, to: string): Promise<void> {
+  // `from` comes from the uploaded file and becomes part of paths
+  for (const name of [from, to]) if (!PROFILE_NAME.test(name)) throw new AppError(422, 'BACKUP_INVALID', 'The backup belongs to an invalid profile name.');
   if (from === to) return;
   const save = path.join(out, 'Saves', 'Multiplayer');
   if (await isDir(path.join(save, from))) await rename(path.join(save, from), path.join(save, to));
@@ -50,6 +54,7 @@ export const zomboidWorldImport: WorldImportSupport = {
     for (const keep of ['Server', 'db']) {
       if (worlds.includes(keep)) continue;
       const current = path.join(ctx.layout.root, keep);
+      await assertInServer(ctx.layout.linkRoot ?? ctx.dir, current);
       if (await isDir(current)) {
         await cp(current, path.join(out, keep), { recursive: true });
         worlds.push(keep);
@@ -63,11 +68,11 @@ export const zomboidWorldImport: WorldImportSupport = {
   after: async (ctx) => {
     const settings = parseZomboidSettings(ctx.server);
     const file = iniFile(ctx.dir, settings.profile);
-    const current = await readFile(file, 'utf8').catch(() => null);
-    if (current === null) return [];
+    const current = await readServerText(ctx.dir, file, { missing: '' });
+    if (current === '') return [];
     const values = readIniValues(current);
     if (values.get('DefaultPort')?.trim() === String(ctx.server.port) && values.get('UDPPort')?.trim() === String(settings.udpPort)) return [];
-    await writeFile(file, setIniValues(current, { DefaultPort: String(ctx.server.port), UDPPort: String(settings.udpPort) }));
+    await writeServerFile(ctx.dir, file, setIniValues(current, { DefaultPort: String(ctx.server.port), UDPPort: String(settings.udpPort) }));
     return [msg('GAME_IMPORT_PORTS_KEPT')];
   },
 };

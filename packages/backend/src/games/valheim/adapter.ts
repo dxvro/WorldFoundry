@@ -1,12 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { a2sInfo } from '../../lib/a2s.js';
+import { assertInstallFolder, keepOrMakeServerFolder } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema, stripControlChars } from '../../servers/schemas.js';
@@ -180,18 +181,22 @@ export class ValheimAdapter implements GameAdapter {
     if (this.platform !== 'linux' && this.platform !== 'win32') throw new AppError(422, 'STEAMCMD_PLATFORM', 'SteamCMD servers are supported on Windows and Linux only.');
   }
 
-  async install(_server: Server, ctx: InstallContext): Promise<Partial<Server>> {
-    await steamInstall(ctx, { steam: this.options.steam, appId: VALHEIM_APP_ID, branch: 'public', title: 'Valheim', dir: binaryDir(ctx.dir) });
-    await requireProgram(this.executable(ctx.dir), 'install');
-    await mkdir(saveDir(ctx.dir), { recursive: true });
+  checkInstallFolder(_server: Server, dir: string): Promise<void> {
+    return assertInstallFolder(dir, binaryDir(dir));
+  }
+
+  async install(server: Server, ctx: InstallContext): Promise<Partial<Server>> {
+    await steamInstall(ctx, { steam: this.options.steam, appId: VALHEIM_APP_ID, branch: 'public', title: 'Valheim', dir: binaryDir(ctx.dir), check: () => this.checkInstallFolder(server, ctx.dir) });
+    await requireProgram(ctx.dir, this.executable(ctx.dir), 'install');
+    await keepOrMakeServerFolder(ctx.dir, saveDir(ctx.dir));
     return {};
   }
 
   async planStart(server: Server, dir: string): Promise<StartPlan> {
     const settings = parseValheimSettings(server);
     const executable = this.executable(dir);
-    await requireProgram(executable, 'start');
-    await mkdir(saveDir(dir), { recursive: true });
+    await requireProgram(dir, executable, 'start');
+    await keepOrMakeServerFolder(dir, saveDir(dir));
     const linux = path.join(binaryDir(dir), 'linux64');
     // With BepInEx (Thunderstore mods) Doorstop loads its preloader into the server: on Windows through winhttp.dll in
     // the server folder, on Linux through these variables (the same as the pack's start_server_bepinex.sh).

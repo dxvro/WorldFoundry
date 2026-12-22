@@ -1,11 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { extractTarGz, writeTarGz, type TarSource } from '../archive/tar.js';
 import { writeZip } from '../archive/zip-writer.js';
-import { collectLayout, collectSources, hasLayoutData, readLevelName, type BackupLayout, type Collected } from '../backups/world.js';
+import { assertLayoutInside, collectLayout, collectSources, hasLayoutData, readLevelName, type BackupLayout, type Collected } from '../backups/world.js';
 import { DEFAULT_SAVE_TIMINGS, SaveSession, type SaveTimings } from '../backups/save.js';
 import type { BackupService } from '../backups/service.js';
 import type { Db } from '../db/client.js';
@@ -15,13 +15,15 @@ import { msg, type Msg } from '../messages.js';
 import { getLoaderProfile } from '../mods/profile.js';
 import { assertFreeSpace, freeBytes, WORLD_COMPRESSION_ESTIMATE, type FreeSpaceReader } from '../lib/disk.js';
 import { renameWithRetry } from '../lib/fs-retry.js';
+import { assertInServer, withServerFile } from '../lib/server-files.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
+import type { Leftovers } from '../lib/leftovers.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import { listModFiles, mapLimit } from '../mods/files.js';
 import type { ProcessManager } from '../process/manager.js';
 import type { ExportFormat, ExportJobDto, ExportOptionsDto } from './dto.js';
 import { styleForLoader } from './layout.js';
-import { parseLevelDat } from './level-dat.js';
+import { readLevelDat } from './level-dat.js';
 import { EXPORT_MANIFEST_FORMAT, EXPORT_MANIFEST_NAME, serializeManifest, type ExportManifest, type ManifestMod } from './manifest.js';
 import { hashFileBoth, readJarMeta, type JarMeta } from './mod-meta.js';
 import { GAME_EXPORT_MANIFEST_NAME, gameExportManifest } from './game-world.js';
@@ -39,6 +41,8 @@ export interface ExportServiceOptions {
   serversDir: string;
   tmpDir: string;
   lock: KeyedLock;
+  // deletes what an interrupted run left behind, after the start
+  leftovers: Leftovers;
   manager: ProcessManager;
   backups: BackupService;
   version: string;
@@ -101,7 +105,7 @@ export class ExportService {
 
   // files of exports that were running or waiting for download when the application ended
   async recoverInterrupted(): Promise<void> {
-    await rm(this.options.tmpDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
+    await this.options.leftovers.addContents(this.options.tmpDir);
   }
 
   // an export is being written right now (an update must wait for it)
@@ -230,9 +234,11 @@ export class ExportService {
     if (this.options.backups.isBusy(serverId)) {
       throw new AppError(409, 'BACKUP_IN_PROGRESS', 'A backup is currently running for this server. Please wait before the world is exported.');
     }
-    const level = await readLevelName(path.join(this.options.serversDir, serverId));
-    const effective: ExportOptionsDto = { ...options, mods: getLoaderProfile(server.loader) === null ? 'none' : options.mods };
     const dir = path.join(this.options.serversDir, serverId);
+    const level = await readLevelName(dir);
+    const profile = getLoaderProfile(server.loader);
+    const effective: ExportOptionsDto = { ...options, mods: profile === null ? 'none' : options.mods };
+    if (profile !== null && effective.mods !== 'none') await assertInServer(dir, path.join(dir, profile.contentDir));
     if ((await lstat(path.join(dir, level)).catch(() => null)) === null) {
       throw new AppError(409, 'EXPORT_NOTHING', `There is no world data to export yet (folder "${level}" is missing). The server must have been started once.`, undefined, { levelName: level });
     }
@@ -254,22 +260,20 @@ export class ExportService {
   private async modEntries(server: Server, withJars: boolean): Promise<{ manifest: ManifestMod[]; sources: TarSource[] }> {
     const profile = getLoaderProfile(server.loader);
     if (profile === null) return { manifest: [], sources: [] };
-    const dir = path.join(this.options.serversDir, server.id, profile.contentDir);
+    const root = path.join(this.options.serversDir, server.id);
+    const dir = path.join(root, profile.contentDir);
+    await assertInServer(root, dir);
     const files = await listModFiles(dir);
     const rows = await this.options.db.select().from(modsTable).where(eq(modsTable.serverId, server.id));
     const bySha = new Map(rows.map((row) => [row.sha512, row]));
     const byName = new Map(rows.map((row) => [row.fileName, row]));
     const entries = await mapLimit(files, 4, async (file) => {
       const full = path.join(dir, file.diskName);
-      const hashes = await hashFileBoth(full);
-      let meta: JarMeta | null = null;
-      try {
-        meta = await readJarMeta(full);
-      } catch {
-        meta = null;
-      }
+      const { hashes, meta, info } = await withServerFile(root, full, async (readable, stats) => {
+        const both = await hashFileBoth(readable);
+        return { hashes: both, meta: await readJarMeta(readable).catch((): JarMeta | null => null), info: stats };
+      });
       const row = bySha.get(hashes.sha512) ?? byName.get(file.fileName);
-      const info = await stat(full);
       const entry: ManifestMod = {
         name: row?.name ?? meta?.name ?? meta?.modId ?? file.fileName.replace(/\.jar$/i, ''),
         fileName: file.fileName,
@@ -286,7 +290,7 @@ export class ExportService {
         dir: profile.contentDir,
         included: withJars,
       };
-      const source: TarSource = { kind: 'file', name: `${profile.contentDir}/${file.diskName}`, file: full, size: info.size, mtimeMs: info.mtimeMs, mode: 0o644 };
+      const source: TarSource = { kind: 'file', name: `${profile.contentDir}/${file.diskName}`, file: full, root, size: info.size, mtimeMs: info.mtimeMs, mode: 0o644 };
       return { entry, source };
     });
     return { manifest: entries.map((item) => item.entry), sources: withJars ? entries.map((item) => item.source) : [] };
@@ -320,9 +324,9 @@ export class ExportService {
     else await writeTarGz(part, sources, { checkpoint, ...(gzipLevel === undefined ? {} : { level: gzipLevel }) });
   }
 
-  private async levelDataVersion(worldDir: string): Promise<number | null> {
+  private async levelDataVersion(root: string, level: string): Promise<number | null> {
     try {
-      return parseLevelDat(await readFile(path.join(worldDir, 'level.dat'))).dataVersion;
+      return (await readLevelDat(path.join(root, level), root)).dataVersion;
     } catch {
       return null;
     }
@@ -361,7 +365,7 @@ export class ExportService {
           // chunks may have been created while the server flushed
           collected = await collectSources(serverDir, level, options.includeConfig);
         }
-        const dataVersion = await this.levelDataVersion(path.join(serverDir, level));
+        const dataVersion = await this.levelDataVersion(serverDir, level);
         const manifest = this.manifestFor(server, 'server', options, collected, level, dataVersion, modData.manifest);
         const sources: TarSource[] = [
           { kind: 'bytes', name: EXPORT_MANIFEST_NAME, data: serializeManifest(manifest), mtimeMs: this.now(), mode: 0o644 },
@@ -408,7 +412,7 @@ export class ExportService {
         await extractTarGz(file, staging, { maxBytes: row.rawBytes + MIB, maxEntries: 5_000_000, countMetadata: false, checkpoint: check });
         const collected = await collectSources(staging, row.levelName, row.includesConfig);
         if (collected.worlds.length === 0) throw new AppError(409, 'EXPORT_NOTHING', 'The backup does not contain a world.');
-        const dataVersion = await this.levelDataVersion(path.join(staging, row.levelName));
+        const dataVersion = await this.levelDataVersion(staging, row.levelName);
         const manifest = this.manifestFor(server, 'backup', options, collected, row.levelName, dataVersion, []);
         const sources: TarSource[] = [{ kind: 'bytes', name: EXPORT_MANIFEST_NAME, data: serializeManifest(manifest), mtimeMs: this.now(), mode: 0o644 }, ...collected.sources];
         await this.write(format, part, sources, check, MINECRAFT_GZIP_LEVEL);
@@ -427,8 +431,11 @@ export class ExportService {
 
   private async gameLayout(server: Server, root?: string): Promise<BackupLayout> {
     if (this.options.layoutOf === undefined) throw new AppError(409, 'GAME_FEATURE_UNSUPPORTED', 'This game has no world export.');
-    const layout = await this.options.layoutOf(server, path.join(this.options.serversDir, server.id));
-    return root === undefined ? layout : { ...layout, root };
+    const dir = path.join(this.options.serversDir, server.id);
+    const layout = await this.options.layoutOf(server, dir);
+    if (root !== undefined) return { ...layout, root, linkRoot: root };
+    await assertLayoutInside(layout, dir);
+    return { ...layout, linkRoot: layout.linkRoot ?? dir };
   }
 
   private async startGameExport(server: Server, options: ExportOptionsDto): Promise<ExportJobDto> {
@@ -448,7 +455,8 @@ export class ExportService {
     this.launch(job, () =>
       this.options.lock.run(server.id, async () => {
         if (this.options.manager.isRunning(server.id)) throw new AppError(409, 'EXPORT_NEEDS_STOP', 'This game can only be exported while the server is stopped. Please stop it first.');
-        await this.writeGameArchive(job, server, 'server', layout, layout.levelName, () => {
+        // looked at again: the export may have waited for another task
+        await this.writeGameArchive(job, server, 'server', await this.gameLayout(server), layout.levelName, () => {
           if (this.abort.signal.aborted) throw new AppError(503, 'SHUTTING_DOWN', 'The export was cancelled because the application is shutting down.');
           if (this.options.manager.isRunning(server.id)) throw new AppError(409, 'EXPORT_INTERRUPTED', 'The server was started during the export. The incomplete export was discarded.');
         });

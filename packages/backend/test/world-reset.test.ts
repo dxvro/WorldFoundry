@@ -14,6 +14,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       if (blocked.rm?.test(target) === true) throw Object.assign(new Error('blocked'), { code: blocked.code, path: target });
       return actual.rm(target, options);
     },
+    unlink: async (target: Buffer | string) => {
+      if (blocked.rm?.test(String(target)) === true) throw Object.assign(new Error('blocked'), { code: blocked.code, path: String(target) });
+      return actual.unlink(target);
+    },
   };
 });
 
@@ -176,6 +180,7 @@ describe('a reset that does not get through', () => {
     expect(await leftovers(id)).toEqual([expect.stringMatching(/^\.reset-done-/)]);
     blocked.rm = null;
     expect(await env.services.worldResets.recoverInterrupted()).toBe(0);
+    await env.services.leftovers.idle();
     expect(await leftovers(id)).toEqual([]);
   });
 
@@ -194,6 +199,7 @@ describe('a reset that does not get through', () => {
         await put(path.join(dir, '.reset-old-2', 'moves.json'), '["wor');
       },
     });
+    await env.services.leftovers.idle();
     await worldIsThere(id);
     expect(await leftovers(id)).toEqual([]);
   });
@@ -206,6 +212,7 @@ describe('a reset that does not get through', () => {
     await put(at(id, '.reset-old-2', '0'), 'x');
     await put(at(id, '.reset-old-3', '0'), 'x');
     expect(await env.services.worldResets.recoverInterrupted()).toBe(0);
+    await env.services.leftovers.idle();
     await worldIsThere(id);
     expect(await leftovers(id)).toHaveLength(3);
     expect(await readFile(at(id, '.reset-old-1', '0', 'level.dat'), 'utf8')).toBe('older');
@@ -217,6 +224,7 @@ describe('a reset that does not get through', () => {
     await put(at(id, '.reset-old-1', 'moves.json'), '["elsewhere"]');
     await mkdir(at(id, '.reset-old-2'));
     expect(await env.services.worldResets.recoverInterrupted()).toBe(0);
+    await env.services.leftovers.idle();
     expect(await leftovers(id)).toEqual([]);
     await put(at(id, '.reset-old-3', 'moves.json'), '["elsewhere"]');
     await put(at(id, '.reset-old-3', '0', 'a'));
@@ -230,6 +238,7 @@ describe('a reset that does not get through', () => {
     await put(at(id, '.reset-old-1', 'moves.json'), '["linked/"]');
     await put(at(id, '.reset-old-1', '0', 'a'));
     expect(await env.services.worldResets.recoverInterrupted()).toBe(0);
+    await env.services.leftovers.idle();
     expect(await exists(at(id, '.reset-old-1', '0', 'a'))).toBe(true);
   });
 });
@@ -338,6 +347,22 @@ describe('what else happens on a server during its reset', () => {
     release();
     expect((await env.row(id))?.backupScheduleSince?.getTime()).toBe(since.getTime());
     expect((await backupsOf(id)).map((backup) => backup.kind)).toEqual(['safety']);
+    expect(await backups.runDue()).toBe(1);
+  });
+
+  // a world import holds the server in the same way
+  it('leaves a scheduled backup due while another task holds the server', async () => {
+    const id = await minecraft();
+    const since = new Date(Date.now() - 2 * 3_600_000);
+    await env.t.db.update(servers).set({ backupIntervalHours: 1, backupScheduleSince: since });
+    const { backups, lock } = env.services;
+    const release = lock.claim(id, () => new AppError(409, 'SERVER_BUSY', 'x'));
+    const looked = vi.spyOn(lock, 'isClaimed').mockReturnValue(false);
+    expect(await backups.runDue()).toBe(0);
+    looked.mockRestore();
+    release();
+    expect((await env.row(id))?.backupScheduleSince?.getTime()).toBe(since.getTime());
+    expect(await backupsOf(id)).toEqual([]);
     expect(await backups.runDue()).toBe(1);
   });
 

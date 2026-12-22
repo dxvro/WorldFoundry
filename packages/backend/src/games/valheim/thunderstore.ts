@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { cp, lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { resolveEntry } from '../../archive/safe-path.js';
@@ -10,6 +10,7 @@ import { servers, type Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { allowedImageUrl } from '../../lib/images.js';
 import type { KeyedLock } from '../../lib/keyed-lock.js';
+import { copyServerFile, readServerText, removeFromServer, writeServerFile } from '../../lib/server-files.js';
 import { downloadToTmp } from '../../mods/downloader.js';
 import type { ServerRuntimeGuard } from '../../mods/runtime-guard.js';
 import { binaryDir } from './adapter.js';
@@ -186,13 +187,12 @@ async function listFiles(from: string, prefix = ''): Promise<string[]> {
 }
 
 // Copies the files below `from` to `to`; a config that already exists is kept (the user may have changed it)
-async function mergeFiles(from: string, to: string, keepExisting: (rel: string) => boolean): Promise<string[]> {
+async function mergeFiles(serverDir: string, from: string, to: string, keepExisting: (rel: string) => boolean): Promise<string[]> {
   const written: string[] = [];
   for (const rel of await listFiles(from)) {
     const target = path.join(to, rel);
     if (keepExisting(rel) && (await exists(target))) continue;
-    await mkdir(path.dirname(target), { recursive: true });
-    await cp(path.join(from, rel), target, { force: true });
+    await copyServerFile(serverDir, path.join(from, rel), target);
     written.push(rel);
   }
   return written;
@@ -212,13 +212,15 @@ export class ThunderstoreService {
     return row;
   }
 
+  // the folder of the program; its parent is the server folder
   private root(server: Server): string {
     return binaryDir(path.join(this.options.serversDir, server.id));
   }
 
   private async manifest(root: string): Promise<Map<string, InstalledPackage>> {
+    const text = await readServerText(path.dirname(root), path.join(root, MANIFEST), { missing: '{}' });
     try {
-      const parsed = JSON.parse(await readFile(path.join(root, MANIFEST), 'utf8')) as { mods?: InstalledPackage[] };
+      const parsed = JSON.parse(text) as { mods?: InstalledPackage[] };
       return new Map((parsed.mods ?? []).map((mod) => [mod.fullName, mod]));
     } catch {
       return new Map();
@@ -226,10 +228,7 @@ export class ThunderstoreService {
   }
 
   private async saveManifest(root: string, mods: Map<string, InstalledPackage>): Promise<void> {
-    await mkdir(root, { recursive: true });
-    const file = path.join(root, MANIFEST);
-    await writeFile(`${file}.part`, `${JSON.stringify({ format: 1, mods: [...mods.values()].sort((a, b) => a.fullName.localeCompare(b.fullName)) }, null, 2)}\n`);
-    await rename(`${file}.part`, file);
+    await writeServerFile(path.dirname(root), path.join(root, MANIFEST), `${JSON.stringify({ format: 1, mods: [...mods.values()].sort((a, b) => a.fullName.localeCompare(b.fullName)) }, null, 2)}\n`);
   }
 
   async list(serverId: string): Promise<ThunderstoreView> {
@@ -317,7 +316,8 @@ export class ThunderstoreService {
       }
 
       const staging = path.join(path.dirname(root), '.tmp', 'thunderstore');
-      await rm(staging, { recursive: true, force: true });
+      // the whole folder: a link in the place of .tmp would lead the download elsewhere
+      await removeFromServer(path.dirname(root), path.dirname(staging));
       try {
         // everything is downloaded and checked before the first file of the server changes
         const unpacked = new Map<string, string>();
@@ -363,7 +363,7 @@ export class ThunderstoreService {
         await this.saveManifest(root, installed);
         return { installed: [...plan.keys()].map((key) => installed.get(key) as InstalledPackage) };
       } finally {
-        await rm(staging, { recursive: true, force: true }).catch(() => undefined);
+        await removeFromServer(path.dirname(root), staging).catch(() => undefined);
       }
     });
   }
@@ -386,7 +386,7 @@ export class ThunderstoreService {
   private async placeBepInEx(from: string, root: string): Promise<string[]> {
     const content = path.join(from, 'BepInExPack_Valheim');
     if (!(await exists(content))) throw new AppError(502, 'DOWNLOAD_INVALID_FILE', 'The BepInEx pack has an unexpected layout.', undefined, { name: 'BepInExPack_Valheim' });
-    const written = await mergeFiles(content, root, (rel) => rel.startsWith(path.join('BepInEx', 'config')));
+    const written = await mergeFiles(path.dirname(root), content, root, (rel) => rel.startsWith(path.join('BepInEx', 'config')));
     return written.filter((rel) => !rel.startsWith(path.join('BepInEx', 'config')));
   }
 
@@ -401,20 +401,19 @@ export class ThunderstoreService {
       const source = path.join(from, entry.name);
       if (entry.isFile() && META_FILES.has(lower)) continue;
       if (entry.isDirectory() && ['plugins', 'patchers', 'monomod'].includes(lower)) {
-        await mergeFiles(source, path.join(root, own(lower)), () => false);
+        await mergeFiles(path.dirname(root), source, path.join(root, own(lower)), () => false);
         if (!paths.includes(own(lower))) paths.push(own(lower));
       } else if (entry.isDirectory() && lower === 'config') {
-        await mergeFiles(source, path.join(bepinex, 'config'), () => true);
+        await mergeFiles(path.dirname(root), source, path.join(bepinex, 'config'), () => true);
       } else if (entry.isDirectory() && lower === 'bepinex') {
-        const written = await mergeFiles(source, bepinex, isConfig);
+        const written = await mergeFiles(path.dirname(root), source, bepinex, isConfig);
         paths.push(...written.filter((rel) => !isConfig(rel)).map((rel) => path.join('BepInEx', rel)));
       } else if (entry.isDirectory()) {
         // any other folder (assets, translations ...) goes next to the plugin
-        await mergeFiles(source, path.join(root, own('plugins'), entry.name), () => false);
+        await mergeFiles(path.dirname(root), source, path.join(root, own('plugins'), entry.name), () => false);
         if (!paths.includes(own('plugins'))) paths.push(own('plugins'));
       } else if (entry.isFile()) {
-        await mkdir(path.join(root, own('plugins')), { recursive: true });
-        await cp(source, path.join(root, own('plugins'), entry.name), { force: true });
+        await copyServerFile(path.dirname(root), source, path.join(root, own('plugins'), entry.name));
         if (!paths.includes(own('plugins'))) paths.push(own('plugins'));
       }
     }
@@ -425,8 +424,7 @@ export class ThunderstoreService {
     for (const rel of paths) {
       // a manifest edited by hand must not reach outside the server folder
       const { target } = resolveEntry(root, rel);
-      const info = await lstat(target).catch(() => null);
-      if (info !== null) await rm(target, { recursive: true, force: true });
+      await removeFromServer(path.dirname(root), target);
     }
   }
 

@@ -17,6 +17,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       if (isLocked(locked.rm, target)) throw busy(target);
       return actual.rm(target, options);
     },
+    // how files in a server folder are deleted on Linux
+    unlink: async (target: Buffer | string) => {
+      if (isLocked(locked.rm, String(target))) throw busy(String(target));
+      return actual.unlink(target);
+    },
   };
 });
 

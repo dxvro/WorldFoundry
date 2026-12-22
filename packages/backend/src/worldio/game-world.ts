@@ -14,6 +14,7 @@ import { GAME_IDS, type PreparedWorld, type WorldImportContext } from '../games/
 import { AppError } from '../http/errors.js';
 import { assertFreeSpace, freeBytes, sizeText, type FreeSpaceReader } from '../lib/disk.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
+import type { Leftovers } from '../lib/leftovers.js';
 import { readLimited } from '../lib/read-limited.js';
 import { receiveToFile } from '../lib/receive.js';
 import { msg, type Msg } from '../messages.js';
@@ -104,6 +105,8 @@ export interface GameWorldServiceOptions {
   serversDir: string;
   tmpDir: string;
   lock: KeyedLock;
+  // deletes what an interrupted run left behind, after the start
+  leftovers: Leftovers;
   games: GameAdapters;
   backups: BackupService;
   manager: ProcessManager;
@@ -143,7 +146,7 @@ export class GameWorldService {
 
   // leftovers of imports that a shutdown interrupted
   async recoverInterrupted(): Promise<void> {
-    await rm(this.options.tmpDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
+    await this.options.leftovers.addContents(this.options.tmpDir);
   }
 
   private async serverRow(serverId: string): Promise<Server> {

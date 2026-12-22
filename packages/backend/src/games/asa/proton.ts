@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, readlink, rename, rm, symlink } from 'node:fs
 import path from 'node:path';
 import { extractTarGz } from '../../archive/tar.js';
 import { AppError } from '../../http/errors.js';
+import { readServerText } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import { downloadToTmp, fetchAllowed } from '../../mods/downloader.js';
 import { childEnv } from '../../process/child-env.js';
@@ -169,7 +170,7 @@ export function wineLaunch(protonScript: string, serverDir: string, steamcmdDir:
       await runIn(wine, ['wineboot', '-u'], 5 * 60_000);
       await runIn(wineserver, ['-w'], 60_000);
     }
-    const userReg = await readFile(path.join(prefix, 'user.reg'), 'utf8').catch(() => '');
+    const userReg = await readServerText(serverDir, path.join(prefix, 'user.reg')).catch(() => '');
     if (!NULL_DRIVER.test(userReg)) await runIn(wine, ['reg', 'add', 'HKCU\\Software\\Wine\\Drivers', '/v', 'Graphics', '/d', 'null', '/f'], 2 * 60_000);
     // the registry is written to disk once the Wine server of the prefix has ended
     await runIn(wineserver, ['-w'], 60_000);

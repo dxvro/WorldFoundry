@@ -1,7 +1,7 @@
 import { and, desc, eq, isNotNull, or } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { constants as fsConstants, createReadStream } from 'node:fs';
-import { copyFile, lstat, mkdir, readFile, readdir, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { lstat, mkdir, readdir, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { extractTarGz, inspectTarGz, writeTarGz, type TarSource } from '../archive/tar.js';
@@ -16,13 +16,16 @@ import { AppError } from '../http/errors.js';
 import { assertFreeSpace, freeBytes, WORLD_COMPRESSION_ESTIMATE, type FreeSpaceReader } from '../lib/disk.js';
 import { renameWithRetry } from '../lib/fs-retry.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
+import type { Leftovers } from '../lib/leftovers.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
+import { readLimited } from '../lib/read-limited.js';
+import { removeFromServer, takeServerFile } from '../lib/server-files.js';
 import { rethrowFsError } from '../mods/fs-errors.js';
 import type { ProcessManager } from '../process/manager.js';
 import { stripControlChars } from '../servers/schemas.js';
 import { MAX_EVERY_DAYS, MAX_TIMES_PER_DAY, TIME_OF_DAY, isTimeZone, localDay, nextSlot, normalizeTimes, parseCalendar, systemTimeZone, type BackupCalendar } from './calendar.js';
 import { DEFAULT_SAVE_TIMINGS, SaveSession, type SaveTimings } from './save.js';
-import { MANIFEST_NAME, collectLayout, hasLayoutData, minecraftLayout, newestChange, snapshotSmallFiles, type BackupLayout, type Collected } from './world.js';
+import { DEFAULT_LEVEL, MANIFEST_NAME, assertLayoutInside, collectLayout, hasLayoutData, minecraftLayout, newestChange, snapshotSmallFiles, type BackupLayout, type Collected } from './world.js';
 
 export const BACKUP_SCHEDULE_MODES = ['off', 'hours', 'times'] as const;
 export type BackupScheduleMode = (typeof BACKUP_SCHEDULE_MODES)[number];
@@ -91,6 +94,8 @@ const MAX_ENTRIES = 5_000_000;
 const MAX_FETCHED_BYTES = 4 * 1024 ** 4;
 // the copy of a running world that is compressed after save-on; removed after the backup and at the next start
 const STAGE_PREFIX = '.backup-stage-';
+// how much its files may grow between the look at the free space and the copy
+const STAGE_GROWTH = 64 * 1024 * 1024;
 const COMPRESSION_ESTIMATE = WORLD_COMPRESSION_ESTIMATE;
 // Minecraft region files are already compressed, so gzip level 1 is much faster with little size difference
 const MINECRAFT_GZIP_LEVEL = 1;
@@ -124,6 +129,8 @@ export interface BackupServiceOptions {
   lock: KeyedLock;
   bus: EventBus;
   manager: ProcessManager;
+  // deletes what an interrupted run left behind, after the start
+  leftovers: Leftovers;
   logger?: Logger;
   freeSpace?: FreeSpaceReader;
   saveTimings?: SaveTimings;
@@ -231,9 +238,18 @@ export class BackupService {
 
   // ---- queries -----------------------------------------------------------------------------
 
-  private layoutOf(server: Server): Promise<BackupLayout> {
+  // what a backup of the server holds, without a look at the files
+  private async describedLayout(server: Server): Promise<BackupLayout> {
     const dir = this.serverDir(server.id);
-    return this.options.layoutOf === undefined ? minecraftLayout(dir) : this.options.layoutOf(server, dir);
+    const layout = await (this.options.layoutOf === undefined ? minecraftLayout(dir) : this.options.layoutOf(server, dir));
+    return { ...layout, linkRoot: layout.linkRoot ?? dir };
+  }
+
+  // the same for reading or replacing these files: refused when the folder leads out of the server
+  private async layoutOf(server: Server): Promise<BackupLayout> {
+    const layout = await this.describedLayout(server);
+    await assertLayoutInside(layout, this.serverDir(server.id));
+    return layout;
   }
 
   private async serverRow(serverId: string): Promise<Server> {
@@ -301,7 +317,7 @@ export class BackupService {
       running: this.jobs.has(serverId),
       // a damaged layout (an invalid level-name) must not hide the list; the start of a backup reports it. "restart"
       // is the careful guess: the interface asks first, and the backend decides by the real layout anyway.
-      whileRunning: await this.layoutOf(server).then(whileRunningOf, (): BackupWhileRunning => (server.game === 'minecraft' ? 'pause' : 'restart')),
+      whileRunning: await this.describedLayout(server).then(whileRunningOf, (): BackupWhileRunning => (server.game === 'minecraft' ? 'pause' : 'restart')),
     };
   }
 
@@ -417,8 +433,8 @@ export class BackupService {
     return toBackupDto(await this.process(await this.insertRow(server, 'safety', includeConfig, note)));
   }
 
-  private async insertRow(server: Server, kind: BackupKind, includeConfig: boolean, note: Text | null): Promise<Backup> {
-    const level = (await this.layoutOf(server)).levelName;
+  private async insertRow(server: Server, kind: BackupKind, includeConfig: boolean, note: Text | null, levelName?: string): Promise<Backup> {
+    const level = levelName ?? (await this.describedLayout(server)).levelName;
     const now = new Date();
     const id = randomUUID();
     const row: Backup = {
@@ -469,7 +485,7 @@ export class BackupService {
   private async process(row: Backup, source?: BackupLayout): Promise<Backup> {
     const { manager } = this.options;
     const server = await this.serverRow(row.serverId);
-    const layout = source ?? (await this.layoutOf(server));
+    const layout = source ?? (await this.describedLayout(server));
     const gzipLevel = server.game === 'minecraft' ? MINECRAFT_GZIP_LEVEL : undefined;
     const dir = this.archiveDir(row.serverId);
     const final = path.join(dir, row.fileName);
@@ -477,6 +493,7 @@ export class BackupService {
     let session: SaveSession | null = null;
     manager.announce(row.serverId, msg(row.kind === 'safety' ? 'BACKUP_ANNOUNCE_SAFETY' : 'BACKUP_ANNOUNCE'));
     try {
+      if (source === undefined) await assertLayoutInside(layout, this.serverDir(row.serverId));
       await mkdir(dir, { recursive: true });
       const state = manager.status(row.serverId).state;
       const live = state === 'online';
@@ -503,10 +520,12 @@ export class BackupService {
           if (session !== null) {
             await session.freeze();
             // chunks may have been created while the server flushed, so the list is built after the flush
-            collected = await snapshotSmallFiles(await collectLayout(layout, row.levelName, row.includesConfig));
+            collected = await snapshotSmallFiles(await collectLayout(layout, row.levelName, row.includesConfig), undefined, undefined, (file) =>
+              this.logger.warn({ serverId: row.serverId, file }, 'A file of the world became a link to outside of the server folder or no regular file; it is not part of the backup'),
+            );
             // Saving stays paused only while the files are copied aside (a clone on file systems that can, else a
             // plain copy); the slow compression runs after save-on. Without room for the copy, it is compressed now.
-            const stage = await this.stage(row, layout.root, collected);
+            const stage = await this.stage(row, collected);
             if (stage !== null) {
               staged = stage.dir;
               collected = stage.collected;
@@ -565,18 +584,21 @@ export class BackupService {
     }
   }
 
-  // Copies every file that is still read from disk into a folder next to the world, on the same file system so a
-  // clone is possible. null: not enough free space for the copy and the archive together.
-  private async stage(row: Backup, root: string, collected: Collected): Promise<{ dir: string; collected: Collected } | null> {
+  // Copies every file that is still read from disk into a folder beside the servers: on the same file system, so a clone
+  // is possible, but not in the folder of the server. It is running, and could lead the copy elsewhere with a link.
+  // null: not enough free space for the copy and the archive together.
+  private async stage(row: Backup, collected: Collected): Promise<{ dir: string; collected: Collected } | null> {
     let onDisk = 0;
     for (const source of collected.sources) if (source.kind === 'file') onDisk += source.size;
     if (onDisk === 0) return null;
-    const free = await this.freeSpace(root);
+    const free = await this.freeSpace(this.options.serversDir);
     const archive = Math.ceil(collected.rawBytes * COMPRESSION_ESTIMATE) + 64 * MIB;
-    if (free !== null && free < onDisk + archive + 64 * MIB) return null;
-    const dir = path.join(root, `${STAGE_PREFIX}${row.id}`);
+    if (free !== null && free < onDisk + archive + STAGE_GROWTH) return null;
+    const dir = path.join(this.options.serversDir, `${STAGE_PREFIX}${row.id}`);
     const checkpoint = this.checkpoint(row.serverId, true);
+    let left = onDisk + STAGE_GROWTH;
     try {
+      await mkdir(dir, { mode: 0o700 });
       const sources: TarSource[] = [];
       for (const source of collected.sources) {
         if (source.kind !== 'file') {
@@ -586,8 +608,11 @@ export class BackupService {
         checkpoint();
         const target = path.join(dir, source.name);
         await mkdir(path.dirname(target), { recursive: true });
-        await copyFile(source.file, target, fsConstants.COPYFILE_FICLONE);
-        sources.push({ ...source, file: target, size: (await stat(target)).size });
+        const size = await takeServerFile(source.root ?? path.dirname(source.file), source.file, target, left);
+        // the second check: it grew while it was copied
+        if (size === null || size > left) throw new AppError(409, 'ARCHIVE_SOURCE_CHANGED', `The file "${path.basename(source.file)}" changed during the backup.`, undefined, { file: path.basename(source.file) });
+        left -= size;
+        sources.push({ kind: 'file', name: source.name, file: target, size, mtimeMs: source.mtimeMs, mode: source.mode });
       }
       return { dir, collected: { ...collected, sources } };
     } catch (error) {
@@ -705,7 +730,7 @@ export class BackupService {
       const layout = await this.layoutOf(server);
       const row = await this.insertRow(server, 'manual', true, note);
       try {
-        return toBackupDto(await this.process(row, { ...layout, root: folder }));
+        return toBackupDto(await this.process(row, { ...layout, root: folder, linkRoot: folder }));
       } catch (error) {
         // an import that could not be stored leaves no failed backup behind
         await this.deleteRow(row).catch(() => undefined);
@@ -890,16 +915,29 @@ export class BackupService {
         started++;
         await this.options.lock.run(server.id, () => this.pruneAutomatic(server.id));
       } catch (error) {
-        // a reset began in between: the backup stays due
-        if (error instanceof AppError && error.code === 'WORLD_RESET_IN_PROGRESS') continue;
+        // a reset or another task that holds the server (a world import) began in between: the backup stays due
+        if (error instanceof AppError && (error.code === 'WORLD_RESET_IN_PROGRESS' || error.code === 'SERVER_BUSY')) continue;
         // already recorded and announced by process(); a failure before that (nothing to save yet) is only logged
         this.logger.warn({ serverId: server.id, err: error }, 'Scheduled backup was not run');
+        // unlike a world that does not exist yet, this does not pass by itself: the list of backups has to show it
+        if (error instanceof AppError && error.code === 'SERVER_FILE_OUTSIDE') await this.recordRefusal(server, error).catch(() => undefined);
         await this.options.db
           .transaction((tx) => tx.update(servers).set({ backupScheduleSince: new Date(now) }).where(eq(servers.id, server.id)))
           .catch(() => undefined);
       }
     }
     return started;
+  }
+
+  private async recordRefusal(server: Server, error: AppError): Promise<void> {
+    const failure = errorMsg(error, msg('BACKUP_UNEXPECTED'));
+    this.options.manager.announce(server.id, msg('BACKUP_FAILED_REASON', { reason: failure }));
+    // the refused file can be the very one that names the world (server.properties)
+    const level = await this.describedLayout(server).then(
+      (layout) => layout.levelName,
+      () => DEFAULT_LEVEL,
+    );
+    await this.settleRow(await this.insertRow(server, 'auto', server.backupIncludeConfig, null, level), failedPatch(failure, new Date()));
   }
 
   private async changedSinceLastBackup(server: Server): Promise<boolean> {
@@ -919,34 +957,32 @@ export class BackupService {
 
   // ---- boot and removal --------------------------------------------------------------------
 
-  // Backups that were running when the application ended are marked failed and their partial files removed
+  // Backups that were running when the application ended are marked failed and their partial files removed. Whole folders are
+  // only collected here and deleted after the start.
   async recoverInterrupted(): Promise<number> {
     const stuck = await this.options.db.select().from(backups).where(eq(backups.status, 'running'));
     for (const row of stuck) {
       await this.settleRow(row, failedPatch(msg('BACKUP_INTERRUPTED_SHUTDOWN'), new Date()));
     }
-    let dirs: string[] = [];
-    try {
-      dirs = await readdir(this.options.backupsDir);
-    } catch {
-      return stuck.length;
-    }
-    for (const name of dirs) {
+    for (const name of await readdir(this.options.backupsDir).catch(() => [])) {
       const dir = path.join(this.options.backupsDir, name);
       // working folders of the backup target
       if (name.startsWith('.index-')) {
-        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        this.options.leftovers.add(this.options.backupsDir, dir);
         continue;
       }
       for (const file of await readdir(dir).catch(() => [])) {
         if (file.endsWith('.part') || /\.part\..*partial$/.test(file)) await rm(path.join(dir, file), { force: true }).catch(() => undefined);
       }
     }
+    for (const entry of await readdir(this.options.serversDir).catch(() => [])) {
+      if (entry.startsWith(STAGE_PREFIX)) this.options.leftovers.add(this.options.serversDir, path.join(this.options.serversDir, entry));
+    }
     for (const server of await this.options.db.select({ id: servers.id }).from(servers)) {
       const serverDir = this.serverDir(server.id);
       for (const entry of await readdir(serverDir).catch(() => [])) {
-        if (entry.startsWith(STAGE_PREFIX)) await rm(path.join(serverDir, entry), { recursive: true, force: true }).catch(() => undefined);
-        else if (entry.startsWith('.restore-new-')) await rm(path.join(serverDir, entry), { recursive: true, force: true }).catch(() => undefined);
+        // version 0.13 and older kept the copy of a running world in the server folder
+        if (entry.startsWith(STAGE_PREFIX) || entry.startsWith('.restore-new-')) this.options.leftovers.add(serverDir, path.join(serverDir, entry));
         else if (entry.startsWith('.restore-old-')) {
           this.logger.warn({ serverId: server.id, entry }, 'An interrupted restore left behind a folder with the old data. It is not deleted automatically.');
         }
@@ -1018,6 +1054,8 @@ export class BackupService {
           safety = toBackupDto(await this.process(safetyRow));
         }
 
+        // unpacking and the safety copy take a while
+        await assertLayoutInside(layout, this.serverDir(serverId));
         await this.swap(serverDir, staging, trash, manifest, currentLevel, layout);
         swapped = true;
         const levelNow = await this.layoutOf(server).then((next) => next.levelName, () => manifest.levelName);
@@ -1030,10 +1068,10 @@ export class BackupService {
         this.options.manager.announce(serverId, msg('RESTORE_FAILED_REASON', { reason: errorMsg(error, msg('UNEXPECTED_ERROR')) }));
         throw error;
       } finally {
-        await rm(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
+        await removeFromServer(serverDir, staging).catch(() => undefined);
         // after a failed swap the folder may hold the only copy of the old data, so it is only removed after success
         if (swapped) {
-          await rm(trash, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch((error: unknown) =>
+          await removeFromServer(serverDir, trash).catch((error: unknown) =>
             this.logger.warn({ err: error, serverId }, 'Old world data could not be removed after the restore'),
           );
         } else {
@@ -1052,7 +1090,8 @@ export class BackupService {
 
   private async readManifest(staging: string, layout: BackupLayout): Promise<Manifest> {
     const entries = (await readdir(staging)).filter((name) => name !== MANIFEST_NAME);
-    return checkManifest(await readFile(path.join(staging, MANIFEST_NAME)).catch(() => null), entries, layout);
+    const raw = await readLimited(path.join(staging, MANIFEST_NAME), MAX_MANIFEST_BYTES, () => new Error('too large')).catch(() => null);
+    return checkManifest(raw, entries, layout);
   }
 
   // ---- backups brought back from the backup target (backups/copies.ts) --------------------------------------------------
@@ -1070,7 +1109,7 @@ export class BackupService {
   // schedule only ever deletes automatic ones, so an old copy is not removed again with the next backup.
   async adoptArchive(serverId: string, part: string, source: { fileName: string; createdAt: Date; note: Msg }, checkpoint: () => void): Promise<BackupDto> {
     const server = await this.serverRow(serverId);
-    const layout = await this.layoutOf(server);
+    const layout = await this.describedLayout(server);
     const summary = await inspectTarGz(part, { file: MANIFEST_NAME, maxFileBytes: MAX_MANIFEST_BYTES, maxBytes: MAX_FETCHED_BYTES, maxEntries: MAX_ENTRIES, checkpoint });
     const manifest = checkManifest(summary.file, summary.topLevel.filter((name) => name !== MANIFEST_NAME), layout);
     if (manifest.game !== undefined && manifest.game !== server.game) {

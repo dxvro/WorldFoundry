@@ -1,5 +1,4 @@
 import { eq } from 'drizzle-orm';
-import { readFile, rename, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
@@ -7,6 +6,7 @@ import { servers, type Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { allowedImageUrl } from '../../lib/images.js';
 import type { KeyedLock } from '../../lib/keyed-lock.js';
+import { readServerText, writeServerFile } from '../../lib/server-files.js';
 import type { ServerRuntimeGuard } from '../../mods/runtime-guard.js';
 import { iniFile, parseZomboidSettings } from './adapter.js';
 import { readIniValues, setIniValues } from './ini.js';
@@ -141,13 +141,17 @@ export class ZomboidWorkshopService {
     return row;
   }
 
+  private dir(server: Server): string {
+    return path.join(this.options.serversDir, server.id);
+  }
+
   private file(server: Server): string {
-    return iniFile(path.join(this.options.serversDir, server.id), parseZomboidSettings(server).profile);
+    return iniFile(this.dir(server), parseZomboidSettings(server).profile);
   }
 
   async get(serverId: string): Promise<WorkshopView> {
     const server = await this.server(serverId);
-    const values = readIniValues(await readFile(this.file(server), 'utf8').catch(() => ''));
+    const values = readIniValues(await readServerText(this.dir(server), this.file(server), { missing: '' }));
     const ids = split(values.get('WorkshopItems'));
     let items: WorkshopDetails[];
     let detailsError: string | null = null;
@@ -179,18 +183,16 @@ export class ZomboidWorkshopService {
       const file = this.file(server);
       const unique = (list: string[]): string[] => [...new Set(list)];
       const maps = unique(input.maps);
-      const current = await readFile(file, 'utf8').catch(() => '');
+      const current = await readServerText(this.dir(server), file, { missing: '' });
       // uploaded (local) mods that were active stay active: the Workshop list does not know them
       const active = new Set(split(readIniValues(current).get('Mods')));
-      const local = (await localModIds(path.join(this.options.serversDir, server.id))).filter((id) => active.has(id));
+      const local = (await localModIds(this.dir(server))).filter((id) => active.has(id));
       const text = setIniValues(current, {
         WorkshopItems: unique(input.items).join(';'),
         Mods: unique([...input.mods, ...local]).join(';'),
         Map: (maps.length === 0 ? [DEFAULT_MAP] : maps).join(';'),
       });
-      await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(`${file}.part`, text, 'utf8');
-      await rename(`${file}.part`, file);
+      await writeServerFile(this.dir(server), file, text);
     });
     return this.get(serverId);
   }

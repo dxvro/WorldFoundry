@@ -500,6 +500,7 @@ describe('idle auto-stop polling, unknown counts, blockers and races', () => {
       stopCommand: 'stop',
       installTitle: () => 'PollGame',
       validateInstall: async () => undefined,
+      checkInstallFolder: async () => undefined,
       install: async () => ({}),
       planStart: async (server) => ({
         kind: 'launch',
@@ -520,6 +521,7 @@ describe('idle auto-stop polling, unknown counts, blockers and races', () => {
       stopCommand: 'stop',
       installTitle: () => 'BlindGame',
       validateInstall: async () => undefined,
+      checkInstallFolder: async () => undefined,
       install: async () => ({}),
       planStart: async (server) => ({
         kind: 'launch',
@@ -678,6 +680,7 @@ describe('idle auto-stop polling, unknown counts, blockers and races', () => {
       stopCommand: 'stop',
       installTitle: () => 'NoQuery',
       validateInstall: async () => undefined,
+      checkInstallFolder: async () => undefined,
       install: async () => ({}),
       planStart: async (server) => ({
         kind: 'launch',

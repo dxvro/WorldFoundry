@@ -1,9 +1,10 @@
-import { lstat, mkdir, readFile, readdir, realpath, rename, writeFile } from 'node:fs/promises';
+import { lstat, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { entrySegments, resolveEntry, unsafeEntry } from '../archive/safe-path.js';
 import { DEFAULT_LEVEL, readLevelName, worldNames } from '../backups/world.js';
 import { AppError } from '../http/errors.js';
+import { readServerFile, writeServerFile } from '../lib/server-files.js';
 import { hashFile, removeQuietly } from '../mods/files.js';
 import { OVERRIDE_DIRS, serverFiles, type PackFile, type PackIndex } from './mrpack.js';
 import type { ModpackRef } from './types.js';
@@ -21,7 +22,7 @@ const PROTECTED_ROOT_FILES: ReadonlySet<string> = new Set([
   'whitelist.json',
 ]);
 const BANNED_JSON = /^banned-[^/]+\.json$/i;
-const INTERNAL_DIRS: ReadonlySet<string> = new Set(['.worldfoundry', '.modpack']);
+export const INTERNAL_DIRS: ReadonlySet<string> = new Set(['.worldfoundry', '.modpack']);
 
 const ManifestFileSchema = z.object({
   path: z.string().min(1).max(1024),
@@ -117,8 +118,10 @@ export async function readManifest(serverDir: string): Promise<{ manifest: Modpa
   });
   if (info === null) return null;
   if (info.isSymbolicLink() || !info.isFile()) throw unsafeEntry(MANIFEST_REL_PATH, 'lies behind a symlink');
-  if (info.size > MAX_MANIFEST_BYTES) throw new AppError(422, 'MODPACK_INVALID', 'The stored modpack manifest is larger than allowed.', undefined, { detail: 'manifest too large' });
-  const raw = await readFile(target);
+  const raw = await readServerFile(serverDir, target, { maxBytes: MAX_MANIFEST_BYTES }).catch((error: unknown) => {
+    if (!(error instanceof AppError) || error.code !== 'SERVER_FILE_TOO_LARGE') throw error;
+    throw new AppError(422, 'MODPACK_INVALID', 'The stored modpack manifest is larger than allowed.', undefined, { detail: 'manifest too large' });
+  });
   let json: unknown;
   try {
     json = JSON.parse(raw.toString('utf8'));
@@ -140,23 +143,13 @@ export async function readManifest(serverDir: string): Promise<{ manifest: Modpa
 
 export async function writeManifest(serverDir: string, manifest: ModpackManifest): Promise<void> {
   const { target } = await validateSafeServerPath(serverDir, MANIFEST_REL_PATH);
-  const dir = path.dirname(target);
-  await mkdir(dir, { recursive: true });
-  await assertNoSymlinks(serverDir, [MANIFEST_DIR, MANIFEST_FILE], MANIFEST_REL_PATH);
   const sorted: ModpackManifest = {
     ...manifest,
     files: [...manifest.files]
       .map((entry) => ({ path: entrySegments(entry.path).join('/'), sha512: entry.sha512.toLowerCase() }))
       .sort((a, b) => a.path.localeCompare(b.path)),
   };
-  const tmp = `${target}.tmp`;
-  try {
-    await writeFile(tmp, `${JSON.stringify(sorted, null, 2)}\n`, 'utf8');
-    await rename(tmp, target);
-  } catch (error) {
-    await removeQuietly(tmp);
-    throw error;
-  }
+  await writeServerFile(serverDir, target, `${JSON.stringify(sorted, null, 2)}\n`);
 }
 
 async function walkOverrideFiles(

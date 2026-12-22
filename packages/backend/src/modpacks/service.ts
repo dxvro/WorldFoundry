@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from '../db/client.js';
 import type { Server } from '../db/schema.js';
@@ -7,6 +7,7 @@ import { resolveEntry } from '../archive/safe-path.js';
 import { AppError } from '../http/errors.js';
 import { allowedImageUrl } from '../lib/images.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
+import { assertInServer, copyServerFile, inServerFolder, makeServerFolder, removeFromServer } from '../lib/server-files.js';
 import { msg } from '../messages.js';
 import { downloadToTmp, type DownloaderOptions } from '../mods/downloader.js';
 import { mapLimit, removeQuietly } from '../mods/files.js';
@@ -17,7 +18,7 @@ import type { ModrinthApi, Version, VersionFile } from '../modrinth/types.js';
 import type { InstallContext } from '../games/types.js';
 import type { ModpackHit, ModpackRef, ModpackSearchResponse, ModpackVersionDto } from './types.js';
 import { MAX_OVERRIDE_ENTRIES, MRPACK_DOWNLOAD_HOSTS, OVERRIDE_DIRS, packTarget, readPackIndex, serverFiles, type PackFile, type PackIndex, type PackTarget } from './mrpack.js';
-import { collectPackInventory, manifestFromInventory, readManifest, writeManifest } from './manifest.js';
+import { collectPackInventory, INTERNAL_DIRS, manifestFromInventory, readManifest, writeManifest } from './manifest.js';
 
 // Folder inside the server directory that holds the pack while the server is created and installed
 export type { ModpackHit, ModpackRef, ModpackSearchResponse, ModpackVersionDto };
@@ -177,7 +178,10 @@ export class ModpackService {
     const { dir, log, progress, signal } = ctx;
     const packDir = path.join(dir, PACK_DIR);
     const archive = path.join(packDir, PACK_FILE);
-    if (!(await exists(archive))) {
+    await assertInServer(dir, packDir);
+    if ((await lstat(archive).catch(() => null))?.isFile() !== true) {
+      // whatever else has that name did not come from the download
+      await removeFromServer(dir, archive);
       log(`Downloading the modpack ${ref.title} ${ref.versionNumber} ...`);
       await this.prepare(ref.projectId, ref.versionId, dir, signal);
     }
@@ -187,19 +191,21 @@ export class ModpackService {
 
     const downloader = { ...this.options.downloader, signal };
     const tmpDir = path.join(packDir, 'tmp');
+    const unpacked = path.join(packDir, 'unpacked');
+    // what an earlier run left is not part of the pack, and could be a link
+    for (const folder of [tmpDir, unpacked]) await removeFromServer(dir, folder);
     let done = 0;
     progress('modpack', 0, msg('MODPACK_STEP_FILES', { done, total: files.length }));
     await mapLimit(files, DOWNLOAD_CONCURRENCY, async (file) => {
       signal.throwIfAborted();
       const { target } = resolveEntry(dir, file.path);
-      await this.downloadPackFile(file, target, tmpDir, downloader);
+      await this.downloadPackFile(file, target, tmpDir, downloader, dir);
       done++;
       progress('modpack', Math.min(99, Math.floor((done / Math.max(1, files.length)) * 100)), msg('MODPACK_STEP_FILES', { done, total: files.length }));
     });
     log(`Downloaded ${files.length} files (SHA-512 verified)`);
 
     progress('modpack', null, msg('MODPACK_STEP_OVERRIDES'));
-    const unpacked = path.join(packDir, 'unpacked');
     await extractZip(archive, unpacked, { maxBytes: MAX_PACK_BYTES * 2, maxEntries: MAX_OVERRIDE_ENTRIES, checkpoint: () => signal.throwIfAborted() });
     const inventory = await collectPackInventory(index, unpacked, dir);
     for (const name of OVERRIDE_DIRS) {
@@ -207,7 +213,7 @@ export class ModpackService {
       if (!(await exists(source))) continue;
       const count = (await readdir(source)).length;
       try {
-        await cp(source, dir, { recursive: true, force: true, errorOnExist: false, verbatimSymlinks: true });
+        await this.copyOverrides(source, dir, dir);
       } catch (error) {
         rethrowFsError(error, name);
       }
@@ -215,7 +221,7 @@ export class ModpackService {
     }
     // Remember every file this pack placed so future modpack updates can do a three-way merge.
     await writeManifest(dir, manifestFromInventory(ref, inventory));
-    await rm(packDir, { recursive: true, force: true }).catch(() => undefined);
+    await removeFromServer(dir, packDir).catch(() => undefined);
 
     // registers the mods, so the mod list knows them as Modrinth projects (updates, dependencies)
     const profile = getLoaderProfile(server.loader);
@@ -230,8 +236,22 @@ export class ModpackService {
     }
   }
 
-  // Downloads and SHA-512-verifies one file from modrinth.index.json into `target`.
-  async downloadPackFile(file: PackFile, target: string, tmpDir: string, downloader: DownloaderOptions): Promise<void> {
+  // Copies what is in `from` to the folder `to` of the server, over existing files. The unpacked files hold no links.
+  private async copyOverrides(from: string, to: string, serverDir: string): Promise<void> {
+    for (const entry of await readdir(from, { withFileTypes: true })) {
+      // WorldFoundry's own folders are not part of a pack
+      if (to === serverDir && INTERNAL_DIRS.has(entry.name.toLowerCase())) continue;
+      const source = path.join(from, entry.name);
+      const target = path.join(to, entry.name);
+      if (entry.isDirectory()) {
+        await makeServerFolder(serverDir, target);
+        await this.copyOverrides(source, target, serverDir);
+      } else if (entry.isFile()) await copyServerFile(serverDir, source, target);
+    }
+  }
+
+  // Downloads and SHA-512-verifies one file from modrinth.index.json into `target` in the folder of the server.
+  async downloadPackFile(file: PackFile, target: string, tmpDir: string, downloader: DownloaderOptions, serverDir: string): Promise<void> {
     let lastError: unknown = null;
     for (const url of file.downloads) {
       try {
@@ -248,9 +268,10 @@ export class ModpackService {
           downloader,
         );
         try {
-          await mkdir(path.dirname(target), { recursive: true });
-          await rm(target, { force: true });
-          await rename(part, target);
+          await inServerFolder(serverDir, path.dirname(target), async (folder) => {
+            await rm(path.join(folder, path.basename(target)), { force: true });
+            await rename(part, path.join(folder, path.basename(target)));
+          });
         } catch (error) {
           await removeQuietly(part);
           rethrowFsError(error, file.path);

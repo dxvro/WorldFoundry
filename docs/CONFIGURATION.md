@@ -300,6 +300,21 @@ For Steam games WorldFoundry also makes the empty folder `/tmp/dumps`, without w
 
 Its home and temporary folder is `.sandbox/` in the server folder. Links that lead out of the server folder stop working, for example a `world` that lies on another disk.
 
+WorldFoundry itself does not follow a link that leads out of the server folder, with or without isolation, and names the file or folder instead:
+
+- Settings, player lists, mods, mod backups and logs behind such a link are neither shown nor changed.
+- A world is not backed up, exported or restored when a folder above it (such as `data`) is such a link. A single world folder that is a link still works for the game without isolation, but it is not part of a backup.
+- A game is not started when its program lies behind such a link.
+- A game is neither installed nor updated when the folder its program goes into (for most games `server/`), or anything in it, leads out of the server folder: SteamCMD and the installers would overwrite files elsewhere, for example those of another server. The folder with the worlds of ARK and Palworld (`Saved/SavedArks`, `Saved/SaveGames`) may still be a link.
+
+**Servers on another disk:** move the whole folder of all servers there and set `SERVERS_DIR`, or put a link in its place. That folder and the folder of a single server may be links, and links that stay inside the server folder work as well.
+
+Limits of these checks:
+
+- SteamCMD and the installers of the mod loaders open their files themselves. The folder is checked right before and right after they run; a link made in between is followed, and only reported afterwards. The server is stopped during that time.
+- On Linux this also holds when a running server exchanges a file or folder for a link while WorldFoundry works on it, for example during a backup: the content of files elsewhere is neither read nor changed. Only a list made at that moment, such as the sizes for the disk usage, may count them. On Windows and macOS a gap of a few system calls remains for single files, and a longer one while a folder is deleted.
+- Without isolation, a server runs with the same rights as WorldFoundry and needs no link to read or change files elsewhere. Only isolation prevents that.
+
 What it does not protect from:
 
 - The network stays open, including the web interface of WorldFoundry on this computer. Set a password.

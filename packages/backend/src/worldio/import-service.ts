@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { copyFile, cp, mkdir, readdir, rmdir, rm, stat } from 'node:fs/promises';
+import { cp, mkdir, readdir, rmdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { DEFAULT_LEVEL, readLevelName, worldNames } from '../backups/world.js';
@@ -15,6 +15,7 @@ import { AppError } from '../http/errors.js';
 import type { LoaderCatalog } from '../installer/catalog.js';
 import { assertFreeSpace, freeBytes, sameVolume, sizeText, WORLD_COMPRESSION_ESTIMATE, type FreeSpaceReader } from '../lib/disk.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
+import type { Leftovers } from '../lib/leftovers.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import { sanitizeJarName } from '../mods/downloader.js';
 import { DISABLED_SUFFIX } from '../mods/files.js';
@@ -33,6 +34,7 @@ import { evaluateNotices, matchMods, notice as notice_, missingMods, missingNoti
 import { stageArchive, type StageLimits } from './staging.js';
 import { swapWorlds } from './swap.js';
 import { receiveToFile } from '../lib/receive.js';
+import { copyServerFile, removeFromServer } from '../lib/server-files.js';
 
 const MIB = 1024 * 1024;
 
@@ -54,6 +56,8 @@ export interface ImportServiceOptions {
   serversDir: string;
   tmpDir: string;
   lock: KeyedLock;
+  // deletes what an interrupted run left behind, after the start
+  leftovers: Leftovers;
   catalog: LoaderCatalog;
   modrinth: ModrinthApi;
   servers: ServerService;
@@ -135,11 +139,11 @@ export class ImportService {
 
   // leftovers of imports that were running when the application ended
   async recoverInterrupted(): Promise<void> {
-    await rm(this.options.tmpDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
+    await this.options.leftovers.addContents(this.options.tmpDir);
     for (const server of await this.options.db.select({ id: servers.id }).from(servers)) {
       const serverDir = path.join(this.options.serversDir, server.id);
       for (const entry of await readdir(serverDir).catch(() => [])) {
-        if (entry.startsWith('.import-new-')) await rm(path.join(serverDir, entry), { recursive: true, force: true }).catch(() => undefined);
+        if (entry.startsWith('.import-new-')) this.options.leftovers.add(serverDir, path.join(serverDir, entry));
         else if (entry.startsWith('.import-old-')) {
           this.logger.warn({ serverId: server.id, entry }, 'An interrupted world import left behind a folder with the old data. It is not deleted automatically.');
         }
@@ -490,7 +494,7 @@ export class ImportService {
       this.checkpoint();
       for (const folder of built.folders) {
         const target = path.join(serverDir, folder);
-        await rm(target, { recursive: true, force: true });
+        await removeFromServer(serverDir, target);
         await moveDir(path.join(out, folder), target);
         result.folders.push(folder);
       }
@@ -582,7 +586,7 @@ export class ImportService {
     }
     if (world.propertiesFile !== null) {
       try {
-        await copyFile(world.propertiesFile, path.join(serverDir, 'server.properties'));
+        await copyServerFile(serverDir, world.propertiesFile, path.join(serverDir, 'server.properties'));
         const { doc } = await loadProperties(serverDir);
         doc.set('level-name', DEFAULT_LEVEL);
         doc.set('server-port', String(port));
@@ -652,10 +656,10 @@ export class ImportService {
       await swapWorlds(serverDir, staging, trash, built.folders, [...worldNames(level)]);
       swapped = true;
       // the old data is only needed until the swap succeeded; leftovers must be gone before the job reports "done"
-      await rm(trash, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch((error: unknown) =>
+      await removeFromServer(serverDir, trash).catch((error: unknown) =>
         this.logger.warn({ err: error, serverId }, 'Old world data could not be removed after the import'),
       );
-      await rm(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
+      await removeFromServer(serverDir, staging).catch(() => undefined);
       await rm(job.dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
       result.folders = built.folders;
       job.dto.result = result;
@@ -668,9 +672,9 @@ export class ImportService {
       this.options.manager.announce(serverId, msg('IMPORT_ANNOUNCE_FAILED', { reason: errorMsg(error, msg('UNEXPECTED_ERROR')) }));
       throw error;
     } finally {
-      await rm(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
+      await removeFromServer(serverDir, staging).catch(() => undefined);
       if (swapped) {
-        await rm(trash, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch((error: unknown) =>
+        await removeFromServer(serverDir, trash).catch((error: unknown) =>
           this.logger.warn({ err: error, serverId }, 'Old world data could not be removed after the import'),
         );
         await rm(job.dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);

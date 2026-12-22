@@ -184,6 +184,8 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
       await services.gameWorlds.recoverInterrupted();
       return 0;
     });
+    // deletes what was collected above; not awaited, it may take longer than Fastify lets this hook run (10 seconds)
+    services.leftovers.start();
     services.exports.start();
     services.imports.start();
     services.backupScheduler.start();
@@ -220,6 +222,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     services.tailscale.stop();
     services.update.stop();
     await services.manager.shutdown(config.stopTimeoutMs + 15_000);
+    await services.leftovers.shutdown();
     await services.clones.shutdown();
     await services.exports.shutdown();
     await services.imports.shutdown();

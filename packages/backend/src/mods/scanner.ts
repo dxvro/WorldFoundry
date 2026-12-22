@@ -7,6 +7,7 @@ import type { ScanReport } from '../contract.js';
 import type { Db, Tx } from '../db/client.js';
 import { modDependencies, mods, type Mod } from '../db/schema.js';
 import { AppError } from '../http/errors.js';
+import { assertInServer, withServerFile } from '../lib/server-files.js';
 import type { ModrinthApi } from '../modrinth/types.js';
 import { dependencyRowsFor } from './dependency-rows.js';
 import { baseName, hashFile, listModFiles, mapLimit, type HashedFile } from './files.js';
@@ -75,6 +76,7 @@ export async function relinkDependencies(tx: Tx, serverId: string): Promise<void
 }
 
 async function hashDirectory(
+  serverDir: string,
   dir: string,
   warnings: MsgList,
   options: { fresh: boolean; now: () => number; hash: typeof hashFile },
@@ -101,7 +103,7 @@ async function hashDirectory(
         }
       }
       const hashedAt = options.now();
-      const hashed = await options.hash(full);
+      const hashed = await withServerFile(serverDir, full, (readable) => options.hash(readable));
       const after = await stat(full);
       const lastChanged = Math.max(after.mtimeMs, after.ctimeMs);
       if (hashed.size === after.size && sameIdentity(before, after) && hashedAt - lastChanged > HASH_CACHE_SETTLE_MS) {
@@ -170,7 +172,9 @@ export async function scanServer(ctx: ScanContext): Promise<ScanReport> {
     warnings: [],
     warningRefs: [],
   };
-  const { files, unreadable } = await hashDirectory(path.join(ctx.serverDir, ctx.profile.contentDir), warnings, {
+  const folder = path.join(ctx.serverDir, ctx.profile.contentDir);
+  await assertInServer(ctx.serverDir, folder);
+  const { files, unreadable } = await hashDirectory(ctx.serverDir, folder, warnings, {
     fresh: ctx.fresh === true,
     now: ctx.now ?? Date.now,
     hash: ctx.hashFile ?? hashFile,

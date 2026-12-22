@@ -1,7 +1,8 @@
-import { access, chmod } from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import type { ZodType } from 'zod';
 import type { Server } from '../db/schema.js';
 import { AppError } from '../http/errors.js';
+import { assertOwnFile, openServerFile } from '../lib/server-files.js';
 import type { SteamCmd } from '../steam/steamcmd.js';
 import { steamProgressMessage } from '../steam/steamcmd.js';
 import { msg } from '../messages.js';
@@ -54,6 +55,8 @@ export interface SteamInstall {
   title: string;
   dir: string;
   platformType?: 'windows' | 'linux';
+  // checkInstallFolder of the game
+  check: () => Promise<void>;
 }
 
 export async function steamInstall(ctx: InstallContext, install: SteamInstall): Promise<void> {
@@ -69,11 +72,24 @@ export async function steamInstall(ctx: InstallContext, install: SteamInstall): 
     onProgress: (progress) => ctx.progress('download', progress.percent, steamProgressMessage(install.title, progress)),
     ...(install.platformType === undefined ? {} : { platformType: install.platformType }),
   });
+  // the caller goes on with files in this folder; what SteamCMD wrote through a link made meanwhile is at least reported
+  await install.check();
 }
 
-export async function requireProgram(file: string, after: 'install' | 'start'): Promise<void> {
+// `dir`: the server folder. A program behind a link that leads out of it is refused: it is neither started nor made
+// executable.
+export async function requireProgram(dir: string, file: string, after: 'install' | 'start'): Promise<void> {
   if (await exists(file)) {
-    await chmod(file, 0o755).catch(() => undefined);
+    const { handle, stats } = await openServerFile(dir, file);
+    try {
+      if (process.platform !== 'win32' && (stats.mode & 0o755) !== 0o755) {
+        assertOwnFile(dir, file, stats);
+        // files of another user cannot be changed; whether they can be started shows the start
+        await handle.chmod(0o755).catch(() => undefined);
+      }
+    } finally {
+      await handle.close();
+    }
     return;
   }
   throw after === 'install'

@@ -1,7 +1,9 @@
-import { lstat, readFile, readdir } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import type { TarSource } from '../archive/tar.js';
+import { openSource, type TarSource } from '../archive/tar.js';
 import { AppError } from '../http/errors.js';
+import { readHandleLimited } from '../lib/read-limited.js';
+import { assertInServer, ServerFileReader } from '../lib/server-files.js';
 import { loadProperties } from '../properties/store.js';
 
 export const MANIFEST_NAME = 'worldfoundry-backup.json';
@@ -91,7 +93,7 @@ export interface Collected {
   skipped: string[];
 }
 
-async function walk(abs: string, rel: string, out: Collected, depth: number): Promise<void> {
+async function walk(root: string, abs: string, rel: string, out: Collected, depth: number): Promise<void> {
   if (depth > MAX_DEPTH) throw new AppError(422, 'BACKUP_TOO_DEEP', `The folder structure under "${rel}" is nested too deeply.`, undefined, { path: rel });
   const info = await lstat(abs);
   out.sources.push({ kind: 'dir', name: rel, mtimeMs: info.mtimeMs, mode: 0o755 });
@@ -103,10 +105,10 @@ async function walk(abs: string, rel: string, out: Collected, depth: number): Pr
     if (entry.isSymbolicLink()) {
       out.skipped.push(childRel);
     } else if (entry.isDirectory()) {
-      await walk(childAbs, childRel, out, depth + 1);
+      await walk(root, childAbs, childRel, out, depth + 1);
     } else if (entry.isFile()) {
       const stats = await lstat(childAbs);
-      out.sources.push({ kind: 'file', name: childRel, file: childAbs, size: stats.size, mtimeMs: stats.mtimeMs, mode: 0o644 });
+      out.sources.push({ kind: 'file', name: childRel, file: childAbs, root, size: stats.size, mtimeMs: stats.mtimeMs, mode: 0o644 });
       out.fileCount++;
       out.rawBytes += stats.size;
     }
@@ -123,6 +125,8 @@ const exists = (file: string): Promise<'file' | 'dir' | null> =>
 // (when asked). Minecraft reads its world name from server.properties; other games name fixed folders.
 export interface BackupLayout {
   root: string;
+  // no link on the way from this folder to `root` may lead out of it; default: the server folder
+  linkRoot?: string;
   levelName: string;
   worlds: (level: string) => string[];
   configFiles: readonly string[];
@@ -136,6 +140,10 @@ export interface BackupLayout {
   validateLevel: (level: string) => string;
 }
 
+// The game can turn a folder on the way to its worlds into a link to another server. A backup would read that server, and
+// a restore would replace its files. Links to single worlds inside `root` are not followed anyway (see walk).
+export const assertLayoutInside = (layout: Pick<BackupLayout, 'root' | 'linkRoot'>, serverDir: string): Promise<void> => assertInServer(layout.linkRoot ?? serverDir, layout.root);
+
 export async function minecraftLayout(serverDir: string): Promise<BackupLayout> {
   return { root: serverDir, levelName: await readLevelName(serverDir), worlds: worldNames, configFiles: CONFIG_FILES, configDirs: CONFIG_DIRS, live: true, validateLevel: validateLevelName };
 }
@@ -145,25 +153,27 @@ export async function collectSources(serverDir: string, level: string, includeCo
 }
 
 export async function collectLayout(
-  layout: Pick<BackupLayout, 'root' | 'worlds' | 'configFiles' | 'configDirs'>,
+  layout: Pick<BackupLayout, 'root' | 'linkRoot' | 'worlds' | 'configFiles' | 'configDirs'>,
   level: string,
   includeConfig: boolean,
 ): Promise<Collected> {
   const serverDir = layout.root;
+  // the files are opened later, when a running server may have exchanged them or the folders above
+  const root = layout.linkRoot ?? layout.root;
   const CONFIG_FILES = layout.configFiles;
   const CONFIG_DIRS = layout.configDirs;
   const out: Collected = { sources: [], fileCount: 0, rawBytes: 0, worlds: [], configItems: [], skipped: [] };
   for (const name of layout.worlds(level)) {
     if ((await exists(path.join(serverDir, name))) !== 'dir') continue;
     out.worlds.push(name);
-    await walk(path.join(serverDir, name), name, out, 0);
+    await walk(root, path.join(serverDir, name), name, out, 0);
   }
   if (includeConfig) {
     for (const name of CONFIG_FILES) {
       const abs = path.join(serverDir, name);
       if ((await exists(abs)) !== 'file') continue;
       const stats = await lstat(abs);
-      out.sources.push({ kind: 'file', name, file: abs, size: stats.size, mtimeMs: stats.mtimeMs, mode: 0o644 });
+      out.sources.push({ kind: 'file', name, file: abs, root, size: stats.size, mtimeMs: stats.mtimeMs, mode: 0o644 });
       out.configItems.push(name);
       out.fileCount++;
       out.rawBytes += stats.size;
@@ -171,7 +181,7 @@ export async function collectLayout(
     for (const name of CONFIG_DIRS) {
       if ((await exists(path.join(serverDir, name))) !== 'dir') continue;
       out.configItems.push(name);
-      await walk(path.join(serverDir, name), name, out, 0);
+      await walk(root, path.join(serverDir, name), name, out, 0);
     }
   }
   return out;
@@ -216,11 +226,25 @@ export async function newestChange(serverDir: string, level: string, worlds: (le
 // flush, so the archive holds the flushed state and a later rewrite cannot break a long copy of a large world.
 export const SNAPSHOT_FILE_MAX = 32 * 1024 * 1024;
 export const SNAPSHOT_TOTAL_MAX = 256 * 1024 * 1024;
+class GrownError extends Error {}
 const REGION_FILE = /\.(mca|mcc)$/i;
 
-export async function snapshotSmallFiles(collected: Collected, fileMax = SNAPSHOT_FILE_MAX, totalMax = SNAPSHOT_TOTAL_MAX): Promise<Collected> {
+// what openServerFile throws for a file that is a link to outside or no file at all by now
+const REFUSED: ReadonlySet<string> = new Set(['SERVER_FILE_OUTSIDE', 'SERVER_FILE_IRREGULAR']);
+
+export async function snapshotSmallFiles(collected: Collected, fileMax = SNAPSHOT_FILE_MAX, totalMax = SNAPSHOT_TOTAL_MAX, onRefused: (name: string) => void = () => undefined): Promise<Collected> {
+  const reader = new ServerFileReader();
+  try {
+    return await readSmallFiles(collected, fileMax, totalMax, onRefused, reader);
+  } finally {
+    await reader.close();
+  }
+}
+
+async function readSmallFiles(collected: Collected, fileMax: number, totalMax: number, onRefused: (name: string) => void, reader: ServerFileReader): Promise<Collected> {
   let total = 0;
   const sources: TarSource[] = [];
+  const skipped = [...collected.skipped];
   let fileCount = collected.fileCount;
   let rawBytes = collected.rawBytes;
   for (const source of collected.sources) {
@@ -230,10 +254,25 @@ export async function snapshotSmallFiles(collected: Collected, fileMax = SNAPSHO
     }
     let data: Buffer;
     try {
-      data = await readFile(source.file);
+      const handle = await openSource(source, reader);
+      try {
+        data = await readHandleLimited(handle, Math.min(fileMax, totalMax - total), () => new GrownError());
+      } finally {
+        await handle.close();
+      }
     } catch (error) {
-      // gone since the list was made: the flushed world no longer has it
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      // grown since the list was made: too large to be held in memory, like any other large file
+      if (error instanceof GrownError) {
+        sources.push(source);
+        continue;
+      }
+      const refused = error instanceof AppError && REFUSED.has(error.code);
+      if (refused) {
+        // like the links that were there from the beginning
+        skipped.push(source.name);
+        onRefused(source.name);
+      } else if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      // else gone since the list was made: the flushed world no longer has it
       fileCount--;
       rawBytes -= source.size;
       continue;
@@ -242,5 +281,5 @@ export async function snapshotSmallFiles(collected: Collected, fileMax = SNAPSHO
     rawBytes += data.length - source.size;
     sources.push({ kind: 'bytes', name: source.name, data, mtimeMs: source.mtimeMs, mode: source.mode });
   }
-  return { ...collected, sources, fileCount, rawBytes };
+  return { ...collected, sources, skipped, fileCount, rawBytes };
 }

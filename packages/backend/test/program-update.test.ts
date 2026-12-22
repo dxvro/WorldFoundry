@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
@@ -16,7 +16,7 @@ import { realSpawner } from '../src/process/spawner.js';
 import { SteamCmd } from '../src/steam/steamcmd.js';
 import { FakeModrinth } from './fake-modrinth.js';
 import { createTestDb, testConfig, type TestDb } from './helpers.js';
-import { waitFor } from './server-env.js';
+import { scratchDir, waitFor } from './server-env.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -198,6 +198,77 @@ describe.runIf(process.platform === 'linux')('updating the program of a server',
     expect(after.installState).toBe('installed');
     expect(after.installError).not.toBeNull();
     expect(await readFile(dir(id, 'server', 'TerrariaServer.bin.x86_64'), 'utf8')).toBe('version 1458');
+  });
+
+  // SteamCMD follows links: the program must not land in the folder of another server
+  const refused = { installError: expect.stringContaining('move the whole folder of all servers') as string, installErrorRef: expect.stringContaining('SERVER_FILE_OUTSIDE') as string };
+
+  it.each(GAMES)('$body.game: neither updates nor installs into a folder that leads out of the server folder', async ({ body }) => {
+    const id = await create(body);
+    const outside = await scratchDir('wf-outside-');
+    await rename(dir(id, 'server'), path.join(outside, 'server'));
+    await symlink(path.join(outside, 'server'), dir(id, 'server'));
+    await writeFile(path.join(outside, 'server', 'theirs.txt'), 'theirs');
+    const listing = async (): Promise<string[]> => (await readdir(path.join(outside, 'server'), { recursive: true })).sort();
+    const before = await listing();
+    await rm(dir(id, 'steamcmd-args.json'), { force: true });
+    terrariaVersion = '1460';
+
+    expect((await update(id)).status).toBe(202);
+    expect(await settled(id)).toMatchObject({ installState: 'installed', ...refused });
+    expect(await readFile(dir(id, 'install.log'), 'utf8')).toContain('"server" leads out of the server folder');
+    // refused before the backup
+    expect(await backupRows(id)).toEqual([]);
+
+    await t.db.update(servers).set({ installState: 'failed' }).where(eq(servers.id, id));
+    expect((await call('POST', `/api/servers/${id}/install`)).status).toBe(202);
+    expect(await settled(id)).toMatchObject({ installState: 'failed', ...refused });
+    expect(await listing()).toEqual(before);
+    expect(await readlink(dir(id, 'server'))).toBe(path.join(outside, 'server'));
+    expect(await readdir(dir(id))).not.toContain('steamcmd-args.json');
+
+    // nothing stays locked, and a real folder in its place is enough
+    await rm(dir(id, 'server'));
+    expect((await call('POST', `/api/servers/${id}/install`)).status).toBe(202);
+    expect(await settled(id)).toMatchObject({ installState: 'installed', installError: null });
+  });
+
+  it('refuses a link deeper in the program, but not one of the world folder or one that stays inside', async () => {
+    const id = await create({ game: 'ark', name: 'Dino' });
+    const outside = await scratchDir('wf-outside-');
+    const { version } = await info(id);
+    await mkdir(dir(id, 'server', 'ShooterGame', 'Saved'), { recursive: true });
+    await symlink(outside, dir(id, 'server', 'ShooterGame', 'Saved', 'SavedArks'));
+    await mkdir(dir(id, 'mods-here'));
+    await mkdir(dir(id, 'server', 'ShooterGame', 'Content'), { recursive: true });
+    await symlink('../../../mods-here', dir(id, 'server', 'ShooterGame', 'Content', 'Mods'));
+    expect((await update(id, { backup: false })).status).toBe(202);
+    expect(await settled(id)).toMatchObject({ installState: 'installed', installError: null });
+    const updated = (await info(id)).version;
+    expect(updated).not.toBe(version);
+
+    await symlink(outside, dir(id, 'server', 'ShooterGame', 'Content', 'Maps'));
+    expect((await update(id, { backup: false })).status).toBe(202);
+    expect(await settled(id)).toMatchObject({ installState: 'installed', ...refused });
+    expect(await readFile(dir(id, 'install.log'), 'utf8')).toContain('"server/ShooterGame/Content/Maps"');
+    expect((await info(id)).version).toBe(updated);
+    expect(await readdir(outside)).toEqual([]);
+  });
+
+  it('notices a link that appears while SteamCMD runs', async () => {
+    const id = await create(valheim);
+    const outside = await scratchDir('wf-outside-');
+    const run = Reflect.get(SteamCmd.prototype, 'appUpdate');
+    const spied = vi.spyOn(SteamCmd.prototype, 'appUpdate').mockImplementation(async function (this: SteamCmd, request) {
+      await run.call(this, request);
+      await symlink(outside, dir(id, 'server', 'planted'));
+    });
+    try {
+      expect((await update(id, { backup: false })).status).toBe(202);
+      expect(await settled(id)).toMatchObject(refused);
+    } finally {
+      spied.mockRestore();
+    }
   });
 
   it('waits for a restore, an import or a copy of the server to end', async () => {

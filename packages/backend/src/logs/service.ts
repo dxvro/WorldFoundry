@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
-import { lstat, open, opendir, readFile, realpath, stat, type FileHandle } from 'node:fs/promises';
+import { lstat, open, opendir, realpath, stat, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { createGunzip } from 'node:zlib';
@@ -10,6 +10,7 @@ import { servers, type Server } from '../db/schema.js';
 import type { GameAdapters } from '../games/adapters.js';
 import type { LogKind, LogSource } from '../games/types.js';
 import { AppError } from '../http/errors.js';
+import { readServerText, statServerFile } from '../lib/server-files.js';
 import { INSTALL_LOG_FILE } from '../installer/install-log.js';
 import { stripAnsi } from '../process/lines.js';
 import { loadProperties } from '../properties/store.js';
@@ -189,15 +190,13 @@ export class LogFilesService {
   // The passwords of this server as far as WorldFoundry knows them: its settings and the settings files of the game
   private async secrets(server: Server): Promise<string[]> {
     const dir = this.dir(server);
-    const files = [path.join(dir, 'server.properties'), ...(this.options.games.forServer(server).configFiles?.(server, dir) ?? []).map((file) => file.file)];
+    const files: Array<{ file: string; root?: string }> = [{ file: path.join(dir, 'server.properties') }, ...(this.options.games.forServer(server).configFiles?.(server, dir) ?? [])];
     const values = new Set(passwordValues(server.gameSettings));
-    for (const file of files) {
-      const stats = await stat(file).catch(() => null);
-      if (stats === null || !stats.isFile() || stats.size > MAX_SECRET_FILE_BYTES) continue;
-      for (const value of passwordsInText(await readFile(file, 'utf8').catch(() => ''))) values.add(value);
+    for (const { file, root = dir } of files) {
+      for (const value of passwordsInText(await readServerText(root, file, { maxBytes: MAX_SECRET_FILE_BYTES }).catch(() => ''))) values.add(value);
     }
     // server.properties escapes some characters ("a\!b"), the log shows the value itself
-    const properties = await stat(path.join(dir, 'server.properties')).catch(() => null);
+    const properties = await statServerFile(dir, path.join(dir, 'server.properties')).catch(() => null);
     if (properties?.isFile() === true && properties.size <= MAX_SECRET_FILE_BYTES) {
       const loaded = await loadProperties(dir).catch(() => null);
       for (const { key, value } of loaded?.doc.pairs() ?? []) if (/password$/i.test(key)) values.add(value);

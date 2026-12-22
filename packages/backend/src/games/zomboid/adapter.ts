@@ -1,11 +1,11 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import dgram from 'node:dgram';
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
+import { assertInstallFolder, keepOrMakeServerFolder, readServerText, writeServerFile } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import { stripColors } from '../../process/lines.js';
 import type { LineEvent } from '../../process/patterns.js';
@@ -14,10 +14,9 @@ import type { SteamCmd } from '../../steam/steamcmd.js';
 import { portsOf, takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
-import { parseGameSettings } from '../steam-game.js';
+import { exists, parseGameSettings, requireProgram, steamInstall } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
 import { readIniValues, setIniValues } from './ini.js';
-import { steamProgressMessage } from '../../steam/steamcmd.js';
 import { zomboidWorldImport } from './world-import.js';
 import { zomboidCustomMods } from './custom-mods.js';
 
@@ -27,12 +26,14 @@ export const DEFAULT_GAME_PORT = 16261;
 // A server folder: server/ holds the files from SteamCMD, data/ is the game's cache folder (-cachedir) with
 // Server/<profile>.ini, Saves/ and db/. Keeping them apart lets a reinstall replace the program without touching worlds.
 export const binaryDir = (dir: string): string => path.join(dir, 'server');
+// also the name of files and folders
+export const PROFILE_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 export const dataDir = (dir: string): string => path.join(dir, 'data');
 export const iniFile = (dir: string, profile: string): string => path.join(dataDir(dir), 'Server', `${profile}.ini`);
 
 export const ZomboidSettingsSchema = z
   .object({
-    profile: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'Letters, digits, _ and - only'),
+    profile: z.string().regex(PROFILE_NAME, 'Letters, digits, _ and - only'),
     branch: z.string().regex(/^[A-Za-z0-9_.-]{1,80}$/).refine((value) => !value.startsWith('-')),
     udpPort: z.number().int().min(1024).max(65535),
     // the in-game admin account of the first start; shown in the interface, needed to log in as admin
@@ -45,7 +46,7 @@ export const CreateZomboidSchema = z
   .object({
     game: z.literal('zomboid'),
     name: ServerNameSchema,
-    profile: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).default('servertest'),
+    profile: z.string().regex(PROFILE_NAME).default('servertest'),
     branch: z.string().regex(/^[A-Za-z0-9_.-]{1,80}$/).refine((value) => !value.startsWith('-'), 'Invalid branch').default('public'),
     port: z.number().int().min(1024).max(65535).optional(),
     udpPort: z.number().int().min(1024).max(65535).optional(),
@@ -60,12 +61,6 @@ export const parseZomboidSettings = (server: Pick<Server, 'gameSettings'>): Zomb
 function newIds(values: ReadonlyMap<string, string>): Record<string, string> {
   return Object.fromEntries(['ServerPlayerID', 'ResetID'].filter((key) => values.has(key)).map((key) => [key, String(randomInt(1, 1_000_000_000))]));
 }
-
-const exists = (file: string): Promise<boolean> =>
-  access(file).then(
-    () => true,
-    () => false,
-  );
 
 // PZ listens on UDP; the core only checks the TCP side of the game port
 export function probeUdp(port: number): Promise<boolean> {
@@ -146,13 +141,10 @@ export class ZomboidAdapter implements GameAdapter {
   async afterClone(clone: Server, dir: string): Promise<void> {
     const settings = parseZomboidSettings(clone);
     const file = iniFile(dir, settings.profile);
-    const current = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return '';
-      throw error;
-    });
+    const current = await readServerText(dir, file, { missing: '' });
     const values = readIniValues(current);
-    await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(
+    await writeServerFile(
+      dir,
       file,
       setIniValues(current, {
         DefaultPort: String(clone.port),
@@ -165,12 +157,9 @@ export class ZomboidAdapter implements GameAdapter {
   // The backup made before holds the settings file with the old numbers, so a restored world gets them back
   async afterReset(server: Server, dir: string): Promise<void> {
     const file = iniFile(dir, parseZomboidSettings(server).profile);
-    const current = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return '';
-      throw error;
-    });
+    const current = await readServerText(dir, file, { missing: '' });
     const ids = newIds(readIniValues(current));
-    if (Object.keys(ids).length > 0) await writeFile(file, setIniValues(current, ids));
+    if (Object.keys(ids).length > 0) await writeServerFile(dir, file, setIniValues(current, ids));
   }
 
   // Server/ (settings), Saves/ (the world) and db/ (players) belong together; the game has no "pause saving",
@@ -186,7 +175,7 @@ export class ZomboidAdapter implements GameAdapter {
       live: false,
       saveCommand: 'save',
       validateLevel: (level) => {
-        if (!/^[A-Za-z0-9_-]{1,64}$/.test(level)) throw new AppError(422, 'BACKUP_INVALID', 'The backup belongs to an invalid profile name.');
+        if (!PROFILE_NAME.test(level)) throw new AppError(422, 'BACKUP_INVALID', 'The backup belongs to an invalid profile name.');
         return level;
       },
     };
@@ -275,27 +264,20 @@ export class ZomboidAdapter implements GameAdapter {
     if (this.platform !== 'linux' && this.platform !== 'win32') throw new AppError(422, 'STEAMCMD_PLATFORM', 'SteamCMD servers are supported on Windows and Linux only.');
   }
 
+  checkInstallFolder(_server: Server, dir: string): Promise<void> {
+    return assertInstallFolder(dir, binaryDir(dir));
+  }
+
   async install(server: Server, ctx: InstallContext): Promise<Partial<Server>> {
     const settings = parseZomboidSettings(server);
-    ctx.progress('download', null, msg('INSTALL_STEP_RESOLVE'));
-    ctx.log(`SteamCMD: app ${ZOMBOID_APP_ID}, branch ${settings.branch}, anonymous login`);
-    await this.options.steam.appUpdate({
-      appId: ZOMBOID_APP_ID,
-      branch: settings.branch,
-      dir: binaryDir(ctx.dir),
-      validate: true,
-      signal: ctx.signal,
-      onLine: ctx.log,
-      onProgress: (progress) => ctx.progress('download', progress.percent, steamProgressMessage('Project Zomboid', progress)),
-    });
-    const start = this.startFile(ctx.dir);
-    if (!(await exists(start))) throw new AppError(500, 'SERVER_FILES_MISSING', 'SteamCMD finished, but the start file of the server is missing.');
+    await steamInstall(ctx, { steam: this.options.steam, appId: ZOMBOID_APP_ID, branch: settings.branch, title: 'Project Zomboid', dir: binaryDir(ctx.dir), check: () => this.checkInstallFolder(server, ctx.dir) });
+    await requireProgram(ctx.dir, this.startFile(ctx.dir), 'install');
     // the first settings: ports and name; everything else is created by the game on its first start
     const ini = iniFile(ctx.dir, settings.profile);
-    await mkdir(path.dirname(ini), { recursive: true });
-    const current = await readFile(ini, 'utf8').catch(() => '');
+    const current = await readServerText(ctx.dir, ini, { missing: '' });
     const values = readIniValues(current);
-    await writeFile(
+    await writeServerFile(
+      ctx.dir,
       ini,
       setIniValues(current, {
         DefaultPort: String(server.port),
@@ -315,9 +297,9 @@ export class ZomboidAdapter implements GameAdapter {
     const settings = parseZomboidSettings(server);
     const bin = binaryDir(dir);
     const start = this.startFile(dir);
-    if (!(await exists(start))) throw new AppError(409, 'SERVER_FILES_MISSING', 'The start file of the server is missing. Please start the installation again.');
+    await requireProgram(dir, start, 'start');
     const cache = path.resolve(dataDir(dir));
-    await mkdir(cache, { recursive: true });
+    await keepOrMakeServerFolder(dir, cache);
     // without a player database the dedicated server waits for an admin password on the console
     const firstStart = !(await exists(path.join(cache, 'db', `${settings.profile}.db`)));
     const gameArgs = ['-servername', settings.profile, `-cachedir=${cache}`, ...(firstStart ? ['-adminpassword', settings.adminPassword] : [])];
@@ -334,15 +316,16 @@ export class ZomboidAdapter implements GameAdapter {
       const json = path.join(bin, 'ProjectZomboid64.json');
       let config: { vmArgs?: unknown };
       try {
-        config = JSON.parse(await readFile(json, 'utf8')) as { vmArgs?: unknown };
-      } catch {
+        config = JSON.parse(await readServerText(dir, json)) as { vmArgs?: unknown };
+      } catch (error) {
+        if (error instanceof AppError) throw error;
         throw new AppError(409, 'SERVER_FILES_MISSING', 'ProjectZomboid64.json is missing or damaged. Please start the installation again.');
       }
       if (!Array.isArray(config.vmArgs) || !config.vmArgs.every((value) => typeof value === 'string')) {
         throw new AppError(409, 'SERVER_FILES_MISSING', 'ProjectZomboid64.json has no valid vmArgs. Please start the installation again.');
       }
       config.vmArgs = [...config.vmArgs.filter((value) => !/^-Xm[sx]/.test(value)), ...memory];
-      await writeFile(json, `${JSON.stringify(config, null, 2)}\n`);
+      await writeServerFile(dir, json, `${JSON.stringify(config, null, 2)}\n`);
       command = '/bin/bash';
       args = [start, ...gameArgs];
     }

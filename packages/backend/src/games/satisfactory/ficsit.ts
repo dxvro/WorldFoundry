@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import semver from 'semver';
 import { z } from 'zod';
@@ -9,6 +9,8 @@ import { servers, type Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { allowedImageUrl } from '../../lib/images.js';
 import type { KeyedLock } from '../../lib/keyed-lock.js';
+import { removeTree } from '../../lib/remove-tree.js';
+import { inServerFolder, readServerText, removeFromServer, writeServerFile } from '../../lib/server-files.js';
 import { downloadToTmp } from '../../mods/downloader.js';
 import type { ServerRuntimeGuard } from '../../mods/runtime-guard.js';
 import { binaryDir } from './adapter.js';
@@ -139,7 +141,7 @@ export async function readGameBuild(dir: string): Promise<number | null> {
     const names = await readdir(folder).catch(() => [] as string[]);
     for (const name of names.filter((entry) => entry.endsWith('.version'))) {
       try {
-        const parsed = JSON.parse(await readFile(path.join(folder, name), 'utf8')) as { Changelist?: unknown; BuildId?: unknown };
+        const parsed = JSON.parse(await readServerText(dir, path.join(folder, name))) as { Changelist?: unknown; BuildId?: unknown };
         if (typeof parsed.Changelist === 'number' && parsed.Changelist > 0) return parsed.Changelist;
       } catch {
         // next file
@@ -170,31 +172,30 @@ export class FicsitService {
     return { dir, mods: path.join(binaryDir(dir), 'FactoryGame', 'Mods') };
   }
 
-  private async manifest(modsDir: string): Promise<Map<string, InstalledMod>> {
+  private async manifest(dir: string, modsDir: string): Promise<Map<string, InstalledMod>> {
+    const text = await readServerText(dir, path.join(modsDir, MANIFEST), { missing: '{}' });
     try {
-      const parsed = JSON.parse(await readFile(path.join(modsDir, MANIFEST), 'utf8')) as { mods?: InstalledMod[] };
+      const parsed = JSON.parse(text) as { mods?: InstalledMod[] };
       return new Map((parsed.mods ?? []).map((mod) => [mod.reference, mod]));
     } catch {
       return new Map();
     }
   }
 
-  private async saveManifest(modsDir: string, mods: Map<string, InstalledMod>): Promise<void> {
-    await mkdir(modsDir, { recursive: true });
-    const file = path.join(modsDir, MANIFEST);
-    await writeFile(`${file}.part`, `${JSON.stringify({ format: 1, mods: [...mods.values()].sort((a, b) => a.reference.localeCompare(b.reference)) }, null, 2)}\n`);
-    await rename(`${file}.part`, file);
+  private async saveManifest(dir: string, modsDir: string, mods: Map<string, InstalledMod>): Promise<void> {
+    await writeServerFile(dir, path.join(modsDir, MANIFEST), `${JSON.stringify({ format: 1, mods: [...mods.values()].sort((a, b) => a.reference.localeCompare(b.reference)) }, null, 2)}\n`);
   }
 
   async list(serverId: string): Promise<FicsitView> {
     const server = await this.server(serverId);
     const { dir, mods } = this.dirs(server);
-    return { mods: [...(await this.manifest(mods)).values()].sort((a, b) => a.name.localeCompare(b.name)), gameBuild: await readGameBuild(dir) };
+    return { mods: [...(await this.manifest(dir, mods)).values()].sort((a, b) => a.name.localeCompare(b.name)), gameBuild: await readGameBuild(dir) };
   }
 
   async search(serverId: string, query: string, offset: number): Promise<{ hits: FicsitHit[]; total: number; offset: number; limit: number }> {
     const server = await this.server(serverId);
-    const installed = await this.manifest(this.dirs(server).mods);
+    const { dir, mods: modsDir } = this.dirs(server);
+    const installed = await this.manifest(dir, modsDir);
     const result = await this.options.api.search(query, offset);
     return {
       hits: result.hits.map((hit) => ({ reference: hit.mod_reference, name: hit.name, summary: hit.short_description ?? '', logo: allowedImageUrl(hit.logo), downloads: hit.downloads, installed: installed.has(hit.mod_reference) })),
@@ -215,7 +216,7 @@ export class FicsitService {
       this.assertStopped(serverId);
       const server = await this.server(serverId);
       const { dir, mods: modsDir } = this.dirs(server);
-      const installed = await this.manifest(modsDir);
+      const installed = await this.manifest(dir, modsDir);
       if (installed.has(reference) && !installed.get(reference)?.dependency) throw new AppError(409, 'MOD_ALREADY_INSTALLED', 'This mod is already installed.');
       const gameBuild = await readGameBuild(dir);
 
@@ -253,7 +254,8 @@ export class FicsitService {
       }
 
       const staging = path.join(dir, '.tmp', 'ficsit');
-      await rm(staging, { recursive: true, force: true });
+      // the whole folder: a link in the place of .tmp would lead the download elsewhere
+      await removeFromServer(dir, path.dirname(staging));
       try {
         const unpacked = new Map<string, string>();
         for (const [ref, entry] of plan) {
@@ -276,11 +278,11 @@ export class FicsitService {
           await extractZip(archive, into, { maxBytes: 4 * 1024 * 1024 * 1024, maxEntries: 50_000 });
           unpacked.set(ref, into);
         }
-        await mkdir(modsDir, { recursive: true });
         for (const [ref, from] of unpacked) {
-          const to = path.join(modsDir, ref);
-          await rm(to, { recursive: true, force: true });
-          await rename(from, to);
+          await inServerFolder(dir, modsDir, async (folder) => {
+            await removeTree(folder, ref);
+            await rename(from, path.join(folder, ref));
+          });
           const entry = plan.get(ref) as { mod: FicsitMod; version: FicsitVersion; dependency: boolean };
           installed.set(ref, {
             reference: ref,
@@ -290,10 +292,10 @@ export class FicsitService {
             requires: Object.fromEntries(entry.version.dependencies.filter((dep) => !dep.optional).map((dep) => [dep.mod_reference, dep.condition])),
           });
         }
-        await this.saveManifest(modsDir, installed);
+        await this.saveManifest(dir, modsDir, installed);
         return { installed: [...plan.keys()].map((ref) => installed.get(ref) as InstalledMod) };
       } finally {
-        await rm(staging, { recursive: true, force: true }).catch(() => undefined);
+        await removeFromServer(dir, staging).catch(() => undefined);
       }
     });
   }
@@ -304,16 +306,16 @@ export class FicsitService {
     return this.options.lock.run(serverId, async () => {
       this.assertStopped(serverId);
       const server = await this.server(serverId);
-      const { mods: modsDir } = this.dirs(server);
-      const installed = await this.manifest(modsDir);
+      const { dir, mods: modsDir } = this.dirs(server);
+      const installed = await this.manifest(dir, modsDir);
       if (!installed.has(reference)) throw new AppError(404, 'MOD_NOT_FOUND', 'The mod was not found.');
       const dependents = [...installed.values()].filter((mod) => mod.reference !== reference && reference in mod.requires);
       if (dependents.length > 0) {
         throw new AppError(409, 'MOD_REQUIRED_BY_OTHERS', `"${reference}" is required by other mods: ${dependents.map((mod) => mod.name).join(', ')}.`, { dependents: dependents.map((mod) => ({ id: mod.reference, name: mod.name })) });
       }
-      await rm(path.join(modsDir, reference), { recursive: true, force: true });
+      await removeFromServer(dir, path.join(modsDir, reference));
       installed.delete(reference);
-      await this.saveManifest(modsDir, installed);
+      await this.saveManifest(dir, modsDir, installed);
       return { removed: reference };
     });
   }

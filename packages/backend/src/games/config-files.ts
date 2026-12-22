@@ -1,11 +1,11 @@
 import { eq } from 'drizzle-orm';
-import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Db } from '../db/client.js';
 import { servers, type Server } from '../db/schema.js';
 import type { EventBus } from '../events/bus.js';
 import { AppError } from '../http/errors.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
+import { openServerFile, readServerFile, statServerFile, writeServerFile } from '../lib/server-files.js';
 import type { ServerRuntimeGuard } from '../mods/runtime-guard.js';
 import type { GameAdapters } from './adapters.js';
 import type { ConfigFile } from './types.js';
@@ -60,12 +60,13 @@ function encode(text: string, encoding: TextEncoding): Buffer {
 }
 
 // the encoding of a file that is about to be replaced; a new one is plain UTF-8
-async function existingEncoding(file: string): Promise<TextEncoding> {
-  const handle = await open(file, 'r').catch((error: NodeJS.ErrnoException) => {
+async function existingEncoding(root: string, file: string): Promise<TextEncoding> {
+  const opened = await openServerFile(root, file).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return null;
     throw error;
   });
-  if (handle === null) return 'utf8';
+  if (opened === null) return 'utf8';
+  const { handle } = opened;
   try {
     const head = Buffer.alloc(3);
     const { bytesRead } = await handle.read(head, 0, 3, 0);
@@ -91,8 +92,13 @@ export class ConfigFilesService {
     return adapter.configFiles?.(server, path.join(this.options.serversDir, server.id)) ?? [];
   }
 
-  private async info(file: ConfigFile): Promise<ConfigFileInfo> {
-    const stats = await stat(file.file).catch(() => null);
+  private root(server: Server, file: ConfigFile): string {
+    return file.root ?? path.join(this.options.serversDir, server.id);
+  }
+
+  private async info(server: Server, file: ConfigFile): Promise<ConfigFileInfo> {
+    // a file that leads outside is listed, so opening it says what is wrong
+    const stats = await statServerFile(this.root(server, file), file.file).catch((error: unknown) => (error instanceof AppError ? { isFile: () => true, size: 0 } : null));
     return { key: file.key, label: file.label, description: file.description, path: file.display, format: file.format, exists: stats?.isFile() === true, sizeBytes: stats?.size ?? 0 };
   }
 
@@ -103,14 +109,22 @@ export class ConfigFilesService {
   }
 
   async list(serverId: string): Promise<ConfigFileInfo[]> {
-    return Promise.all(this.files(await this.server(serverId)).map((file) => this.info(file)));
+    const server = await this.server(serverId);
+    return Promise.all(this.files(server).map((file) => this.info(server, file)));
   }
 
   async read(serverId: string, key: string): Promise<ConfigFileText> {
-    const file = this.find(await this.server(serverId), key);
-    const info = await this.info(file);
-    if (info.sizeBytes > MAX_CONFIG_BYTES) throw new AppError(413, 'CONFIG_FILE_TOO_LARGE', 'The file is too large to be edited here.');
-    const text = info.exists ? decode(await readFile(file.file)) : '';
+    const server = await this.server(serverId);
+    const file = this.find(server, key);
+    const info = await this.info(server, file);
+    // the limit counts while reading: a running server may still write to the file
+    const bytes = info.exists
+      ? await readServerFile(this.root(server, file), file.file, { maxBytes: MAX_CONFIG_BYTES }).catch((error: unknown) => {
+          if (error instanceof AppError && error.code === 'SERVER_FILE_TOO_LARGE') throw new AppError(413, 'CONFIG_FILE_TOO_LARGE', 'The file is too large to be edited here.');
+          throw error;
+        })
+      : null;
+    const text = bytes === null ? '' : decode(bytes);
     return { file: info, text };
   }
 
@@ -125,19 +139,16 @@ export class ConfigFilesService {
       const file = this.find(server, key);
       const adapter = this.options.games.forServer(server);
       // the size in the encoding of the file counts, so everything that is saved can be opened again
-      const bytes = encode(text, await existingEncoding(file.file));
+      const bytes = encode(text, await existingEncoding(this.root(server, file), file.file));
       if (bytes.length > MAX_CONFIG_BYTES) throw new AppError(413, 'CONFIG_FILE_TOO_LARGE', 'The text is too large.');
       const others = await this.options.db.select().from(servers);
       const columns = (await adapter.checkConfig?.(server, file, text, others)) ?? {};
-      await mkdir(path.dirname(file.file), { recursive: true });
-      const part = `${file.file}.part`;
-      await writeFile(part, bytes);
-      await rename(part, file.file);
+      await writeServerFile(this.root(server, file), file.file, bytes);
       if (Object.keys(columns).length > 0) {
         await this.options.db.transaction((tx) => tx.update(servers).set({ ...columns, updatedAt: new Date() }).where(eq(servers.id, serverId)));
         this.options.bus.emit({ type: 'server.changed', serverId, reason: 'updated' });
       }
-      return { file: await this.info(file), text };
+      return { file: await this.info(server, file), text };
     });
   }
 }

@@ -1,6 +1,8 @@
+import path from 'node:path';
 import { AppError } from '../http/errors.js';
+import { readServerFile } from '../lib/server-files.js';
 import { mcVersionFromDataVersion } from './data-versions.js';
-import { asList, asNumber, asString, child, childInsensitive, parseNbtFile, readNbtFile, type NbtCompound, type NbtTag } from './nbt.js';
+import { asList, asNumber, asString, child, childInsensitive, MAX_NBT_BYTES, parseNbtFile, type NbtCompound, type NbtTag } from './nbt.js';
 
 export interface ForgeModEntry {
   id: string;
@@ -131,12 +133,14 @@ export function parseLevelDat(file: Buffer): LevelInfo {
   return levelInfoFromNbt(parsed.root);
 }
 
-// The same from the file, whose size is checked before it is read
-export async function readLevelDat(file: string): Promise<LevelInfo> {
-  const { root } = await readNbtFile(file).catch((error: unknown) => {
+// The same from a world folder, on a server or unpacked from an upload. A game or an upload can put anything there, so
+// the size is checked before it is read and a link that leads out of the world is not followed. The world folder itself
+// may be a link to another disk, unless `root` names the server folder it must lie in.
+export async function readLevelDat(worldDir: string, root = worldDir): Promise<LevelInfo> {
+  const file = await readServerFile(root, path.join(worldDir, 'level.dat'), { maxBytes: MAX_NBT_BYTES }).catch((error: unknown) => {
     throw notALevel(error);
   });
-  return levelInfoFromNbt(root);
+  return parseLevelDat(file);
 }
 
 export const GAME_TYPE_LABEL: Record<number, string> = { 0: 'Survival', 1: 'Creative', 2: 'Adventure', 3: 'Spectator' };

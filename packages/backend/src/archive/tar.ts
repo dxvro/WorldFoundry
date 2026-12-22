@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import { AppError } from '../http/errors.js';
+import { ServerFileReader } from '../lib/server-files.js';
 import { entrySegments, isRootEntry, resolveEntry, symlinkTargetInside, unsafeEntry } from './safe-path.js';
 
 const BLOCK = 512;
@@ -21,8 +22,12 @@ const OCTAL_SIZE_LIMIT = 8 ** 11;
 
 export type TarSource =
   | { kind: 'dir'; name: string; mtimeMs: number; mode: number }
-  | { kind: 'file'; name: string; file: string; size: number; mtimeMs: number; mode: number }
+  // `root`: the server folder the file lies in. A running server may put a link or a pipe in its place at any moment.
+  | { kind: 'file'; name: string; file: string; root?: string; size: number; mtimeMs: number; mode: number }
   | { kind: 'bytes'; name: string; data: Buffer; mtimeMs: number; mode: number };
+
+export const openSource = (source: { file: string; root?: string }, reader: ServerFileReader): Promise<FileHandle> =>
+  source.root === undefined ? open(source.file, 'r') : reader.open(source.root, source.file);
 
 const corrupt = (): AppError => new AppError(422, 'ARCHIVE_CORRUPT', 'The archive is corrupt or incomplete.');
 
@@ -77,6 +82,15 @@ function shortName(name: string): string {
 }
 
 async function* tarChunks(sources: AsyncIterable<TarSource> | Iterable<TarSource>, shouldAbort: () => void): AsyncGenerator<Buffer> {
+  const reader = new ServerFileReader();
+  try {
+    yield* tarBlocks(sources, shouldAbort, reader);
+  } finally {
+    await reader.close();
+  }
+}
+
+async function* tarBlocks(sources: AsyncIterable<TarSource> | Iterable<TarSource>, shouldAbort: () => void, reader: ServerFileReader): AsyncGenerator<Buffer> {
   for await (const source of sources) {
     shouldAbort();
     if (source.kind === 'dir') {
@@ -91,7 +105,7 @@ async function* tarChunks(sources: AsyncIterable<TarSource> | Iterable<TarSource
       for (const block of padded(source.data)) yield block;
       continue;
     }
-    const handle = await open(source.file, 'r');
+    const handle = await openSource(source, reader);
     try {
       for (const block of metaBlocks(source.name, source.size, source.mtimeMs)) yield block;
       yield header(shortName(source.name), '0', source.size, source.mode, source.mtimeMs);

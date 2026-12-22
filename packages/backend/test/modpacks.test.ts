@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
-import { access, readFile, readdir } from 'node:fs/promises';
+import { access, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { servers } from '../src/db/schema.js';
 import { packTarget, PackIndexSchema } from '../src/modpacks/mrpack.js';
 import { buildZip } from './archive-builders.js';
 import { sha512Of } from './fake-modrinth.js';
-import { ServerEnv } from './server-env.js';
+import { ServerEnv, scratchDir } from './server-env.js';
 
 interface ServerBody {
   server: {
@@ -216,5 +218,53 @@ describe('creating a server from a modpack', () => {
     const res = await env.call<ErrorBody>('POST', '/api/servers', { name: 'Plain' });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('links in the folder of a server made from a modpack', () => {
+  // an installed pack whose files are put in place once more
+  async function again(dir: string, id: string): Promise<ServerBody['server']> {
+    await rm(path.join(dir, '.worldfoundry'), { recursive: true });
+    await env.t.db.update(servers).set({ installState: 'failed' }).where(eq(servers.id, id));
+    expect((await env.call('POST', `/api/servers/${id}/install`)).status).toBe(202);
+    return settled(id);
+  }
+  async function installed(): Promise<{ id: string; dir: string; outside: string }> {
+    const pack = addPack({ files: [], overrides: { 'config/pack.toml': 'shared = true', 'options/a/b.txt': 'b' } });
+    const res = await create(pack);
+    const done = await settled(res.body.server.id);
+    expect(done.installError).toBeNull();
+    return { id: done.id, dir: env.serverDir(done.id), outside: await scratchDir('wf-pack-outside-') };
+  }
+
+  it('does not copy the overrides through a folder that leads outside', async () => {
+    const { id, dir, outside } = await installed();
+    await writeFile(path.join(outside, 'pack.toml'), 'other server');
+    await rm(path.join(dir, 'config'), { recursive: true });
+    await symlink(outside, path.join(dir, 'config'));
+    expect(await again(dir, id)).toMatchObject({ installState: 'failed', installError: expect.stringContaining('leads out') as string });
+    expect(await readFile(path.join(outside, 'pack.toml'), 'utf8')).toBe('other server');
+    // a link that stays in the server folder is followed
+    await rm(path.join(dir, 'config'));
+    await mkdir(path.join(dir, 'real'));
+    await symlink('real', path.join(dir, 'config'));
+    await env.call('POST', `/api/servers/${id}/install`);
+    expect(await settled(id)).toMatchObject({ installState: 'installed', installError: null });
+    expect(await readFile(path.join(dir, 'real', 'pack.toml'), 'utf8')).toBe('shared = true');
+    expect(await readFile(path.join(dir, 'options', 'a', 'b.txt'), 'utf8')).toBe('b');
+  });
+
+  it('does not take a link for the downloaded pack, and leaves out what an earlier run unpacked', async () => {
+    const { id, dir, outside } = await installed();
+    const other = path.join(outside, 'other.mrpack');
+    await writeFile(other, buildZip([{ name: 'modrinth.index.json', content: JSON.stringify({ formatVersion: 1, game: 'minecraft', versionId: '1', name: 'Other', files: [], dependencies: { minecraft: '1.21.1' } }) }, { name: 'overrides/foreign.txt', content: 'foreign' }]));
+    await mkdir(path.join(dir, '.modpack', 'unpacked', 'overrides'), { recursive: true });
+    await writeFile(path.join(dir, '.modpack', 'unpacked', 'overrides', 'planted.txt'), 'planted');
+    await symlink(other, path.join(dir, '.modpack', 'pack.mrpack'));
+    expect(await again(dir, id)).toMatchObject({ installState: 'installed', installError: null });
+    const names = await readdir(dir);
+    expect(names).not.toContain('foreign.txt');
+    expect(names).not.toContain('planted.txt');
+    expect(await readdir(outside)).toEqual(['other.mrpack']);
   });
 });

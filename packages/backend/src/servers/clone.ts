@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { constants, type Dirent } from 'node:fs';
-import { copyFile, lstat, mkdir, readdir, readlink, rm, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readlink, realpath, rm, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { BackupService } from '../backups/service.js';
@@ -19,6 +19,7 @@ import { INSTALL_LOG_FILE } from '../installer/install-log.js';
 import type { InstallService } from '../installer/service.js';
 import { assertFreeSpace, freeBytes, type FreeSpaceReader } from '../lib/disk.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
+import type { Leftovers } from '../lib/leftovers.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import { msg, type Msg } from '../messages.js';
 import { lockedFileError } from '../mods/fs-errors.js';
@@ -58,6 +59,8 @@ export interface CloneServiceOptions {
   db: Db;
   serversDir: string;
   lock: KeyedLock;
+  // deletes what an interrupted run left behind, after the start
+  leftovers: Leftovers;
   bus: EventBus;
   games: GameAdapters;
   install: InstallService;
@@ -67,6 +70,49 @@ export interface CloneServiceOptions {
   isBusy?: (serverId: string) => boolean;
   freeSpace?: FreeSpaceReader;
   logger?: Logger;
+}
+
+export interface TreeCopy {
+  root: string;
+  targetRoot: string;
+  // what of a folder is copied
+  entriesOf: (abs: string) => Promise<{ abs: string; entry: Dirent }[]>;
+  // throws when the copy is to end
+  assertGoing?: () => void;
+  copied?: (bytes: number) => void;
+}
+
+// Copies a folder below `root` and returns how many links were left out. A link inside the server folder is kept and
+// points into the copy; one that leads out of it would make both servers write to the same files.
+export async function copyFolder(tree: TreeCopy, from: string, to: string): Promise<number> {
+  await mkdir(to, { recursive: true });
+  let links = 0;
+  for (const { abs, entry } of await tree.entriesOf(from)) links += await copyEntry(tree, abs, entry, path.join(to, entry.name));
+  return links;
+}
+
+export async function copyEntry(tree: TreeCopy, abs: string, entry: Dirent, target: string): Promise<number> {
+  tree.assertGoing?.();
+  if (entry.isDirectory()) return copyFolder(tree, abs, target);
+  if (entry.isSymbolicLink()) {
+    const link = await readlink(abs);
+    const resolved = path.resolve(path.dirname(abs), link);
+    // the folder of all servers can lie behind a link; a link inside may name either path
+    const root = [tree.root, await realpath(tree.root)].find((folder) => inside(folder, resolved));
+    if (root === undefined) return 1;
+    const copied = path.join(tree.targetRoot, path.relative(root, resolved));
+    // Windows needs the kind of the link, and the place it leads to may not be copied yet; junctions need no
+    // special rights there but are absolute
+    if (process.platform === 'win32' && (await stat(abs).catch(() => null))?.isDirectory() === true) await symlink(copied, target, 'junction');
+    else await symlink(path.isAbsolute(link) ? copied : link, target);
+  } else if (entry.isFile()) {
+    const info = await lstat(abs);
+    // shares the blocks with the original on file systems that can (btrfs, XFS), a plain copy elsewhere
+    await copyFile(abs, target, constants.COPYFILE_FICLONE);
+    await utimes(target, info.atime, info.mtime).catch(() => undefined);
+    tree.copied?.(info.size);
+  }
+  return 0;
 }
 
 interface Walk {
@@ -120,7 +166,11 @@ export class CloneService {
         await unlink(marker);
         continue;
       }
-      await this.discard(entry.name);
+      // as in discard(): the row now, the marker last
+      await this.options.db.transaction((tx) => tx.delete(servers).where(eq(servers.id, entry.name)));
+      const dir = this.serverDir(entry.name);
+      const names = (await readdir(dir)).filter((name) => name !== MARKER);
+      this.options.leftovers.add(this.options.serversDir, ...names.map((name) => path.join(dir, name)), dir);
       removed++;
     }
     return removed;
@@ -291,38 +341,9 @@ export class CloneService {
     return total;
   }
 
-  // Copies a folder and returns how many links were left out. A link inside the server folder is kept and points into the
-  // copy; one that leads out of it would make both servers write to the same files.
   private async copyTree(job: CloneJob, root: string, targetRoot: string, walk: Walk): Promise<number> {
-    let links = 0;
-    const visit = async (from: string, to: string): Promise<void> => {
-      await mkdir(to, { recursive: true });
-      for (const { abs, entry } of await this.entriesOf(from, walk)) {
-        this.assertGoing();
-        const target = path.join(to, entry.name);
-        if (entry.isDirectory()) await visit(abs, target);
-        else if (entry.isSymbolicLink()) {
-          const link = await readlink(abs);
-          const resolved = path.resolve(from, link);
-          if (!inside(root, resolved)) links++;
-          else {
-            const copied = path.join(targetRoot, path.relative(root, resolved));
-            // Windows needs the kind of the link, and the place it leads to may not be copied yet; junctions need no
-            // special rights there but are absolute
-            if (process.platform === 'win32' && (await stat(abs).catch(() => null))?.isDirectory() === true) await symlink(copied, target, 'junction');
-            else await symlink(path.isAbsolute(link) ? copied : link, target);
-          }
-        } else if (entry.isFile()) {
-          const info = await lstat(abs);
-          // shares the blocks with the original on file systems that can (btrfs, XFS), a plain copy elsewhere
-          await copyFile(abs, target, constants.COPYFILE_FICLONE);
-          await utimes(target, info.atime, info.mtime).catch(() => undefined);
-          job.copiedBytes += info.size;
-        }
-      }
-    };
-    await visit(root, targetRoot);
-    return links;
+    const tree: TreeCopy = { root, targetRoot, entriesOf: (abs) => this.entriesOf(abs, walk), assertGoing: () => this.assertGoing(), copied: (bytes) => (job.copiedBytes += bytes) };
+    return copyFolder(tree, root, targetRoot);
   }
 
   // The mod list of a Minecraft server with new ids. A file that was not copied (a link) drops out at the next scan

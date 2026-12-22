@@ -473,6 +473,17 @@ describe('restoring', () => {
     expect(await read(server.id, 'world/level.dat')).toBe('level-1');
   });
 
+  it('refuses a manifest that is far too large', async () => {
+    const server = await env.addServer();
+    await seedWorld(server.id);
+    const dto = await backupNow(server.id);
+    const manifest = JSON.stringify({ format: 1, levelName: 'world', worlds: ['world'], configItems: [] }) + ' '.repeat(1024 * 1024);
+    await writeFile(path.join(backupsDir(server.id), dto.fileName), buildTarGz([{ name: 'worldfoundry-backup.json', content: manifest }, { name: 'world/level.dat', content: 'large' }]));
+    const res = await env.call<ErrorBody>('POST', `/api/servers/${server.id}/backups/${dto.id}/restore`);
+    expect(res.body.error?.code).toBe('BACKUP_INVALID');
+    expect(await read(server.id, 'world/level.dat')).toBe('level-1');
+  });
+
   it('refuses a manifest that names folders outside the world set or config allowlist', async () => {
     const server = await env.addServer();
     await seedWorld(server.id);
@@ -726,6 +737,7 @@ describe('schedule and retention', () => {
       lock: env.services.lock,
       bus: env.services.bus,
       manager: env.services.manager,
+      leftovers: env.services.leftovers,
     });
     const scheduler = new BackupScheduler(fresh, 0);
     expect(await scheduler.tick(since + HOUR)).toBe(0);
@@ -933,6 +945,7 @@ describe('recovery after an interrupted run', () => {
     await write(server.id, '.restore-new-abc/world/level.dat', 'x');
     await write(server.id, '.restore-old-abc/world/level.dat', 'old world');
     expect(await env.services.backups.recoverInterrupted()).toBe(1);
+    await env.services.leftovers.idle();
     const after = (await list(server.id)).body.backups[0];
     expect(after).toMatchObject({ status: 'failed' });
     expect(after?.error).toContain('interrupted');

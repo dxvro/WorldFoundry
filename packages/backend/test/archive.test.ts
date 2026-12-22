@@ -603,6 +603,22 @@ describe('small files read at the flush', () => {
     expect(snap.sources.find((s) => s.name === 'world/region/r.0.0.mca')?.kind).toBe('file');
   });
 
+  it('leaves a file on disk that has grown beyond a limit since the list was made', async () => {
+    const server = path.join(dir, 'server');
+    await mkdir(path.join(server, 'world'), { recursive: true });
+    await writeFile(path.join(server, 'world', 'a.dat'), 'small');
+    await writeFile(path.join(server, 'world', 'b.dat'), 'small');
+    const collected = await collectSources(server, 'world', false);
+    await writeFile(path.join(server, 'world', 'a.dat'), Buffer.alloc(5000, 1));
+    const kindOf = (sources: typeof collected.sources, name: string): string | undefined => sources.find((s) => s.name === name)?.kind;
+    const single = await snapshotSmallFiles(collected, 4999);
+    expect([kindOf(single.sources, 'world/a.dat'), kindOf(single.sources, 'world/b.dat')]).toEqual(['file', 'bytes']);
+    expect(single).toMatchObject({ rawBytes: 10, fileCount: collected.fileCount });
+    const total = await snapshotSmallFiles(collected, 10_000, 4999);
+    expect(kindOf(total.sources, 'world/a.dat')).toBe('file');
+    expect(kindOf((await snapshotSmallFiles(collected, 5000)).sources, 'world/a.dat')).toBe('bytes');
+  });
+
   it('leaves out a file removed before the snapshot', async () => {
     const server = path.join(dir, 'server');
     await mkdir(path.join(server, 'world'), { recursive: true });

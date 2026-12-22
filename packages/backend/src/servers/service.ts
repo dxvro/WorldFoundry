@@ -19,6 +19,8 @@ import { parseRef } from '../messages.js';
 import type { InstallService } from '../installer/service.js';
 import type { JavaService } from '../java/service.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
+import type { Leftovers } from '../lib/leftovers.js';
+import { removeFromServer } from '../lib/server-files.js';
 import { rethrowFsError } from '../mods/fs-errors.js';
 import { withdrawEulaFile } from '../process/eula.js';
 import type { ProcessManager } from '../process/manager.js';
@@ -37,6 +39,8 @@ export interface ServerServiceOptions {
   db: Db;
   serversDir: string;
   lock: KeyedLock;
+  // deletes what an interrupted run left behind, after the start
+  leftovers: Leftovers;
   bus: EventBus;
   catalog: LoaderCatalog;
   java: JavaService;
@@ -349,8 +353,9 @@ export class ServerService {
       const target = await this.safeServerDir(id);
       try {
         const info = await lstat(target).catch(() => null);
+        await this.options.leftovers.forget(target);
         if (info?.isSymbolicLink() === true) await unlink(target);
-        else if (info !== null) await rm(target, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+        else if (info !== null) await removeFromServer(this.options.serversDir, target);
       } catch (error) {
         rethrowFsError(error, id);
       }

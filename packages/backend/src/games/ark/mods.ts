@@ -1,11 +1,11 @@
 import { eq } from 'drizzle-orm';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import { servers, type Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import type { KeyedLock } from '../../lib/keyed-lock.js';
+import { readServerText, writeServerFile } from '../../lib/server-files.js';
 import type { ServerRuntimeGuard } from '../../mods/runtime-guard.js';
 import { workshopIdOf, type WorkshopApi, type WorkshopDetails } from '../zomboid/workshop.js';
 import { ARK_WORKSHOP_APP, type ArkAdapter } from './adapter.js';
@@ -59,16 +59,15 @@ export class ArkModsService {
     await this.options.lock.run(serverId, async () => {
       if (this.options.guard.isRunning(serverId)) throw running();
       const server = await this.server(serverId);
-      const file = this.options.adapter.gameUserSettings(path.join(this.options.serversDir, server.id));
-      const current = await readFile(file, 'utf8').catch(() => '');
+      const dir = path.join(this.options.serversDir, server.id);
+      const file = this.options.adapter.gameUserSettings(dir);
+      const current = await readServerText(dir, file, { missing: '' });
       // uploaded mods that were active stay active (at the end of the load order)
       const active = new Set((getSectionValue(current, 'ServerSettings', 'ActiveMods') ?? '').split(',').map((id) => id.trim()));
-      const custom = (await customArkIds(path.join(this.options.serversDir, server.id))).filter((id) => active.has(id));
+      const custom = (await customArkIds(dir)).filter((id) => active.has(id));
       const unique = [...new Set([...mods, ...custom])];
       const text = setSectionValue(current, 'ServerSettings', 'ActiveMods', unique.length === 0 ? null : unique.join(','));
-      await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(`${file}.part`, text, 'utf8');
-      await rename(`${file}.part`, file);
+      await writeServerFile(dir, file, text);
     });
     return this.get(serverId);
   }

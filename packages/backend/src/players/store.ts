@@ -1,11 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { BanEntry, IpBanEntry, OpEntry, PlayerListKey, WhitelistEntry } from '../contract.js';
 import { AppError } from '../http/errors.js';
-import { renameWithRetry } from '../lib/fs-retry.js';
-import { removeQuietly } from '../mods/files.js';
+import { readServerText, writeServerFile } from '../lib/server-files.js';
 import { rethrowFsError } from '../mods/fs-errors.js';
 
 export const LIST_FILES: Record<PlayerListKey, string> = {
@@ -53,9 +50,8 @@ export async function readList<K extends PlayerListKey>(serverDir: string, key: 
   const file = LIST_FILES[key];
   let text: string;
   try {
-    text = await readFile(path.join(serverDir, file), 'utf8');
+    text = await readServerText(serverDir, path.join(serverDir, file), { missing: '' });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { entries: [], corrupt: false };
     rethrowFsError(error, file);
   }
   const trimmed = text.replace(/^\uFEFF/, '').trim();
@@ -79,14 +75,9 @@ export async function readList<K extends PlayerListKey>(serverDir: string, key: 
 
 export async function writeList<K extends PlayerListKey>(serverDir: string, key: K, entries: ListTypes[K][]): Promise<void> {
   const file = LIST_FILES[key];
-  await mkdir(serverDir, { recursive: true });
-  const target = path.join(serverDir, file);
-  const temp = path.join(serverDir, `${file}.${randomUUID()}.tmp`);
   try {
-    await writeFile(temp, JSON.stringify(entries, null, 2), 'utf8');
-    await renameWithRetry(temp, target);
+    await writeServerFile(serverDir, path.join(serverDir, file), JSON.stringify(entries, null, 2));
   } catch (error) {
-    await removeQuietly(temp);
     rethrowFsError(error, file);
   }
 }

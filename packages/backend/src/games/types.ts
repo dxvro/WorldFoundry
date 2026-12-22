@@ -193,6 +193,9 @@ export interface GameAdapter {
   installTitle(server: Server): string;
   // Checks before an installation is queued; throws AppError when it cannot work.
   validateInstall(server: Server, options: { checkJava: boolean }): Promise<void>;
+  // Throws SERVER_FILE_OUTSIDE when something install() writes to leads out of the server folder through a link. Called
+  // before anything changes; install() calls it again after a program that is not part of WorldFoundry has run.
+  checkInstallFolder(server: Server, dir: string): Promise<void>;
   // Puts the server files into ctx.dir. Returns the columns of the server row that the installation sets.
   install(server: Server, ctx: InstallContext): Promise<Partial<Server>>;
 
@@ -268,6 +271,8 @@ export interface ConfigFile {
   description: string;
   // absolute path
   file: string;
+  // links must not lead out of this folder; default: the server folder
+  root?: string;
   // relative to the server folder, for display
   display: string;
   format: 'ini' | 'lua' | 'json' | 'text';

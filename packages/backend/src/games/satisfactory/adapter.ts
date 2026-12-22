@@ -1,4 +1,4 @@
-import { access, copyFile, mkdir, rename } from 'node:fs/promises';
+import { copyFile, rename } from 'node:fs/promises';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
+import { assertInstallFolder, keepOrMakeServerFolder } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema } from '../../servers/schemas.js';
@@ -13,9 +14,8 @@ import type { SteamCmd } from '../../steam/steamcmd.js';
 import { takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
-import { parseGameSettings } from '../steam-game.js';
+import { parseGameSettings, requireProgram, steamInstall } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
-import { steamProgressMessage } from '../../steam/steamcmd.js';
 import { satisfactoryWorldImport } from './world-import.js';
 import { satisfactoryCustomMods } from './custom-mods.js';
 
@@ -46,12 +46,6 @@ export const CreateSatisfactorySchema = z
   .strict();
 
 export const parseSatisfactorySettings = (server: Pick<Server, 'gameSettings'>): SatisfactorySettings => parseGameSettings(SatisfactorySettingsSchema, server);
-
-const exists = (file: string): Promise<boolean> =>
-  access(file).then(
-    () => true,
-    () => false,
-  );
 
 // The dedicated server's HTTPS API answers HealthCheck without a login once the game is up. Its certificate is
 // self-signed, and the request only ever goes to this computer.
@@ -194,29 +188,23 @@ export class SatisfactoryAdapter implements GameAdapter {
     if (this.platform !== 'linux' && this.platform !== 'win32') throw new AppError(422, 'STEAMCMD_PLATFORM', 'SteamCMD servers are supported on Windows and Linux only.');
   }
 
+  checkInstallFolder(_server: Server, dir: string): Promise<void> {
+    return assertInstallFolder(dir, binaryDir(dir));
+  }
+
   async install(server: Server, ctx: InstallContext): Promise<Partial<Server>> {
     const settings = parseSatisfactorySettings(server);
-    ctx.progress('download', null, msg('INSTALL_STEP_RESOLVE'));
-    ctx.log(`SteamCMD: app ${SATISFACTORY_APP_ID}, branch ${settings.branch}, anonymous login`);
-    await this.options.steam.appUpdate({
-      appId: SATISFACTORY_APP_ID,
-      branch: settings.branch,
-      dir: binaryDir(ctx.dir),
-      validate: true,
-      signal: ctx.signal,
-      onLine: ctx.log,
-      onProgress: (progress) => ctx.progress('download', progress.percent, steamProgressMessage('Satisfactory', progress)),
-    });
-    if (!(await exists(this.executable(ctx.dir)))) throw new AppError(500, 'SERVER_FILES_MISSING', 'SteamCMD finished, but the server program is missing.');
-    await mkdir(homeDir(ctx.dir), { recursive: true });
+    await steamInstall(ctx, { steam: this.options.steam, appId: SATISFACTORY_APP_ID, branch: settings.branch, title: 'Satisfactory', dir: binaryDir(ctx.dir), check: () => this.checkInstallFolder(server, ctx.dir) });
+    await requireProgram(ctx.dir, this.executable(ctx.dir), 'install');
+    await keepOrMakeServerFolder(ctx.dir, homeDir(ctx.dir));
     return {};
   }
 
   async planStart(server: Server, dir: string): Promise<StartPlan> {
     const settings = parseSatisfactorySettings(server);
     const executable = this.executable(dir);
-    if (!(await exists(executable))) throw new AppError(409, 'SERVER_FILES_MISSING', 'The server program is missing. Please start the installation again.');
-    await mkdir(homeDir(dir), { recursive: true });
+    await requireProgram(dir, executable, 'start');
+    await keepOrMakeServerFolder(dir, homeDir(dir));
     const health = this.options.health ?? healthCheck;
     return {
       kind: 'launch',
@@ -249,8 +237,11 @@ export class SatisfactoryAdapter implements GameAdapter {
   // The save games and the server settings (ServerSettings.<port>.sav: name, passwords, certificate) belong together.
   // The game has no "pause saving", so backups run while it is stopped.
   async backupLayout(server: Server, dir: string): Promise<BackupLayout> {
+    const root = path.join(this.savedDir(dir), 'SaveGames');
     return {
-      root: path.join(this.savedDir(dir), 'SaveGames'),
+      root,
+      // on Windows the game keeps its saves in the profile of the user, outside the server folder
+      ...(this.platform === 'win32' ? { linkRoot: root } : {}),
       levelName: 'server',
       worlds: () => ['server'],
       configFiles: [`ServerSettings.${server.port}.sav`],
@@ -275,8 +266,10 @@ export class SatisfactoryAdapter implements GameAdapter {
 
   configFiles(_server: Server, dir: string): ConfigFile[] {
     const configDir = path.join(this.savedDir(dir), 'Config', this.platformDir);
+    // on Windows the settings lie in the profile of the user, outside the server folder
+    const root = this.platform === 'win32' ? { root: this.savedDir(dir) } : {};
     const display = this.platform === 'win32' ? `%LOCALAPPDATA%/FactoryGame/Saved/Config/${this.platformDir}` : `home/.config/Epic/FactoryGame/Saved/Config/${this.platformDir}`;
-    const file = (name: string, label: string, description: string): ConfigFile => ({ key: name.replace('.ini', '').toLowerCase(), label, description, file: path.join(configDir, name), display: `${display}/${name}`, format: 'ini' });
+    const file = (name: string, label: string, description: string): ConfigFile => ({ key: name.replace('.ini', '').toLowerCase(), label, description, file: path.join(configDir, name), ...root, display: `${display}/${name}`, format: 'ini' });
     return [
       file('Game.ini', 'Game.ini', 'Engine settings of the game, for example the player limit ([/Script/Engine.GameSession] MaxPlayers). Created on the first start.'),
       file('Engine.ini', 'Engine.ini', 'Network and autosave settings of the engine. Created on the first start.'),

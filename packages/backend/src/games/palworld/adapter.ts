@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
+import { assertInServer, assertInstallFolder, copyServerFile, readServerText, removeFromServer, writeServerFile } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { CONTROL_CHARS, ServerNameSchema } from '../../servers/schemas.js';
@@ -115,6 +116,7 @@ export const palworldCustomMods: CustomModSupport = {
   accept: '.zip,.tar.gz,.tgz',
   async list(_server, dir) {
     const mods: CustomMod[] = [];
+    await assertInServer(dir, paksDir(dir));
     for (const name of await readdir(paksDir(dir)).catch(() => [])) {
       if (!/\.pak$/i.test(name)) continue;
       const base = name.replace(/\.pak$/i, '');
@@ -127,18 +129,17 @@ export const palworldCustomMods: CustomModSupport = {
   async install(_server, dir, staged) {
     const files = await findFiles(staged, (name) => PAK.test(name));
     if (!files.some((file) => /\.pak$/i.test(file))) throw invalidMod('Palworld', 'one or more .pak files (with their .ucas/.utoc), packed as .zip');
-    await mkdir(paksDir(dir), { recursive: true });
     const installed: CustomMod[] = [];
     for (const file of files) {
       const name = path.basename(file);
       if (!/^[A-Za-z0-9 _.+()-]{1,120}$/.test(name)) throw invalidMod('Palworld', 'file names without special characters');
-      await copyFile(file, path.join(paksDir(dir), name));
+      await copyServerFile(dir, file, path.join(paksDir(dir), name));
       if (/\.pak$/i.test(name)) installed.push({ id: name.replace(/\.pak$/i, ''), name: name.replace(/\.pak$/i, ''), location: `server/Pal/Content/Paks/~mods/${name}`, sizeBytes: await folderSize(path.join(paksDir(dir), name)), active: null });
     }
     return installed;
   },
   async remove(_server, dir, id) {
-    for (const ext of ['pak', 'ucas', 'utoc']) await rm(path.join(paksDir(dir), `${id}.${ext}`), { force: true });
+    for (const ext of ['pak', 'ucas', 'utoc']) await removeFromServer(dir, path.join(paksDir(dir), `${id}.${ext}`));
   },
 };
 
@@ -271,9 +272,14 @@ export class PalworldAdapter implements GameAdapter {
     if (this.platform !== 'linux' && this.platform !== 'win32') throw new AppError(422, 'STEAMCMD_PLATFORM', 'SteamCMD servers are supported on Windows and Linux only.');
   }
 
-  async install(_server: Server, ctx: InstallContext): Promise<Partial<Server>> {
-    await steamInstall(ctx, { steam: this.options.steam, appId: PALWORLD_APP_ID, branch: 'public', title: 'Palworld', dir: binaryDir(ctx.dir) });
-    await requireProgram(this.executable(ctx.dir), 'install');
+  // server/ also holds the worlds, which may lie on another disk
+  checkInstallFolder(_server: Server, dir: string): Promise<void> {
+    return assertInstallFolder(dir, binaryDir(dir), [path.join(savedDir(dir), 'SaveGames')]);
+  }
+
+  async install(server: Server, ctx: InstallContext): Promise<Partial<Server>> {
+    await steamInstall(ctx, { steam: this.options.steam, appId: PALWORLD_APP_ID, branch: 'public', title: 'Palworld', dir: binaryDir(ctx.dir), check: () => this.checkInstallFolder(server, ctx.dir) });
+    await requireProgram(ctx.dir, this.executable(ctx.dir), 'install');
     return {};
   }
 
@@ -282,11 +288,11 @@ export class PalworldAdapter implements GameAdapter {
   private async writeSettings(server: Server, dir: string): Promise<void> {
     const settings = parsePalworldSettings(server);
     const file = this.settingsFile(dir);
-    await mkdir(path.dirname(file), { recursive: true });
-    let current = await readFile(file, 'utf8').catch(() => null);
-    if (current === null || current.trim() === '') current = await readFile(path.join(binaryDir(dir), 'DefaultPalWorldSettings.ini'), 'utf8').catch(() => '');
+    let current = await readServerText(dir, file, { missing: '' });
+    if (current.trim() === '') current = await readServerText(dir, path.join(binaryDir(dir), 'DefaultPalWorldSettings.ini'), { missing: '' });
     const serverName = server.name.replace(/["\\\u0000-\u001f\u007f]/g, '').trim() || 'Server';
-    await writeFile(
+    await writeServerFile(
+      dir,
       file,
       setOptions(current, {
         ServerName: serverName,
@@ -304,7 +310,7 @@ export class PalworldAdapter implements GameAdapter {
   async planStart(server: Server, dir: string): Promise<StartPlan> {
     const settings = parsePalworldSettings(server);
     const executable = this.executable(dir);
-    await requireProgram(executable, 'start');
+    await requireProgram(dir, executable, 'start');
     await this.writeSettings(server, dir);
     return {
       kind: 'launch',
@@ -332,12 +338,9 @@ export class PalworldAdapter implements GameAdapter {
     if (await exists(this.settingsFile(dir))) await this.writeSettings(clone, dir);
     if (await isDir(path.join(savedDir(dir), 'SaveGames'))) return;
     const file = this.gameUserSettings(dir);
-    const text = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return '';
-      throw error;
-    });
+    const text = await readServerText(dir, file, { missing: '' });
     const next = text.replace(/^DedicatedServerName=[^\r\n]*/m, () => `DedicatedServerName=${randomBytes(16).toString('hex').toUpperCase()}`);
-    if (next !== text) await writeFile(file, next);
+    if (next !== text) await writeServerFile(dir, file, next);
   }
 
   // after an import: DedicatedServerName points the server at the imported world
@@ -350,11 +353,10 @@ export class PalworldAdapter implements GameAdapter {
     }
     if (worlds.length !== 1 || worlds[0] === undefined) return [];
     const file = this.gameUserSettings(dir);
-    const text = await readFile(file, 'utf8').catch(() => '');
+    const text = await readServerText(dir, file, { missing: '' });
     const line = `DedicatedServerName=${worlds[0]}`;
     const next = /^DedicatedServerName=[^\r\n]*/m.test(text) ? text.replace(/^DedicatedServerName=[^\r\n]*/m, () => line) : `${text.trimEnd()}${text.trim() === '' ? '[/Script/Pal.PalGameLocalSettings]' : ''}\n${line}\n`;
-    await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(file, next);
+    await writeServerFile(dir, file, next);
     return [];
   }
 

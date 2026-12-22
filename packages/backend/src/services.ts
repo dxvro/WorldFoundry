@@ -50,6 +50,7 @@ import { JavaService } from './java/service.js';
 import type { FreeSpaceReader } from './lib/disk.js';
 import type { Interfaces } from './lib/network.js';
 import { KeyedLock } from './lib/keyed-lock.js';
+import { Leftovers } from './lib/leftovers.js';
 import { silentLogger, type Logger } from './lib/logger.js';
 import { readVersion } from './lib/version.js';
 import { msg } from './messages.js';
@@ -179,6 +180,7 @@ export interface ServiceOptions {
     countQueryTimeoutMs?: number;
     // how often Tailscale is looked at; 0: never (tests call check())
     tailscaleCheckMs?: number;
+    leftoverRetryMs?: number;
     // time between two automatic searches for mod updates; 0: never (tests call checkAll())
     modUpdateCheckMs?: number;
     // WebSocket heartbeat interval (tests use a shorter interval to check session expiry)
@@ -188,6 +190,7 @@ export interface ServiceOptions {
 
 export interface Services {
   lock: KeyedLock;
+  leftovers: Leftovers;
   bus: EventBus;
   secrets: SecretBox;
   catalog: LoaderCatalog;
@@ -247,6 +250,7 @@ export function createServices(options: ServiceOptions): Services {
   const logger = options.logger ?? silentLogger;
   const timings = options.timings ?? {};
   const lock = new KeyedLock();
+  const leftovers = new Leftovers(logger, options.timings?.leftoverRetryMs);
   const bus = new EventBus();
   const userAgent = config.modrinthUserAgent ?? `WorldFoundry/${readVersion()}`;
   const catalog = options.catalog ?? new LoaderCatalog({ fetch: options.fetch ?? fetch, userAgent });
@@ -452,6 +456,7 @@ export function createServices(options: ServiceOptions): Services {
     backupsDir,
     onArchived: (row) => offsite.archived(row),
     lock,
+    leftovers,
     bus,
     manager,
     logger,
@@ -467,6 +472,7 @@ export function createServices(options: ServiceOptions): Services {
     db,
     serversDir: config.serversDir,
     lock,
+    leftovers,
     bus,
     catalog,
     java,
@@ -541,6 +547,7 @@ export function createServices(options: ServiceOptions): Services {
     serversDir: config.serversDir,
     tmpDir: path.join(tmpDir, 'exports'),
     lock,
+    leftovers,
     manager,
     backups,
     version: readVersion(),
@@ -554,6 +561,7 @@ export function createServices(options: ServiceOptions): Services {
     serversDir: config.serversDir,
     tmpDir: path.join(tmpDir, 'game-imports'),
     lock,
+    leftovers,
     games,
     backups,
     manager,
@@ -576,6 +584,7 @@ export function createServices(options: ServiceOptions): Services {
     serversDir: config.serversDir,
     tmpDir: path.join(tmpDir, 'imports'),
     lock,
+    leftovers,
     catalog,
     modrinth: options.modrinth,
     servers,
@@ -590,6 +599,7 @@ export function createServices(options: ServiceOptions): Services {
     db,
     serversDir: config.serversDir,
     lock,
+    leftovers,
     bus,
     games,
     install,
@@ -603,6 +613,7 @@ export function createServices(options: ServiceOptions): Services {
     db,
     serversDir: config.serversDir,
     lock,
+    leftovers,
     games,
     backups,
     manager,
@@ -722,5 +733,5 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, storage, notify, gamePlayers, arkMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, worldResets, customMods };
+  return { lock, leftovers, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, storage, notify, gamePlayers, arkMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, worldResets, customMods };
 }

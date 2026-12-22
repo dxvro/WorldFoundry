@@ -1,8 +1,9 @@
-import { createReadStream } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { AppError } from '../http/errors.js';
+import { openServerFile } from '../lib/server-files.js';
 import { stripAnsi } from '../process/lines.js';
 
 export const INSTALL_LOG_FILE = 'install.log';
@@ -39,6 +40,9 @@ async function regularFile(file: string): Promise<boolean> {
   }
 }
 
+// checked once more while it is opened; the stream closes the file
+const content = async (serverDir: string, file: string): Promise<Readable> => (await openServerFile(serverDir, file)).handle.createReadStream();
+
 function parseLine(seq: number, raw: string): InstallLogLine {
   const clean = stripAnsi(raw).replace(CONTROL, '');
   const match = TIMESTAMP.exec(clean);
@@ -69,7 +73,7 @@ export async function readInstallLog(serverDir: string, tail: number): Promise<I
     // a runaway line without newline must not grow without bound
     if (pending.length > MAX_LINE_LENGTH * 4) pending = pending.slice(-MAX_LINE_LENGTH * 4);
   };
-  for await (const chunk of createReadStream(file)) consume(decoder.write(chunk as Buffer));
+  for await (const chunk of await content(serverDir, file)) consume(decoder.write(chunk as Buffer));
   consume(decoder.end());
   if (pending !== '') push(pending);
   const lines = keep.slice(-tail).map((entry) => parseLine(entry.seq, entry.raw));
@@ -81,7 +85,7 @@ export async function countLogLines(serverDir: string): Promise<number> {
   if (!(await regularFile(file))) return 0;
   let count = 0;
   let last = 0x0a;
-  for await (const chunk of createReadStream(file)) {
+  for await (const chunk of await content(serverDir, file)) {
     for (const byte of chunk as Buffer) if (byte === 0x0a) count++;
     last = (chunk as Buffer)[(chunk as Buffer).length - 1] ?? last;
   }

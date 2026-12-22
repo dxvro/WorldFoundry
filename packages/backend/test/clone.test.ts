@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, readlink, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, readlink, realpath, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,7 +9,8 @@ import { portsOf } from '../src/games/ports.js';
 import { GAME_IDS, type GameId } from '../src/games/types.js';
 import { readIniValues } from '../src/games/zomboid/ini.js';
 import { permits } from '../src/http/permissions.js';
-import { ServerEnv, waitFor } from './server-env.js';
+import { copyFolder } from '../src/servers/clone.js';
+import { ServerEnv, scratchDir, waitFor } from './server-env.js';
 import { levelDat } from './world-fixtures.js';
 
 let env: ServerEnv;
@@ -356,6 +357,7 @@ describe('what stands in the way', () => {
       },
     });
     expect((await env.t.db.select().from(servers)).map((server) => server.id)).toEqual([complete]);
+    await env.services.leftovers.idle();
     expect(await readdir(env.config.serversDir)).toEqual([complete]);
     expect(await readdir(env.serverDir(complete))).toEqual(['world']);
   });
@@ -365,5 +367,20 @@ describe('what stands in the way', () => {
     expect(permits(operator, 'POST', '/api/servers/:serverId/clone')).toBe(false);
     expect(permits(operator, 'GET', '/api/servers/:serverId/clone/job')).toBe(false);
     expect(permits(operator, 'GET', '/api/servers/:serverId/clone/preview')).toBe(false);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('a folder of all servers behind a link', () => {
+  it('keeps an absolute link that names the real path of the server folder', async () => {
+    env = await ServerEnv.create();
+    const base = await realpath(await scratchDir('wf-clone-link-'));
+    await put(path.join(base, 'disk', 'a', 'mods', 'a.jar'), 'mod');
+    await symlink(path.join(base, 'disk', 'a', 'mods'), path.join(base, 'disk', 'a', 'same'));
+    await symlink(path.join(base, 'disk'), path.join(base, 'servers'));
+    const root = path.join(base, 'servers', 'a');
+    const targetRoot = path.join(base, 'servers', 'b');
+    const entriesOf = async (folder: string) => (await readdir(folder, { withFileTypes: true })).map((entry) => ({ abs: path.join(folder, entry.name), entry }));
+    expect(await copyFolder({ root, targetRoot, entriesOf }, root, targetRoot)).toBe(0);
+    expect(await readlink(path.join(targetRoot, 'same'))).toBe(path.join(targetRoot, 'mods'));
   });
 });

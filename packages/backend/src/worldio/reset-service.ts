@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -12,7 +12,9 @@ import { inside, worldPaths } from '../games/world-paths.js';
 import { AppError, errorMsg } from '../http/errors.js';
 import { renameWithRetry } from '../lib/fs-retry.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
+import type { Leftovers } from '../lib/leftovers.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
+import { readServerText, removeFromServer } from '../lib/server-files.js';
 import { msg } from '../messages.js';
 import { rethrowFsError } from '../mods/fs-errors.js';
 import type { ProcessManager } from '../process/manager.js';
@@ -32,6 +34,8 @@ export interface WorldResetServiceOptions {
   db: Db;
   serversDir: string;
   lock: KeyedLock;
+  // deletes what an interrupted run left behind, after the start
+  leftovers: Leftovers;
   games: GameAdapters;
   backups: BackupService;
   manager: ProcessManager;
@@ -147,10 +151,12 @@ export class WorldResetService {
       const dir = path.join(this.options.serversDir, id);
       for (const entry of await readdir(dir).catch(() => [])) {
         const folder = path.join(dir, entry);
-        if (entry.startsWith(DONE)) await remove(folder).catch((error: unknown) => this.logger.warn({ err: error, serverId: id }, 'The data of a reset world could not be removed'));
+        if (entry.startsWith(DONE)) this.options.leftovers.add(dir, folder);
         else if (entry.startsWith(OLD)) {
           try {
             if (await putBack(dir, folder)) restored++;
+            // only reached when nothing of the world is in there any more
+            this.options.leftovers.add(dir, folder);
           } catch (error) {
             this.logger.warn({ err: error, serverId: id, entry }, 'An interrupted world reset left behind a folder with the old data. It is not deleted automatically.');
           }
@@ -171,7 +177,7 @@ export class WorldResetService {
 
 const noWorld = (): AppError => new AppError(409, 'WORLD_RESET_NO_WORLD', 'This server has no world yet, so there is nothing to reset.');
 
-const remove = (folder: string): Promise<void> => rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+const remove = (folder: string): Promise<void> => removeFromServer(path.dirname(folder), folder);
 
 // Refuses a world outside the server folder, also behind a link: other servers or games may use it as well (all
 // Satisfactory servers of a Windows account share one folder), and deleting the link would leave the world behind.
@@ -210,7 +216,7 @@ async function holdsFiles(target: string): Promise<boolean> {
 async function putBack(dir: string, old: string): Promise<boolean> {
   const left = (await readdir(old)).filter((name) => name !== JOURNAL);
   if (left.length > 0) {
-    const journal = JournalSchema.parse(JSON.parse(await readFile(path.join(old, JOURNAL), 'utf8')));
+    const journal = JournalSchema.parse(JSON.parse(await readServerText(dir, path.join(old, JOURNAL))));
     const moves = left.map((name) => {
       const origin = /^\d+$/.test(name) ? journal[Number(name)] : undefined;
       if (origin === undefined) throw new Error(`Unknown entry ${name}`);
@@ -223,6 +229,5 @@ async function putBack(dir: string, old: string): Promise<boolean> {
     }
     for (const { from, to } of moves) await renameWithRetry(from, to);
   }
-  await remove(old);
   return left.length > 0;
 }

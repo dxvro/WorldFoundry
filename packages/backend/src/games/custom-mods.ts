@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { cp, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
+import { cp, lstat, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { eq } from 'drizzle-orm';
@@ -9,10 +9,12 @@ import { AppError } from '../http/errors.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
 import { assertFreeSpace, freeBytes, sizeText, type FreeSpaceReader } from '../lib/disk.js';
 import { receiveToFile } from '../lib/receive.js';
+import { assertInServer, copyServerFile, inServerFolder } from '../lib/server-files.js';
+import { removeTree } from '../lib/remove-tree.js';
 import { getLoaderProfile } from '../mods/profile.js';
 import type { ServerRuntimeGuard } from '../mods/runtime-guard.js';
 import { stageArchive } from '../worldio/staging.js';
-import { isDir, isFile } from '../worldio/game-world.js';
+import { isFile } from '../worldio/game-world.js';
 import type { GameAdapters } from './adapters.js';
 import type { CustomMod, CustomModSupport, CustomModsView } from './types.js';
 
@@ -33,20 +35,23 @@ export const folderSize = async (target: string): Promise<number> => {
   return total;
 };
 
-// a mod folder is replaced as a whole: what an older version had must not stay
-export async function placeFolder(from: string, to: string): Promise<void> {
-  await mkdir(path.dirname(to), { recursive: true });
-  const old = `${to}.old-${randomUUID().slice(0, 8)}`;
-  const had = await isDir(to);
-  if (had) await rename(to, old);
-  try {
-    await cp(from, to, { recursive: true });
-  } catch (error) {
-    await rm(to, { recursive: true, force: true }).catch(() => undefined);
-    if (had) await rename(old, to).catch(() => undefined);
-    throw error;
-  }
-  if (had) await rm(old, { recursive: true, force: true });
+// A mod folder is replaced as a whole: what an older version had must not stay. `root` is the server folder `to` lies in.
+export async function placeFolder(root: string, from: string, to: string): Promise<void> {
+  await inServerFolder(root, path.dirname(to), async (folder) => {
+    const target = path.join(folder, path.basename(to));
+    const old = `${target}.old-${randomUUID().slice(0, 8)}`;
+    // a link in its place is moved away itself, never what it leads to
+    const had = (await lstat(target).catch(() => null)) !== null;
+    if (had) await rename(target, old);
+    try {
+      await cp(from, target, { recursive: true });
+    } catch (error) {
+      await removeTree(folder, path.basename(target)).catch(() => undefined);
+      if (had) await rename(old, target).catch(() => undefined);
+      throw error;
+    }
+    if (had) await removeTree(folder, path.basename(old));
+  });
 }
 
 export const safeFolderName = (name: string, what: string): string => {
@@ -161,11 +166,11 @@ export class CustomModsService {
     const target = path.join(this.dir(server), profile.contentDir, name);
     await this.options.lock.run(server.id, async () => {
       this.assertStopped(server.id);
+      await assertInServer(this.dir(server), path.dirname(target));
       if ((await isFile(target)) || (await isFile(`${target}.disabled`))) {
         throw new AppError(409, 'MOD_ALREADY_INSTALLED', `A file named "${name}" is already in ${profile.contentDir}/. Delete it first to replace it.`, undefined, { name });
       }
-      await mkdir(path.dirname(target), { recursive: true });
-      await cp(upload, target);
+      await copyServerFile(this.dir(server), upload, target);
     });
     await this.options.scanMinecraft(server.id);
     const size = (await stat(target)).size;

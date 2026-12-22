@@ -164,6 +164,7 @@ export interface EnvOptions {
   idleNow?: () => number;
   countQueryTimeoutMs?: number;
   wsHeartbeatMs?: number;
+  leftoverRetryMs?: number;
   config?: Partial<AppConfig>;
   limiter?: ServiceOptions['limiter'];
   sandbox?: ServiceOptions['sandbox'];
@@ -252,6 +253,7 @@ export class ServerEnv {
         ...(options.installerTimeoutMs === undefined ? {} : { installerTimeoutMs: options.installerTimeoutMs }),
         ...(options.startWarningMs === undefined ? {} : { startWarningMs: options.startWarningMs }),
         ...(options.crashRestartDelaysMs === undefined ? {} : { crashRestartDelaysMs: options.crashRestartDelaysMs }),
+        ...(options.leftoverRetryMs === undefined ? {} : { leftoverRetryMs: options.leftoverRetryMs }),
         ...(options.wsHeartbeatMs === undefined ? {} : { wsHeartbeatMs: options.wsHeartbeatMs }),
       },
     });

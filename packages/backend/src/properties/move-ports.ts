@@ -1,5 +1,5 @@
-import { copyFile } from 'node:fs/promises';
 import path from 'node:path';
+import { copyServerFile } from '../lib/server-files.js';
 import { loadProperties, saveProperties } from './store.js';
 
 // A copied Minecraft server gets its own port: server-port follows it, and query.port and rcon.port keep their distance
@@ -8,7 +8,7 @@ export async function moveProperties(sourceDir: string, targetDir: string, fallb
   let { doc, exists } = await loadProperties(targetDir);
   if (!exists) {
     if (!(await loadProperties(sourceDir)).exists) return;
-    await copyFile(path.join(sourceDir, 'server.properties'), path.join(targetDir, 'server.properties'));
+    await copyServerFile(targetDir, path.join(sourceDir, 'server.properties'), path.join(targetDir, 'server.properties'), sourceDir);
     ({ doc, exists } = await loadProperties(targetDir));
   }
   const port = (key: string): number | null => {

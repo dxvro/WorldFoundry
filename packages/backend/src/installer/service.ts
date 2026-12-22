@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { ProgramUpdateInfo } from '../contract.js';
 import type { Db } from '../db/client.js';
@@ -7,12 +7,13 @@ import type { InstallState } from '../db/enums.js';
 import { servers, type Server } from '../db/schema.js';
 import type { EventBus } from '../events/bus.js';
 import { AppError, errorMsg } from '../http/errors.js';
-import { renameWithRetry } from '../lib/fs-retry.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
+import { appendServerFile, readServerFile, removeFromServer, writeServerFile } from '../lib/server-files.js';
 import { msg, refOf, serializeRef, textOf, type Msg, type Text } from '../messages.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import type { ServerRuntimeGuard } from '../mods/runtime-guard.js';
 import type { GameAdapters } from '../games/adapters.js';
+import type { ConfigFile } from '../games/types.js';
 import { INSTALL_LOG_FILE, countLogLines } from './install-log.js';
 
 export { INSTALL_LOG_FILE };
@@ -20,15 +21,17 @@ const MAX_ERROR_LENGTH = 3000;
 const CHECK_TIMEOUT_MS = 20_000;
 
 interface SavedFile {
+  root: string;
   file: string;
   content: Buffer;
 }
 
-async function readFiles(paths: readonly string[]): Promise<SavedFile[]> {
+// A file that leads out of the server folder is left out: nothing here can write it back either
+async function readFiles(dir: string, paths: readonly ConfigFile[]): Promise<SavedFile[]> {
   const files: SavedFile[] = [];
-  for (const file of paths) {
-    const content = await readFile(file).catch(() => null);
-    if (content !== null) files.push({ file, content });
+  for (const { file, root = dir } of paths) {
+    const content = await readServerFile(root, file).catch(() => null);
+    if (content !== null) files.push({ root, file, content });
   }
   return files;
 }
@@ -55,14 +58,20 @@ class LogFile {
   private chain: Promise<void> = Promise.resolve();
 
   private constructor(
-    private readonly file: string,
+    private readonly dir: string,
     private readonly bus: EventBus,
     private readonly serverId: string,
     private seq: number,
   ) {}
 
   static async open(dir: string, bus: EventBus, serverId: string): Promise<LogFile> {
-    return new LogFile(path.join(dir, INSTALL_LOG_FILE), bus, serverId, await countLogLines(dir));
+    // A link or a pipe the game put there would swallow the log or lead it elsewhere, also a file with a second name;
+    // it makes room for a real file.
+    // Nothing here may stop an installation: it has not begun to report its errors yet.
+    const file = path.join(dir, INSTALL_LOG_FILE);
+    const info = await lstat(file).catch(() => null);
+    if (info !== null && !info.isDirectory() && (!info.isFile() || info.nlink > 1)) await rm(file, { force: true }).catch(() => undefined);
+    return new LogFile(dir, bus, serverId, await countLogLines(dir).catch(() => 0));
   }
 
   write(line: string): void {
@@ -70,7 +79,7 @@ class LogFile {
       const time = Date.now();
       this.bus.emit({ type: 'install.log', serverId: this.serverId, line: part, seq: this.seq++, time });
       const text = `${new Date(time).toISOString()} ${part}\n`;
-      this.chain = this.chain.then(() => appendFile(this.file, text, 'utf8')).catch(() => undefined);
+      this.chain = this.chain.then(() => appendServerFile(this.dir, path.join(this.dir, INSTALL_LOG_FILE), text)).catch(() => undefined);
     }
   }
 
@@ -232,6 +241,7 @@ export class InstallService {
       if (server.installState !== 'installed') throw new AppError(409, 'SERVER_NOT_INSTALLED', 'The server is not installed yet.');
       if (this.options.guard.isRunning(serverId)) throw new AppError(409, 'SERVER_RUNNING', 'The server is running. Please stop it first before it is updated.');
       this.assertFree(serverId);
+      await adapter.checkInstallFolder(server, dir);
       await this.setState(serverId, 'installing', null);
       if (options.backup && this.options.safetyBackup !== undefined) {
         this.progress(serverId, 'backup', null, msg('INSTALL_STEP_BACKUP'));
@@ -239,7 +249,9 @@ export class InstallService {
         await this.options.safetyBackup(serverId, msg('BACKUP_NOTE_BEFORE_UPDATE'));
       }
       this.abort.signal.throwIfAborted();
-      files = await readFiles((adapter.configFiles?.(server, dir) ?? []).map((file) => file.file));
+      // the backup can take a while
+      await adapter.checkInstallFolder(server, dir);
+      files = await readFiles(dir, adapter.configFiles?.(server, dir) ?? []);
       untouched = false;
       const result = await adapter.install(server, {
         dir,
@@ -263,23 +275,20 @@ export class InstallService {
         this.logger.error({ err: stateError, serverId }, 'The failure status could not be saved'),
       );
     } finally {
-      await rm(path.join(dir, '.tmp'), { recursive: true, force: true }).catch(() => undefined);
+      await removeFromServer(dir, path.join(dir, '.tmp')).catch(() => undefined);
       await log.flush();
     }
   }
 
   // The settings files belong to the user. No installation should touch them; should one do it anyway, they come back.
   private async restoreFiles(files: readonly SavedFile[], serverId: string, log: LogFile): Promise<void> {
-    for (const { file, content } of files) {
-      const now = await readFile(file).catch(() => null);
+    for (const { root, file, content } of files) {
+      const now = await readServerFile(root, file).catch(() => null);
       if (now?.equals(content) === true) continue;
       try {
-        await mkdir(path.dirname(file), { recursive: true });
-        await writeFile(`${file}.part`, content);
-        await renameWithRetry(`${file}.part`, file);
+        await writeServerFile(root, file, content);
         log.write(`Kept the settings file ${path.basename(file)}`);
       } catch (error) {
-        await rm(`${file}.part`, { force: true }).catch(() => undefined);
         this.logger.error({ err: error, serverId, file }, 'A settings file could not be written back');
         log.write(`WARNING: the settings file ${path.basename(file)} could not be written back`);
       }
@@ -332,8 +341,9 @@ export class InstallService {
     log.write(`=== Installation of ${adapter.installTitle(server)} started ===`);
     await this.setState(serverId, 'installing', null);
     // "try again" after an update that failed half-way: the settings are the user's, as with the update itself
-    const files = adapter.programUpdate === undefined ? [] : await readFiles((adapter.configFiles?.(server, dir) ?? []).map((file) => file.file));
+    const files = adapter.programUpdate === undefined ? [] : await readFiles(dir, adapter.configFiles?.(server, dir) ?? []);
     try {
+      await adapter.checkInstallFolder(server, dir);
       const result = await adapter.install(server, {
         dir,
         signal: this.abort.signal,
@@ -355,7 +365,7 @@ export class InstallService {
       );
       if (options.throwOnError === true) throw error;
     } finally {
-      await rm(path.join(dir, '.tmp'), { recursive: true, force: true }).catch(() => undefined);
+      await removeFromServer(dir, path.join(dir, '.tmp')).catch(() => undefined);
       await log.flush();
     }
   }

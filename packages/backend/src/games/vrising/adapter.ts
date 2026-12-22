@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, mkdir, open, readdir, rm } from 'node:fs/promises';
+import { open, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
@@ -9,6 +9,7 @@ import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { a2sInfo } from '../../lib/a2s.js';
 import { rconCommand } from '../../lib/rcon.js';
+import { assertInstallFolder, copyServerFile, keepOrMakeServerFolder, removeFromServer } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema, stripControlChars } from '../../servers/schemas.js';
@@ -265,25 +266,30 @@ export class VRisingAdapter implements GameAdapter {
     if (this.platform !== 'linux' && this.platform !== 'win32') throw new AppError(422, 'STEAMCMD_PLATFORM', 'SteamCMD servers are supported on Windows and Linux only.');
   }
 
-  async install(_server: Server, ctx: InstallContext): Promise<Partial<Server>> {
+  checkInstallFolder(_server: Server, dir: string): Promise<void> {
+    return assertInstallFolder(dir, binaryDir(dir));
+  }
+
+  async install(server: Server, ctx: InstallContext): Promise<Partial<Server>> {
     await steamInstall(ctx, {
       steam: this.options.steam,
       appId: VRISING_APP_ID,
       branch: 'public',
       title: 'V Rising',
       dir: binaryDir(ctx.dir),
+      check: () => this.checkInstallFolder(server, ctx.dir),
       ...(this.platform === 'win32' ? {} : { platformType: 'windows' as const }),
     });
-    await requireProgram(this.executable(ctx.dir), 'install');
+    await requireProgram(ctx.dir, this.executable(ctx.dir), 'install');
     if (this.platform !== 'win32') {
       const proton = await ensureProton(this.options.protonRoot, ctx, this.options.fetch);
       ctx.log(`Proton: ${await protonVersion(proton)}`);
     }
     // the custom game settings start as the server's defaults, so "Custom" has a file to edit
     const settings = path.join(dataDir(ctx.dir), 'Settings');
-    await mkdir(settings, { recursive: true });
+    await keepOrMakeServerFolder(ctx.dir, settings);
     const defaults = path.join(binaryDir(ctx.dir), 'VRisingServer_Data', 'StreamingAssets', 'Settings', 'ServerGameSettings.json');
-    if ((await exists(defaults)) && !(await exists(path.join(settings, 'ServerGameSettings.json')))) await copyFile(defaults, path.join(settings, 'ServerGameSettings.json'));
+    if ((await exists(defaults)) && !(await exists(path.join(settings, 'ServerGameSettings.json')))) await copyServerFile(ctx.dir, defaults, path.join(settings, 'ServerGameSettings.json'), ctx.dir);
     return {};
   }
 
@@ -328,8 +334,8 @@ export class VRisingAdapter implements GameAdapter {
     const settings = parseVRisingSettings(server);
     const password = stripControlChars(settings.password);
     const executable = this.executable(dir);
-    await requireProgram(executable, 'start');
-    await mkdir(path.join(dataDir(dir), 'Settings'), { recursive: true });
+    await requireProgram(dir, executable, 'start');
+    await keepOrMakeServerFolder(dir, path.join(dataDir(dir), 'Settings'));
     let answeredAt: number | null = null;
     // a stop that still waits for this server has nothing left to stop
     const dropWaitingStop = (): void => this.waitingStops.get(server.id)?.abort();
@@ -340,7 +346,7 @@ export class VRisingAdapter implements GameAdapter {
       beforeSpawn: async () => {
         dropWaitingStop();
         // the line of the last start must not count for this one
-        await rm(logFile(dir), { force: true }).catch(() => undefined);
+        await removeFromServer(dir, logFile(dir)).catch(() => undefined);
       },
       javaPath: null,
       redact: [
