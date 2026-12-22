@@ -17,22 +17,24 @@ export const stateLabel = (state: ServerState): string => getCurrentDictionary()
 export const installLabel = (state: InstallState): string => getCurrentDictionary().common.installState[state];
 
 // Each state has a colour and a shape, so that the dot in the sidebar can be told apart without seeing the colour.
+// Two of them are lights with a halo of their own: led-run (green, breathing) is a running server and nothing else,
+// led-boot (yellow, pulsing) one that is starting, being prepared or stopping (test/lights.test.tsx).
 type Shape = 'online' | 'half' | 'arrow' | 'ring' | 'diamond';
-type Look = { chip: string; led: string; shape: Shape; pulse: boolean };
+type Look = { chip: string; led: string; shape: Shape };
 
 const STATE_LOOK: Record<ServerState, Look> = {
-  offline: { chip: '', led: 'text-idle', shape: 'ring', pulse: false },
-  preparing: { chip: 'chip-info', led: 'text-info', shape: 'arrow', pulse: true },
-  starting: { chip: 'chip-warn', led: 'text-warn', shape: 'half', pulse: true },
-  online: { chip: 'chip-ok', led: 'text-ok', shape: 'online', pulse: false },
-  stopping: { chip: 'chip-busy', led: 'text-busy', shape: 'half', pulse: true },
-  crashed: { chip: 'chip-bad', led: 'text-bad', shape: 'diamond', pulse: false },
+  offline: { chip: '', led: 'text-idle', shape: 'ring' },
+  preparing: { chip: 'chip-busy', led: 'led-boot', shape: 'half' },
+  starting: { chip: 'chip-busy', led: 'led-boot', shape: 'half' },
+  online: { chip: 'chip-ok', led: 'led-run', shape: 'online' },
+  stopping: { chip: 'chip-busy', led: 'led-boot', shape: 'half' },
+  crashed: { chip: 'chip-bad', led: 'text-bad', shape: 'diamond' },
 };
 
 const INSTALL_LOOK: Record<Exclude<InstallState, 'installed'>, Look> = {
-  pending: { chip: 'chip-info', led: 'text-info', shape: 'arrow', pulse: true },
-  installing: { chip: 'chip-info', led: 'text-info', shape: 'arrow', pulse: true },
-  failed: { chip: 'chip-bad', led: 'text-bad', shape: 'diamond', pulse: false },
+  pending: { chip: 'chip-info', led: 'text-info', shape: 'arrow' },
+  installing: { chip: 'chip-busy', led: 'led-boot', shape: 'arrow' },
+  failed: { chip: 'chip-bad', led: 'text-bad', shape: 'diamond' },
 };
 
 // Install problems take precedence over the runtime state: a server that is not installed cannot be anything else.
@@ -41,7 +43,23 @@ export function displayState(server: Pick<ServerView, 'installState'>, status: P
   return { label: stateLabel(status.state), look: STATE_LOOK[status.state] };
 }
 
-const Led = ({ look }: { look: Look }): ReactNode => <span aria-hidden data-shape={look.shape} className={cx('led', look.led, look.pulse && 'led-pulse')} />;
+// What the light shows from the click on: the answer of the server takes a moment, and its own state replaces this one
+export function expectedState(state: ServerState, busy: 'start' | 'stop' | 'restart' | 'kill' | null): ServerState {
+  if (busy === null) return state;
+  const up = state === 'online' || state === 'starting' || state === 'preparing' || state === 'stopping';
+  if (busy === 'start') return up ? state : 'starting';
+  // a restart goes down and comes up again under one request
+  if (busy === 'restart') return state === 'online' ? 'stopping' : up ? state : 'starting';
+  return up ? 'stopping' : state;
+}
+
+// both halos are always there, so that one fades out while the other comes in
+const Led = ({ look }: { look: Look }): ReactNode => (
+  <span aria-hidden data-shape={look.shape} className={cx('led', look.led)}>
+    <i className="led-glow led-glow-boot" />
+    <i className="led-glow led-glow-run" />
+  </span>
+);
 
 export function StatusChip({ server, status }: { server: Pick<ServerView, 'installState'>; status: Pick<RuntimeStatus, 'state'> }): ReactNode {
   useI18n();

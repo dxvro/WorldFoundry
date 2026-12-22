@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { systemApi } from '../lib/endpoints';
 import { formatBytes, formatDayTime, formatPercent } from '../lib/format';
+import { useGlide } from '../lib/motion';
 import type { ServerView, UsageHistoryPoint, UsageRange } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
 import { Sparkline } from './Sparkline';
@@ -36,6 +37,7 @@ export function UsageHistorySection({ servers, totalMemoryBytes }: { servers: re
   const { t } = useI18n();
   const u = t.usage;
   const [range, setRange] = useState<UsageRange>('day');
+  const glide = useGlide<HTMLDivElement>();
   const query = useQuery((signal) => systemApi.usageHistory(range, signal), [range]);
   const data = query.data;
   const rangeText = u.ranges[range];
@@ -46,7 +48,7 @@ export function UsageHistorySection({ servers, totalMemoryBytes }: { servers: re
   return (
     <Section title={u.history} description={u.historyIntro}>
       <div className="space-y-5">
-        <div role="group" aria-label={u.rangeLabel} className="seg">
+        <div ref={glide} role="group" aria-label={u.rangeLabel} className="seg">
           {RANGES.map((entry) => (
             <button
               key={entry}

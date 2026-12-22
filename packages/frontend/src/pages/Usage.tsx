@@ -1,5 +1,6 @@
 import { Cpu, HardDrive, MemoryStick, Server as ServerIcon } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
+import { CountTo } from '../components/motion';
 import { HIGH, HighBadge, Meter, ShareBar } from '../components/meters';
 import { Sparkline, type SparkPoint } from '../components/Sparkline';
 import { StatusChip } from '../components/status';
@@ -18,7 +19,7 @@ import { useQuery } from '../lib/useQuery';
 import { useVisibleInterval } from '../lib/useVisibleInterval';
 import { preloadOnHover, preloadServer } from './preload';
 
-function Tile({ icon: Icon, title, value, detail, high, children }: { icon: typeof Cpu; title: string; value: string; detail: string; high: boolean; children: ReactNode }): ReactNode {
+function Tile({ icon: Icon, title, value, detail, high, children }: { icon: typeof Cpu; title: string; value: ReactNode; detail: string; high: boolean; children: ReactNode }): ReactNode {
   return (
     <section className="panel flex min-w-0 flex-col gap-3 p-4" aria-label={title}>
       <div className="flex items-center justify-between gap-2">
@@ -85,7 +86,7 @@ function ServerRow({ server, data, limitsAvailable }: { server: ServerView; data
             <p className="flex flex-wrap items-baseline justify-between gap-x-2">
               <span className="label">{u.serverCpu}</span>
               <span className="flex items-baseline gap-2">
-                <span className="num font-semibold">{formatPercent(status.cpuPercent)}</span>
+                <span className="num font-semibold">{status.cpuPercent === null ? formatPercent(null) : <CountTo value={status.cpuPercent} format={formatPercent} />}</span>
                 {cpuLimit === null ? null : (
                   <span className="hint num" title={u.cpuLimitHint(cpuLimit)}>
                     {u.cpuLimit(cpuLimit)}
@@ -100,7 +101,7 @@ function ServerRow({ server, data, limitsAvailable }: { server: ServerView; data
               <span className="label">{u.serverMemory}</span>
               <span className="flex items-baseline gap-2">
                 {memoryHigh ? <HighBadge /> : null}
-                <span className="num font-semibold">{status.rssBytes === null ? '–' : formatBytes(status.rssBytes)}</span>
+                <span className="num font-semibold">{status.rssBytes === null ? '–' : <CountTo value={status.rssBytes} format={formatBytes} />}</span>
                 {limit !== null ? (
                   <span className="hint" title={limit.source === 'heap' ? u.heapHint : u.limitHint}>
                     {limit.source === 'heap' ? u.ofHeap(formatBytes(limit.bytes)) : u.ofLimit(formatBytes(limit.bytes))}
@@ -171,16 +172,16 @@ export function UsagePage(): ReactNode {
 
       <h2 className="sr-only">{u.host}</h2>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Tile icon={Cpu} title={u.cpu} value={cpuNow === null ? u.waiting : formatPercent(cpuNow)} detail={u.cpuDetail(host.cpuCount)} high={cpuNow !== null && cpuNow >= HIGH}>
+        <Tile icon={Cpu} title={u.cpu} value={cpuNow === null ? u.waiting : <CountTo value={cpuNow} format={formatPercent} />} detail={u.cpuDetail(host.cpuCount)} high={cpuNow !== null && cpuNow >= HIGH}>
           <Sparkline points={data.samples.map((point) => ({ at: point.at, value: point.cpuPercent }))} max={100} warnAt={HIGH} label={u.cpu} format={formatPercent} />
         </Tile>
-        <Tile icon={MemoryStick} title={u.memory} value={formatPercent(memoryPercent)} detail={u.memoryDetail(formatBytes(memoryUsed), formatBytes(host.totalMemoryBytes))} high={memoryPercent >= HIGH}>
+        <Tile icon={MemoryStick} title={u.memory} value={<CountTo value={memoryPercent} format={formatPercent} />} detail={u.memoryDetail(formatBytes(memoryUsed), formatBytes(host.totalMemoryBytes))} high={memoryPercent >= HIGH}>
           <Sparkline points={data.samples.map((point) => ({ at: point.at, value: point.memoryUsedBytes }))} max={host.totalMemoryBytes} warnAt={host.totalMemoryBytes * (HIGH / 100)} label={u.memory} format={formatBytes} />
         </Tile>
         <Tile
           icon={HardDrive}
           title={u.disk}
-          value={host.disk === null ? '–' : formatPercent(diskPercent)}
+          value={host.disk === null ? '–' : <CountTo value={diskPercent} format={formatPercent} />}
           detail={host.disk === null ? u.diskUnknown : u.diskDetail(formatBytes(host.disk.freeBytes), formatBytes(host.disk.totalBytes))}
           high={diskPercent >= HIGH}
         >

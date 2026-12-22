@@ -6,6 +6,7 @@ import { useGames } from '../games/GamesProvider';
 import { GameTile } from '../games/GameTile';
 import { GAME_LOOK } from '../games/look';
 import { useI18n } from '../i18n';
+import { usePointerLight } from '../lib/motion';
 import { Link } from '../lib/router';
 
 const normalize = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -72,6 +73,7 @@ export function NewServer(): ReactNode {
   const { t } = useI18n();
   const { games, error, reload } = useGames();
   const [query, setQuery] = useState('');
+  const light = usePointerLight();
 
   useEffect(() => {
     document.title = t.games.pickDocumentTitle;
@@ -106,7 +108,7 @@ export function NewServer(): ReactNode {
               {t.games.noMatch(query.trim())}
             </p>
           ) : (
-            <ul className="grid gap-3 sm:grid-cols-2" aria-label={t.games.pickLabel}>
+            <ul onPointerMove={light} className="grid gap-3 sm:grid-cols-2" aria-label={t.games.pickLabel}>
               {shown.map((game) => (
                 <GameChoice key={game.id} game={game} />
               ))}

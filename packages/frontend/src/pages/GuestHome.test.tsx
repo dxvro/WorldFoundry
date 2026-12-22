@@ -158,4 +158,75 @@ describe('GuestHome', () => {
     });
     expect(screen.getByText('Address: localhost:25565')).toBeInTheDocument();
   });
+
+  describe('the light after a click', () => {
+    const settle = (ms = 0): Promise<void> =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    const led = (): string => ['led-run', 'led-boot', 'text-idle', 'text-bad'].find((name) => document.querySelector('.led')?.classList.contains(name)) ?? '';
+    const lost = (): { status: number; body: unknown } => ({ status: 500, body: { error: { code: 'INTERNAL', message: 'No answer.' } } });
+    const click = async (name: string): Promise<void> => {
+      fireEvent.click(screen.getByRole('button', { name }));
+      await settle();
+    };
+    const open = async (state: string): Promise<void> => {
+      setup([guestServer({ state })]);
+      render(<App />);
+      await settle();
+      await settle();
+    };
+
+    it('shows what the answer told although the list cannot be read any more', async () => {
+      await open('online');
+      expect(led()).toBe('led-run');
+      api.set('POST /api/servers/srv-1/stop', () => ({ body: { status: { state: 'offline' } } }));
+      api.set('GET /api/guest/servers', lost);
+      await click('Stop');
+      await settle();
+      expect(led()).toBe('text-idle');
+      expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
+    });
+
+    it('goes back to the last known state when a second request fails', async () => {
+      await open('offline');
+      api.set('POST /api/servers/srv-1/start', () => ({ body: { status: { state: 'online' }, warnings: [] } }));
+      api.set('GET /api/guest/servers', lost);
+      await click('Start');
+      expect(led()).toBe('led-run');
+      api.set('POST /api/servers/srv-1/stop', lost);
+      await click('Stop');
+      expect(led()).toBe('led-run');
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+    });
+
+    it('is yellow at once and grey again after a start that fails', async () => {
+      await open('offline');
+      api.set('POST /api/servers/srv-1/start', lost);
+      fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+      expect(led()).toBe('led-boot');
+      await settle();
+      expect(led()).toBe('text-idle');
+    });
+
+    it('believes a list that came in between more than the answer', async () => {
+      await open('online');
+      const mocked = globalThis.fetch;
+      let answer!: (response: Response) => void;
+      vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+        String(input).endsWith('/restart')
+          ? new Promise<Response>((resolve) => {
+              answer = resolve;
+            })
+          : mocked(input, init),
+      );
+      await click('Restart');
+      expect(led()).toBe('led-boot');
+      await settle(5000);
+      api.set('GET /api/guest/servers', lost);
+      answer(json(200, { status: { state: 'starting' }, warnings: [] }));
+      await settle();
+      expect(led()).toBe('led-run');
+    });
+  });
 });

@@ -7,10 +7,12 @@ import { LazyBoundary } from '../components/ErrorBoundary';
 import { InstallPanel } from '../components/InstallPanel';
 import { JavaProgress } from '../components/JavaProgress';
 import { ActionBar, ActionFeedback, useServerActions } from '../components/ServerActions';
-import { StatusChip } from '../components/status';
+import { Enter } from '../components/motion';
+import { StatusChip, expectedState } from '../components/status';
 import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice } from '../components/ui';
 import { renderOptionalRef, useI18n } from '../i18n';
 import { preparingMajor } from '../lib/java';
+import { useGlide } from '../lib/motion';
 import { Link, serverPath, useRouter, type ServerTab } from '../lib/router';
 import { useLive } from '../live/LiveProvider';
 import { GAME_UI, preloadServerTab, tabsOf } from '../games/ui';
@@ -46,6 +48,8 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
   const server = state.servers?.find((entry) => entry.id === id);
   const actions = useServerActions(id);
   const host = useLanHost();
+  const sections = useGlide<HTMLUListElement>();
+  const partLinks = useGlide<HTMLUListElement>();
 
   useEffect(() => {
     document.title = t.server.documentTitle(server?.name ?? t.server.documentTitleFallback);
@@ -133,7 +137,7 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
           <div className="min-w-56 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <h1 className="text-2xl">{server.name}</h1>
-              <StatusChip server={server} status={status} />
+              <StatusChip server={server} status={{ state: expectedState(status.state, actions.busy) }} />
             </div>
             <p className="num flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-dim">
               {facts.map((fact, index) => (
@@ -177,7 +181,7 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
       )}
 
       <nav aria-label={t.server.sectionsLabel} className="tabs-bar -mx-4 overflow-x-auto px-4 [scrollbar-width:none]">
-        <ul className="tabs min-w-max">
+        <ul ref={sections} className="tabs min-w-max">
           {groups.map((group) => {
             const active = group.id === activeGroup;
             return (
@@ -197,7 +201,7 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
       </nav>
       {subParts.length > 1 ? (
         <nav aria-label={t.server.partsLabel(t.server.groups[activeGroup])}>
-          <ul className="tabs tabs-soft flex-wrap">
+          <ul ref={partLinks} className="tabs tabs-soft flex-wrap">
             {subParts.map((part) => (
               <li key={part}>
                 <Link
@@ -216,7 +220,11 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
 
       <div role="region" aria-label={partLabel[tab]}>
         <LazyBoundary resetKey={`${server.id}:${tab}`}>
-          {Tab === undefined ? null : <Tab key={server.id} server={server} status={status} modsTab={modsTab} />}
+          {Tab === undefined ? null : (
+            <Enter id={`${server.id}:${tab}`}>
+              <Tab server={server} status={status} modsTab={modsTab} />
+            </Enter>
+          )}
         </LazyBoundary>
       </div>
       <GameDisclaimer game={server.game} />

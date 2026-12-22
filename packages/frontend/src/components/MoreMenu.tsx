@@ -1,6 +1,7 @@
 import { MoreHorizontal, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { leaving } from '../lib/motion';
 import { cx } from './ui';
 
 export interface MoreMenuItem {
@@ -25,6 +26,14 @@ export function MoreMenu({ label, items }: { label: string; items: MoreMenuItem[
   const button = useRef<HTMLButtonElement | null>(null);
   const menu = useRef<HTMLDivElement | null>(null);
   const menuId = useId();
+  const menuRef = useCallback((element: HTMLDivElement | null) => {
+    menu.current = element;
+    const leave = leaving(element);
+    return () => {
+      menu.current = null;
+      leave?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -72,13 +81,13 @@ export function MoreMenu({ label, items }: { label: string; items: MoreMenuItem[
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={toggle}
-        className="grid size-9 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-dim hover:bg-hover hover:text-ink aria-expanded:bg-hover aria-expanded:text-ink"
+        className="press grid size-9 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-dim hover:bg-hover hover:text-ink aria-expanded:bg-hover aria-expanded:text-ink"
       >
         <MoreHorizontal aria-hidden className="size-4" />
       </button>
       {open
         ? createPortal(
-            <div ref={menu} id={menuId} role="menu" aria-label={label} style={place} className="menu-pop glass-float fixed z-40 flex min-w-44 flex-col gap-0.5 rounded-xl p-1.5">
+            <div ref={menuRef} id={menuId} role="menu" aria-label={label} style={place} className="menu-pop glass-float fixed z-40 flex min-w-44 flex-col gap-0.5 rounded-xl p-1.5">
               {items.map((item) => (
                 <button
                   key={item.label}
@@ -90,7 +99,7 @@ export function MoreMenu({ label, items }: { label: string; items: MoreMenuItem[
                     item.onSelect();
                   }}
                   className={cx(
-                    'inline-flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-md border-0 px-3 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                    'press inline-flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-md border-0 px-3 text-left text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50',
                     item.danger ? 'menu-danger text-bad' : 'bg-transparent text-ink hover:bg-hover',
                   )}
                 >

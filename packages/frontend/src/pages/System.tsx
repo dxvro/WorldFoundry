@@ -16,6 +16,7 @@ import { Button, ErrorNotice, LoadingBlock, Notice, Section, Toggle } from '../c
 import { renderOptionalRef, useI18n } from '../i18n';
 import { formatBytes, formatDateTime } from '../lib/format';
 import { safeHref, SafeMarkdown } from '../lib/markdown';
+import { useGlide } from '../lib/motion';
 import { isRunning, resultLabel } from '../lib/update';
 import { Link, SYSTEM_TABS, systemPath, type SystemTab } from '../lib/router';
 import type { SystemUpdateState } from '../lib/types';
@@ -59,7 +60,7 @@ function Panel({ id, tab, children }: { id: SystemTab; tab: SystemTab; children:
   if (id === tab && !opened) setOpened(true);
   if (!opened && id !== tab) return null;
   return (
-    <div hidden={id !== tab} role="group" aria-label={t.system.tabs[id]} className="space-y-5">
+    <div hidden={id !== tab} role="group" aria-label={t.system.tabs[id]} className="enter space-y-5">
       {children}
     </div>
   );
@@ -78,6 +79,7 @@ export function SystemPage({ tab }: { tab: SystemTab }): ReactNode {
 
   // on a phone the tab row scrolls; the active one must not sit behind the edge
   const tabs = useRef<HTMLElement | null>(null);
+  const glide = useGlide<HTMLUListElement>();
   useEffect(() => {
     tabs.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
   }, [tab]);
@@ -101,7 +103,7 @@ export function SystemPage({ tab }: { tab: SystemTab }): ReactNode {
       ) : null}
 
       <nav ref={tabs} aria-label={t.system.tabsLabel} className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-        <ul className="tabs min-w-max">
+        <ul ref={glide} className="tabs min-w-max">
           {SYSTEM_TABS.map((entry) => (
             <li key={entry}>
               <Link to={systemPath(entry)} aria-current={entry === tab ? 'page' : undefined} className="tab">

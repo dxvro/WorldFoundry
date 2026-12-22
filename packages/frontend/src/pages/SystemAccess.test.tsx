@@ -90,7 +90,7 @@ describe('guest access', () => {
       'GET /api/guest/servers': () => ({ body: { servers: [guestServer(state)] } }),
       'POST /api/servers/srv-1/start': () => {
         state = 'online';
-        return { body: { status: {}, warnings: [] } };
+        return { body: { status: { state }, warnings: [] } };
       },
     });
     window.history.replaceState(null, '', '/');

@@ -29,6 +29,7 @@ import {
   type ImportReview,
   type ModMatchView,
 } from '../lib/world';
+import { useGlide } from '../lib/motion';
 import { useLive } from '../live/LiveProvider';
 
 type Step = 'archive' | 'review' | 'progress';
@@ -41,8 +42,9 @@ function StepIndicator({ current }: { current: Step }): ReactNode {
     { id: 'progress', label: t.import.steps.done },
   ];
   const index = steps.findIndex((step) => step.id === current);
+  const glide = useGlide<HTMLOListElement>();
   return (
-    <ol className="flex flex-wrap gap-x-2 gap-y-1" aria-label={t.wizard.stepsLabel}>
+    <ol ref={glide} className="glide flex flex-wrap gap-x-2 gap-y-1" aria-label={t.wizard.stepsLabel}>
       {steps.map((step, position) => {
         const active = step.id === current;
         const done = position < index;

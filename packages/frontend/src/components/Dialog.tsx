@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
+import { leavingDialog } from '../lib/motion';
 import { Button } from './ui';
 
 interface DialogProps {
@@ -17,7 +18,8 @@ export function Dialog({ open, title, onClose, children, footer }: DialogProps):
   const titleId = useId();
   const { t } = useI18n();
 
-  useEffect(() => {
+  // before the next frame is painted: the picture that fades out (leavingDialog) has a backdrop of its own
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (dialog === null) return;
     if (open && !dialog.open) dialog.showModal();
@@ -38,7 +40,7 @@ export function Dialog({ open, title, onClose, children, footer }: DialogProps):
       className="m-auto w-[min(32rem,calc(100vw-2rem))] max-w-none glass-float rounded-3xl p-0"
     >
       {open ? (
-        <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
+        <div ref={leavingDialog} className="flex max-h-[calc(100dvh-2rem)] flex-col">
           <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-2">
             <h2 id={titleId} className="py-1 text-lg">
               {title}

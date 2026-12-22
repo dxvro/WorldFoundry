@@ -71,8 +71,20 @@ describe('the palette', () => {
     for (const text of ['#1d1d1f', '#f5f5f7', '#ffb648', '#d70015', '#b0c6ea', 'rgb(255 255 255 / 0.3)', '#fff']) expect(greens(text), text).toEqual([]);
   });
 
+  // the one green there is: the light of a running server, by the names of its two tokens (test/lights.test.tsx)
+  const RUN_LIGHT = /--wf-run(?:-glow)?: [^;]+;/g;
+
+  it('knows the light of a running server by its tokens, and it is green', () => {
+    const tokens = [...read('src/styles.css').matchAll(RUN_LIGHT)].map(([text]) => text);
+    // both tokens in both themes
+    expect(tokens).toHaveLength(4);
+    for (const token of tokens) expect(greens(token), token).toHaveLength(1);
+    expect(greens('--wf-running: #30d158;'.replace(RUN_LIGHT, ''))).toHaveLength(1);
+  });
+
   it.each(['index.html', 'public/favicon.svg', 'public/chevron-down.svg', ...sources.map((file) => path.join('src', file))])('has no green and no teal in %s', (file) => {
-    expect(greens(read(file))).toEqual([]);
+    const text = read(file);
+    expect(greens(file === path.join('src', 'styles.css') ? text.replace(RUN_LIGHT, '') : text)).toEqual([]);
   });
 
   it('reads the colours it is meant to check', () => {

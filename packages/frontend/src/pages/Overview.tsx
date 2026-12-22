@@ -1,10 +1,11 @@
 import type { GameId } from '@worldfoundry/backend/contract';
 import { ChevronRight, Plus, RefreshCw, Server, Upload } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { CopyButton } from '../components/CopyButton';
 import { ActionBar, ActionFeedback, useServerActions } from '../components/ServerActions';
-import { StatusChip } from '../components/status';
+import { CountTo, staggered, useFirstLoad } from '../components/motion';
+import { StatusChip, expectedState } from '../components/status';
 import { StopAll } from '../components/StopAll';
 import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice } from '../components/ui';
 import { useGames } from '../games/GamesProvider';
@@ -14,6 +15,7 @@ import { GAME_UI } from '../games/ui';
 import { renderOptionalRef, renderRef, useI18n } from '../i18n';
 import { formatDuration, formatInt } from '../lib/format';
 import { formatJoinAddress, useLanHost } from '../lib/lan';
+import { useGlide, usePointerLight } from '../lib/motion';
 import { readChoices, writeChoices } from '../lib/storage';
 import { Link, serverPath, useRouter } from '../lib/router';
 import type { RuntimeStatus, ServerState, ServerView } from '../lib/types';
@@ -29,11 +31,13 @@ function firstLine(text: string): string {
 const playerCount = (status: RuntimeStatus): number => (status.players.length > 0 ? status.players.length : (status.playerCount ?? 0));
 
 // one figure of the summary: a small label above a large number
-function Metric({ label, value, delay }: { label: string; value: number; delay: number }): ReactNode {
+function Metric({ label, value, style }: { label: string; value: number; style: CSSProperties | undefined }): ReactNode {
   return (
-    <div className="panel flex min-w-24 flex-1 flex-col gap-1 px-4 py-3 sm:min-w-40 sm:px-5 sm:py-4" style={{ animationDelay: `${delay}ms` }}>
+    <div className="panel flex min-w-24 flex-1 flex-col gap-1 px-4 py-3 sm:min-w-40 sm:px-5 sm:py-4" style={style}>
       <dt className="text-sm text-dim">{label}</dt>
-      <dd className="num m-0 text-3xl leading-tight font-semibold text-ink">{formatInt(value)}</dd>
+      <dd className="num m-0 text-3xl leading-tight font-semibold text-ink">
+        <CountTo value={value} format={formatInt} />
+      </dd>
     </div>
   );
 }
@@ -85,7 +89,7 @@ function StatusDetail({ server, status, install, crash }: Omit<RowProps, 'host'>
       <div className="space-y-1">
         {install.percent === null ? null : (
           <div className="h-1.5 w-40 max-w-full overflow-hidden rounded-full bg-track" aria-hidden>
-            <div className="h-full bg-info" style={{ width: `${Math.max(2, Math.round(install.percent))}%` }} />
+            <div className="meter-fill h-full rounded-full bg-busy" style={{ transform: `translateX(${Math.max(2, Math.round(install.percent)) - 100}%)` }} />
           </div>
         )}
         <p className="num text-xs text-dim">
@@ -105,14 +109,14 @@ function StatusDetail({ server, status, install, crash }: Omit<RowProps, 'host'>
       </p>
     );
   }
-  if (status.state === 'preparing') return <p className="num text-xs text-info">{renderOptionalRef(status.messageRef, t, status.message) ?? t.overview.preparing}</p>;
+  if (status.state === 'preparing') return <p className="num text-xs text-busy">{renderOptionalRef(status.messageRef, t, status.message) ?? t.overview.preparing}</p>;
   if ((status.state === 'online' || status.state === 'starting') && status.startedAt !== null) {
     return <p className="num text-xs text-faint">{t.overview.runningFor(formatDuration(Date.now() - status.startedAt))}</p>;
   }
   return null;
 }
 
-function ServerCard({ server, status, install, crash, host, delay }: RowProps & { delay: number }): ReactNode {
+function ServerCard({ server, status, install, crash, host, style }: RowProps & { style: CSSProperties | undefined }): ReactNode {
   const { t } = useI18n();
   const { nameOf } = useGames();
   const actions = useServerActions(server.id);
@@ -122,11 +126,11 @@ function ServerCard({ server, status, install, crash, host, delay }: RowProps & 
   const online = status.state === 'online';
   const subtitle = GAME_UI[server.game].cardTitle?.(server, t) ?? nameOf(server.game);
   return (
-    <li data-testid="server-card" className="panel server-card flex min-w-0 flex-col gap-4 p-5" style={{ animationDelay: `${delay}ms` }}>
+    <li data-testid="server-card" className="panel server-card flex min-w-0 flex-col gap-4 p-5" style={style}>
       <Link
         to={serverPath(server.id)}
         {...preloadOnHover(() => preloadServer('overview', server.game))}
-        className="flex min-w-0 items-center gap-3 rounded-lg text-ink no-underline"
+        className="card-link flex min-w-0 items-center gap-3 rounded-lg text-ink no-underline"
       >
         <GameTile game={server.game} />
         <span className="min-w-0 flex-1">
@@ -139,7 +143,7 @@ function ServerCard({ server, status, install, crash, host, delay }: RowProps & 
         <ChevronRight aria-hidden className="size-4 shrink-0 text-faint" />
       </Link>
       <div data-testid="server-card-status" className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <StatusChip server={server} status={status} />
+        <StatusChip server={server} status={{ state: expectedState(status.state, actions.busy) }} />
         <StatusDetail server={server} status={status} install={install} crash={crash} />
       </div>
       <dl className="m-0 mt-auto grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
@@ -175,6 +179,10 @@ export function Overview(): ReactNode {
   const { nameOf } = useGames();
   const host = useLanHost();
   const servers = state.servers;
+  const load = useFirstLoad(servers !== null);
+  const light = usePointerLight();
+  const filters = useGlide<HTMLDivElement>();
+  const gameFilters = useGlide<HTMLDivElement>();
 
   useEffect(() => {
     document.title = t.overview.documentTitle;
@@ -189,6 +197,7 @@ export function Overview(): ReactNode {
     // a game without servers is not kept, or the filter would return with the next server of it
     const next = { ...choices, game, ...change } as Choices;
     setChoices(next);
+    load.end();
     writeChoices(KEY_CHOICES, next);
   };
 
@@ -255,13 +264,13 @@ export function Overview(): ReactNode {
         <>
           {listError === null ? null : <Notice tone="warn">{t.overview.listStale(listError)}</Notice>}
           <dl className="m-0 flex flex-wrap gap-3 sm:gap-4">
-            <Metric label={t.overview.metrics.servers} value={servers.length} delay={0} />
-            <Metric label={t.overview.metrics.running} value={running} delay={30} />
-            <Metric label={t.overview.metrics.players} value={players} delay={60} />
+            <Metric label={t.overview.metrics.servers} value={servers.length} style={staggered(load.first, 0)} />
+            <Metric label={t.overview.metrics.running} value={running} style={staggered(load.first, 1)} />
+            <Metric label={t.overview.metrics.players} value={players} style={staggered(load.first, 2)} />
           </dl>
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <div role="group" aria-label={t.overview.filters.label} className="tabs">
+            <div ref={filters} role="group" aria-label={t.overview.filters.label} className="tabs">
               {FILTERS.map((key) => (
                 <button key={key} type="button" aria-pressed={filter === key} onClick={() => choose({ filter: key })} className="tab">
                   {t.overview.filters[key]}
@@ -282,7 +291,7 @@ export function Overview(): ReactNode {
           </div>
 
           {games.length < 2 ? null : (
-            <div role="group" aria-label={t.overview.gameFilter} className="tabs tabs-soft flex-wrap">
+            <div ref={gameFilters} role="group" aria-label={t.overview.gameFilter} className="tabs tabs-soft flex-wrap">
               {(['all', ...games] as const).map((key) => (
                 <button key={key} type="button" aria-pressed={game === key} onClick={() => choose({ game: key })} className="tab">
                   {key === 'all' ? t.overview.allGames : nameOf(key)}
@@ -300,9 +309,9 @@ export function Overview(): ReactNode {
               </Button>
             </div>
           ) : (
-            <ul aria-label={t.overview.serversLabel} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4 p-0">
+            <ul aria-label={t.overview.serversLabel} onAnimationEnd={load.onAnimationEnd} onPointerMove={light} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4 p-0">
               {shown.map((server, index) => (
-                <ServerCard key={server.id} server={server} status={statusFor(server)} install={state.installs[server.id]} crash={state.crashes[server.id]} host={host} delay={Math.min(index, 8) * 25} />
+                <ServerCard key={server.id} server={server} status={statusFor(server)} install={state.installs[server.id]} crash={state.crashes[server.id]} host={host} style={staggered(load.first, index)} />
               ))}
             </ul>
           )}

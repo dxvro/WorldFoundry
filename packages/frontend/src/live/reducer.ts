@@ -107,6 +107,8 @@ export const initialLiveState = (): LiveState => ({
 export type LiveAction =
   | { type: 'connection'; connection: ConnectionState }
   | { type: 'servers'; servers: ServerView[] }
+  // what the API answered to a start or a stop; an event may still follow, or be lost with the connection
+  | { type: 'status-answer'; serverId: string; status: RuntimeStatus }
   | { type: 'message'; message: EventsServerMessage }
   | { type: 'restart-needed'; serverId: string; needed: boolean }
   | { type: 'install-log'; serverId: string; lines: InstallLogLine[] }
@@ -223,6 +225,11 @@ export function liveReducer(state: LiveState, action: LiveAction): LiveState {
       return { ...state, connection: action.connection };
     case 'servers':
       return { ...state, servers: action.servers };
+    case 'status-answer':
+      // before the first snapshot the list is what counts, and the next one that is read must be able to replace this
+      return state.snapshotSeen
+        ? reduceEvent(state, { type: 'server.status', serverId: action.serverId, status: action.status })
+        : { ...state, servers: patchServer(state.servers, action.serverId, { status: action.status }) };
     case 'update':
       return { ...state, update: action.update };
     case 'install-log': {

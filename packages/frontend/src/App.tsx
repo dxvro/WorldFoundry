@@ -2,6 +2,7 @@ import { lazy, useEffect, type ReactNode } from 'react';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import { AppShell } from './components/AppShell';
 import { LazyBoundary } from './components/ErrorBoundary';
+import { Enter } from './components/motion';
 import { Button, EmptyState, ErrorNotice, LoadingBlock } from './components/ui';
 import { I18nProvider, useI18n } from './i18n';
 import { LiveProvider } from './live/LiveProvider';
@@ -25,10 +26,14 @@ const InvitePage = lazy(() => import('./pages/Invite').then((module) => ({ defau
 const UsagePage = lazy(() => import('./pages/Usage').then((module) => ({ default: module.UsagePage })));
 
 function Routes(): ReactNode {
-  const { visit } = useRouter();
+  const { visit, route } = useRouter();
+  // the tabs of a page come in by themselves
+  const page = route.name === 'server' ? `server:${route.id}` : route.name === 'new-game' ? `new-game:${route.game}` : route.name;
   return (
     <LazyBoundary resetKey={visit}>
-      <Route />
+      <Enter id={page}>
+        <Route />
+      </Enter>
     </LazyBoundary>
   );
 }

@@ -11,6 +11,9 @@ interface LiveContextValue {
   listError: string | null;
   statusFor: (server: ServerView) => RuntimeStatus;
   refresh: () => Promise<void>;
+  // Call it before a start or a stop is sent, and the function it returns with the status of the answer. That status is
+  // taken over unless the live events told something about the server in the meantime.
+  awaitStatus: (serverId: string) => (status: RuntimeStatus) => void;
   setRestartNeeded: (serverId: string, needed: boolean) => void;
   // takes over an answer of the update API (the events deliver later changes)
   setUpdate: (update: SystemUpdateState) => void;
@@ -40,6 +43,8 @@ export function LiveProvider({ children }: { children: ReactNode }): ReactNode {
   const updateAbortRef = useRef<AbortController | null>(null);
   const refetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const updateEvents = useRef(0);
+  // how often the events told the state of a server; '' counts the snapshots, which tell that of all
+  const statusEvents = useRef(new Map<string, number>());
   const flushLogsRef = useRef<(serverId: string) => void>(() => undefined);
 
   const refreshUpdate = useCallback(async (): Promise<void> => {
@@ -130,6 +135,8 @@ export function LiveProvider({ children }: { children: ReactNode }): ReactNode {
         const serverId = serverIdOf(message);
         if (serverId !== null) flushServerLogs(serverId);
         if (message.type === 'update.state') updateEvents.current += 1;
+        const told = message.type === 'snapshot' ? '' : message.type === 'server.status' || (message.type === 'server.changed' && message.reason === 'deleted') ? message.serverId : null;
+        if (told !== null) statusEvents.current.set(told, (statusEvents.current.get(told) ?? 0) + 1);
         dispatch({ type: 'message', message });
         if (needsRefetch(message)) scheduleRefetch();
       },
@@ -154,6 +161,13 @@ export function LiveProvider({ children }: { children: ReactNode }): ReactNode {
     };
   }, [refresh, refreshUpdate, checkSession]);
 
+  const awaitStatus = useCallback((serverId: string) => {
+    const seen = (): string => `${statusEvents.current.get('') ?? 0}|${statusEvents.current.get(serverId) ?? 0}`;
+    const before = seen();
+    return (status: RuntimeStatus): void => {
+      if (seen() === before) dispatch({ type: 'status-answer', serverId, status });
+    };
+  }, []);
   const setRestartNeeded = useCallback((serverId: string, needed: boolean) => dispatch({ type: 'restart-needed', serverId, needed }), []);
   const loadInstallLog = useCallback(async (serverId: string): Promise<{ truncated: boolean }> => {
     const view = await serversApi.installLog(serverId, 500);
@@ -164,8 +178,8 @@ export function LiveProvider({ children }: { children: ReactNode }): ReactNode {
   const setUpdate = useCallback((update: SystemUpdateState) => dispatch({ type: 'update', update }), []);
   const statusFor = useCallback((server: ServerView) => statusOf(state, server), [state]);
   const value = useMemo<LiveContextValue>(
-    () => ({ state, listError, statusFor, refresh, setRestartNeeded, setUpdate, loadInstallLog }),
-    [state, listError, statusFor, refresh, setRestartNeeded, setUpdate, loadInstallLog],
+    () => ({ state, listError, statusFor, refresh, awaitStatus, setRestartNeeded, setUpdate, loadInstallLog }),
+    [state, listError, statusFor, refresh, awaitStatus, setRestartNeeded, setUpdate, loadInstallLog],
   );
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }

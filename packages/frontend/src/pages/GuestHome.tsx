@@ -1,48 +1,58 @@
 import { LogOut, Play, RotateCw, Server, Square } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { OwnPasswordSection } from '../components/OwnPasswordSection';
 import { BrandMark } from '../components/Brand';
 import { CopyButton } from '../components/CopyButton';
 import { Disclaimer } from '../components/Disclaimer';
-import { stateLabel } from '../components/status';
+import { staggered, useFirstLoad } from '../components/motion';
+import { StatusLed, expectedState, stateLabel } from '../components/status';
 import { Button, EmptyState, ErrorNotice, LoadingBlock } from '../components/ui';
 import { useI18n } from '../i18n';
 import { authApi, serversApi } from '../lib/endpoints';
 import { formatJoinAddress, useLanHost } from '../lib/lan';
-import type { GuestServerView } from '../lib/types';
+import type { GuestServerView, ServerState } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
 import { useVisibleInterval } from '../lib/useVisibleInterval';
 
 const REFRESH_MS = 5000;
 
-function GuestServer({ server, host, onChanged }: { server: GuestServerView; host: string | null; onChanged: () => void }): ReactNode {
+function GuestServer({ server, host, onChanged, style }: { server: GuestServerView; host: string | null; onChanged: () => void; style: CSSProperties | undefined }): ReactNode {
   const { t } = useI18n();
   const g = t.guest;
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'start' | 'stop' | 'restart' | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const act = async (action: (id: string) => Promise<unknown>): Promise<void> => {
-    setBusy(true);
+  // The state the last answer told. It counts as long as the list is still the one from before the request, and for a
+  // request that fails after it as well.
+  const [answer, setAnswer] = useState<{ state: ServerState; before: GuestServerView } | null>(null);
+  const act = async (name: 'start' | 'stop' | 'restart'): Promise<void> => {
+    setBusy(name);
     setError(null);
     try {
-      await action(server.id);
+      const { status } = await serversApi[name](server.id);
+      setAnswer({ state: status.state, before: server });
     } catch (cause) {
       setError(cause);
     } finally {
-      setBusy(false);
+      setBusy(null);
       onChanged();
     }
   };
-  const running = server.state === 'online' || server.state === 'starting' || server.state === 'preparing';
+  const known = answer?.before === server ? answer.state : server.state;
+  const running = known === 'online' || known === 'starting' || known === 'preparing';
+  const state = expectedState(known, busy);
   const address = host === null ? null : formatJoinAddress(host, server.port);
   return (
-    <li className="panel space-y-3 p-4">
+    <li className="panel space-y-3 p-4" style={style}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="truncate text-base">{server.name}</h2>
-          <p className="text-sm text-dim">
-            {server.gameName} · {server.installed ? stateLabel(server.state) : g.notInstalled}
-            {server.state === 'online' ? ` · ${g.players(server.players)}` : ''}
+          <p className="flex items-center gap-2 text-sm text-dim">
+            {server.installed ? <StatusLed server={{ installState: 'installed' }} status={{ state }} /> : null}
+            <span className="min-w-0">
+              {server.gameName} · {server.installed ? stateLabel(state) : g.notInstalled}
+              {state === 'online' ? ` · ${g.players(server.players)}` : ''}
+            </span>
           </p>
           <div className="num flex flex-wrap items-center gap-1 text-sm text-faint">
             <span className="select-all">{address === null ? t.overview.portLabel(server.port) : g.address(address)}</span>
@@ -53,15 +63,15 @@ function GuestServer({ server, host, onChanged }: { server: GuestServerView; hos
           <div className="flex flex-wrap gap-2">
             {running ? (
               <>
-                <Button size="sm" icon={Square} loading={busy} disabled={server.state === 'stopping'} onClick={() => void act(serversApi.stop)}>
+                <Button size="sm" icon={Square} loading={busy === 'stop'} disabled={busy !== null} onClick={() => void act('stop')}>
                   {g.stop}
                 </Button>
-                <Button size="sm" icon={RotateCw} disabled={busy || server.state !== 'online'} onClick={() => void act(serversApi.restart)}>
+                <Button size="sm" icon={RotateCw} loading={busy === 'restart'} disabled={busy !== null || known !== 'online'} onClick={() => void act('restart')}>
                   {g.restart}
                 </Button>
               </>
             ) : (
-              <Button size="sm" icon={Play} loading={busy} disabled={server.state === 'stopping'} onClick={() => void act(serversApi.start)}>
+              <Button size="sm" icon={Play} loading={busy === 'start'} disabled={busy !== null || known === 'stopping'} onClick={() => void act('start')}>
                 {g.start}
               </Button>
             )}
@@ -86,6 +96,7 @@ export function GuestHome(): ReactNode {
   useVisibleInterval(servers.reload, REFRESH_MS);
 
   const list = servers.data?.servers;
+  const load = useFirstLoad(list !== undefined);
   return (
     <div className="mx-auto max-w-2xl space-y-5 px-4 py-6">
       <header className="flex items-center justify-between gap-3">
@@ -110,9 +121,9 @@ export function GuestHome(): ReactNode {
       ) : list.length === 0 ? (
         <EmptyState icon={Server} title={g.empty} />
       ) : (
-        <ul className="space-y-3">
-          {list.map((server) => (
-            <GuestServer key={server.id} server={server} host={host} onChanged={servers.reload} />
+        <ul className="space-y-3" onAnimationEnd={load.onAnimationEnd}>
+          {list.map((server, index) => (
+            <GuestServer key={server.id} server={server} host={host} onChanged={servers.reload} style={staggered(load.first, index)} />
           ))}
         </ul>
       )}

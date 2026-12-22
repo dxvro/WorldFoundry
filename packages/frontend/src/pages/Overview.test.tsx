@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import type { RuntimeStatus, ServerView } from '../lib/types';
 import { FakeSocket } from '../test/fakes';
-import { baseRoutes, mockApi, serverFixture, type MockApi } from '../test/mockApi';
+import { baseRoutes, json, mockApi, serverFixture, type MockApi } from '../test/mockApi';
 
 const base = serverFixture() as unknown as ServerView;
 const status = (change: Partial<RuntimeStatus>): RuntimeStatus => ({ ...base.status, ...change });
@@ -121,5 +121,75 @@ describe('stopping all servers', () => {
     expect(screen.queryByRole('button', { name: 'Stop all running' })).toBeNull();
     // one game: nothing to choose from
     expect(screen.queryByRole('group', { name: 'Filter by game' })).toBeNull();
+  });
+});
+
+describe('the light of a card after a click', () => {
+  const led = (): string => ['led-run', 'led-boot', 'text-idle', 'text-bad'].find((name) => screen.getByTestId('server-card').querySelector('.led')?.classList.contains(name)) ?? '';
+  const event = (state: RuntimeStatus['state']): void => act(() => FakeSocket.last.receive({ type: 'server.status', serverId: 'a', status: status({ state }) }));
+
+  // the answer to the request comes when the test says so
+  async function clicked(name: string, state: RuntimeStatus['state'], socket = true): Promise<(code: number, body: unknown) => Promise<void>> {
+    setup([serverFixture({ id: 'a', name: 'Alpha', status: status({ state }) })]);
+    const mocked = globalThis.fetch;
+    let answer!: (response: Response) => void;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'POST'
+        ? new Promise<Response>((resolve) => {
+            answer = resolve;
+          })
+        : mocked(input, init),
+    );
+    render(<App />);
+    const card = await screen.findByTestId('server-card');
+    if (socket) {
+      act(() => {
+        FakeSocket.last.open();
+        FakeSocket.last.receive({ type: 'snapshot', serverTime: 1, servers: [{ serverId: 'a', status: status({ state }) }] });
+      });
+    }
+    fireEvent.click(within(card).getByRole('button', { name }));
+    await waitFor(() => expect(answer).toBeDefined());
+    return (code, body) =>
+      act(async () => {
+        answer(json(code, body));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+  }
+
+  it.each([true, false])('is yellow at once and stays so with the answer, also when no event ever comes (socket: %s)', async (socket) => {
+    const answer = await clicked('Start', 'offline', socket);
+    expect(led()).toBe('led-boot');
+    await answer(200, { status: status({ state: 'starting' }), warnings: [], warningRefs: [] });
+    expect(led()).toBe('led-boot');
+    expect(screen.getByTestId('server-card-status')).toHaveTextContent('Starting');
+  });
+
+  it('follows an event that comes after the answer', async () => {
+    const answer = await clicked('Start', 'offline');
+    await answer(200, { status: status({ state: 'starting' }), warnings: [], warningRefs: [] });
+    event('online');
+    expect(led()).toBe('led-run');
+  });
+
+  it('goes back when the request fails', async () => {
+    const answer = await clicked('Start', 'offline');
+    await answer(500, { error: { code: 'INTERNAL', message: 'It did not start.' } });
+    expect(led()).toBe('text-idle');
+  });
+
+  it('does not let a late answer replace a newer event', async () => {
+    const answer = await clicked('Start', 'offline');
+    event('starting');
+    event('online');
+    await answer(200, { status: status({ state: 'starting' }), warnings: [], warningRefs: [] });
+    expect(led()).toBe('led-run');
+  });
+
+  it('does not let a late answer replace a newer snapshot', async () => {
+    const answer = await clicked('Start', 'offline');
+    act(() => FakeSocket.last.receive({ type: 'snapshot', serverTime: 2, servers: [{ serverId: 'a', status: status({ state: 'online' }) }] }));
+    await answer(200, { status: status({ state: 'starting' }), warnings: [], warningRefs: [] });
+    expect(led()).toBe('led-run');
   });
 });

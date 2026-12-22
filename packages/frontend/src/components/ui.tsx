@@ -2,6 +2,7 @@ import { AlertTriangle, CheckCircle2, Info, Loader2, OctagonAlert, type LucideIc
 import { useId, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { ApiError } from '../lib/api';
 import { errorMessage, useI18n } from '../i18n';
+import { IconSwap } from './motion';
 
 export const cx = (...parts: Array<string | false | null | undefined>): string => parts.filter(Boolean).join(' ');
 
@@ -37,7 +38,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, loading
       {...(iconOnly && typeof children === 'string' ? { 'aria-label': children, title: children } : {})}
       {...rest}
     >
-      {loading ? <Spinner /> : Icon === undefined ? null : <Icon aria-hidden className="size-4 shrink-0" />}
+      {loading || Icon !== undefined ? <IconSwap id={loading ? 'loading' : 'icon'}>{loading || Icon === undefined ? <Spinner /> : <Icon aria-hidden className="size-4 shrink-0" />}</IconSwap> : null}
       {iconOnly ? null : children}
     </button>
   );
@@ -63,8 +64,8 @@ interface NoticeProps {
 export function Notice({ tone = 'info', title, children, action, className }: NoticeProps): ReactNode {
   const { icon: Icon, box, tint } = TONES[tone];
   return (
-    <div role={tone === 'error' ? 'alert' : 'status'} className={cx('flex gap-3 rounded-lg p-3.5', box, className)}>
-      <Icon aria-hidden className={cx('mt-0.5 size-4 shrink-0', tint)} />
+    <div role={tone === 'error' ? 'alert' : 'status'} className={cx('notice flex gap-3 rounded-lg p-3.5', box, className)}>
+      <Icon aria-hidden className={cx('mt-0.5 size-4 shrink-0', tint, tone === 'success' && 'pop-check')} />
       <div className="min-w-0 flex-1 space-y-1">
         {title === undefined ? null : <p className="font-medium text-ink">{title}</p>}
         {children === undefined ? null : <div className="text-dim">{children}</div>}
@@ -213,12 +214,12 @@ export function Switch({ checked, onChange, labelledBy, label, disabled = false,
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cx(
-        'relative h-8 w-14 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50',
+        'switch relative h-8 w-14 shrink-0 cursor-pointer rounded-full border transition-colors duration-(--dur-base) disabled:cursor-not-allowed disabled:opacity-50',
         checked ? 'border-accent bg-accent' : 'border-line-strong bg-(--glass-well)',
         className,
       )}
     >
-      <span aria-hidden className={cx('absolute top-0.5 left-0.5 size-6.5 rounded-full transition-transform duration-200 ease-(--ease)', checked ? 'translate-x-6 bg-on-accent' : 'translate-x-0 bg-line-strong')} />
+      <span aria-hidden className={cx('switch-knob absolute top-0.5 left-0.5 size-6.5 rounded-full', checked ? 'translate-x-6 bg-on-accent' : 'translate-x-0 bg-line-strong')} />
     </button>
   );
 }
@@ -254,7 +255,7 @@ export function ProgressBar({ percent, label }: { percent: number | null; label:
       {percent === null ? (
         <span className="absolute inset-y-0 left-0 w-1/3 animate-slide rounded-full bg-accent" />
       ) : (
-        <span className="absolute inset-0 rounded-full bg-accent transition-transform duration-200" style={{ transform: `translateX(${Math.min(100, Math.max(0, percent)) - 100}%)` }} />
+        <span className="absolute inset-0 rounded-full bg-accent transition-transform duration-(--dur-slow) ease-(--ease)" style={{ transform: `translateX(${Math.min(100, Math.max(0, percent)) - 100}%)` }} />
       )}
     </div>
   );

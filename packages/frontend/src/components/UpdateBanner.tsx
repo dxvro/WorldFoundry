@@ -22,7 +22,7 @@ export function UpdateBanner(): ReactNode {
 
   if (kind === 'running') {
     return (
-      <div role="status" className="mx-3 mt-2 rounded-2xl bg-hover px-4 py-3">
+      <div role="status" className="notice mx-3 mt-2 rounded-2xl bg-hover px-4 py-3">
         <UpdateProgress state={update} actions={actions} compact />
         <Link to="/system" className="text-sm">
           {t.update.details}
@@ -34,7 +34,7 @@ export function UpdateBanner(): ReactNode {
     const ok = kind === 'done';
     const Icon = ok ? CheckCircle2 : OctagonAlert;
     return (
-      <div role={ok ? 'status' : 'alert'} className={`flex flex-wrap items-center gap-3 mx-3 mt-2 rounded-2xl px-4 py-3 ${ok ? 'bg-hover' : 'tint-bad'}`}>
+      <div role={ok ? 'status' : 'alert'} className={`notice flex flex-wrap items-center gap-3 mx-3 mt-2 rounded-2xl px-4 py-3 ${ok ? 'bg-hover' : 'tint-bad'}`}>
         <Icon aria-hidden className={`size-4 shrink-0 ${ok ? 'text-ok' : 'text-bad'}`} />
         <p className="min-w-0 flex-1 text-sm">{ok ? t.update.updatedTo(update.currentVersion) : t.update.failedWith(renderOptionalRef(update.errorRef, t, update.error) ?? t.update.unknownReason)}</p>
         <Button size="sm" variant="ghost" loading={actions.busy} onClick={() => void actions.dismiss()}>
@@ -48,7 +48,7 @@ export function UpdateBanner(): ReactNode {
   if (latest === null) return null;
   const releaseLink = safeHref(latest.htmlUrl);
   return (
-    <div role="status" className="mx-3 mt-2 rounded-2xl bg-hover px-4 py-3">
+    <div role="status" className="notice mx-3 mt-2 rounded-2xl bg-hover px-4 py-3">
       <div className="flex flex-wrap items-center gap-3">
         <Download aria-hidden className="size-4 shrink-0 text-dim" />
         <p className="min-w-0 flex-1 text-sm">

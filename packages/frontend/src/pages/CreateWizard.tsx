@@ -13,6 +13,7 @@ import { systemApi, serversApi } from '../lib/endpoints';
 import { formatMb } from '../lib/format';
 import { estimateRequiredJava } from '../lib/java';
 import { defaultRam, exactBounds, isRamTight, ramBounds, withMax, withMin } from '../lib/ram';
+import { useGlide } from '../lib/motion';
 import { Link, serverPath, useRouter } from '../lib/router';
 import type { Loader, LoaderInfo, ServerView } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
@@ -20,8 +21,9 @@ import { NAME_MAX, buildRequest, firstInvalidStep, modpackRam, nextFreePort, ste
 
 function StepIndicator({ steps, current, reached }: { steps: readonly WizardStep[]; current: WizardStep; reached: number }): ReactNode {
   const { t } = useI18n();
+  const glide = useGlide<HTMLOListElement>();
   return (
-    <ol className="flex flex-wrap gap-x-2 gap-y-1" aria-label={t.wizard.stepsLabel}>
+    <ol ref={glide} className="glide flex flex-wrap gap-x-2 gap-y-1" aria-label={t.wizard.stepsLabel}>
       {steps.map((step, index) => {
         const active = step === current;
         const done = index < reached && !active;

@@ -8,6 +8,7 @@ import { useI18n } from '../i18n';
 import { systemApi } from '../lib/endpoints';
 import { formatBytes } from '../lib/format';
 import { Link, SCROLL_ID, parseRoute, SYSTEM_TABS, serverPath, systemPath, useRouter } from '../lib/router';
+import { leaving, useGlide } from '../lib/motion';
 import { readFlag, writeFlag } from '../lib/storage';
 import { useTheme } from '../lib/theme';
 import type { DiskInfo } from '../lib/types';
@@ -19,6 +20,7 @@ import { preloadOnHover, preloadServer } from '../pages/preload';
 import { BrandMark } from './Brand';
 import { Dialog } from './Dialog';
 import { Disclaimer } from './Disclaimer';
+import { IconSwap } from './motion';
 import { StatusLed, displayState } from './status';
 import { UpdateBanner } from './UpdateBanner';
 import { ProgressBar, cx } from './ui';
@@ -240,7 +242,7 @@ function ShellSearch({ open, onOpen, onClose }: { open: boolean; onOpen: () => v
           </kbd>
         ) : null}
         {showResults ? (
-          <ul id={listId} role="listbox" aria-label={t.shell.searchResults} className="menu-pop glass-float absolute inset-x-0 top-full z-40 mt-2 max-h-80 overflow-y-auto rounded-xl p-1.5">
+          <ul ref={leaving} id={listId} role="listbox" aria-label={t.shell.searchResults} className="menu-pop glass-float absolute inset-x-0 top-full z-40 mt-2 max-h-80 overflow-y-auto rounded-xl p-1.5">
             {results.length === 0 ? (
               <li className="p-2 text-sm text-faint">{t.shell.searchNoResults}</li>
             ) : (
@@ -297,6 +299,7 @@ function NotificationBell({ items }: { items: Attention[] }): ReactNode {
       </button>
       {open ? (
         <div
+          ref={leaving}
           id={panelId}
           className="menu-pop glass-float absolute inset-x-3 top-full z-40 mt-2 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-xl p-1.5 sm:inset-x-auto sm:right-0 sm:w-72"
         >
@@ -313,7 +316,7 @@ function NotificationBell({ items }: { items: Attention[] }): ReactNode {
                       const target = parseRoute(item.to);
                       if (target.name === 'server' && item.server !== undefined) preloadServer(target.tab, item.server.game);
                     })}
-                    className="flex items-start gap-2 rounded-md p-2 text-sm font-medium text-dim no-underline hover:bg-hover hover:text-ink"
+                    className="flex items-start gap-2 press rounded-md p-2 text-sm font-medium text-dim no-underline hover:bg-hover hover:text-ink"
                   >
                     <span aria-hidden className={cx('led mt-1.5', item.tone === 'bad' ? 'text-bad' : 'text-ink')} data-shape={item.tone === 'bad' ? 'diamond' : undefined} />
                     <span className="min-w-0">{item.text}</span>
@@ -333,7 +336,7 @@ function ConnectionBanner(): ReactNode {
   const { t } = useI18n();
   if (state.connection === 'open') return null;
   return (
-    <div role="alert" className="flex items-center gap-2 mx-3 mt-2 rounded-2xl tint-warn px-4 py-2 text-warn">
+    <div role="alert" className="notice flex items-center gap-2 mx-3 mt-2 rounded-2xl tint-warn px-4 py-2 text-warn">
       <WifiOff aria-hidden className="size-4 shrink-0" />
       <p className="text-sm">{state.connection === 'connecting' ? t.shell.connecting : t.shell.connectionLost}</p>
     </div>
@@ -478,6 +481,7 @@ function Sidebar({ attention }: { attention: number }): ReactNode {
   const onServer = route.name === 'server';
   const list = useRef<HTMLDivElement | null>(null);
   const edges = useScrollEdges(list);
+  const glide = useGlide<HTMLElement>();
   const serverId = route.name === 'server' ? route.id : null;
   const serverCount = state.servers?.length ?? 0;
 
@@ -495,7 +499,7 @@ function Sidebar({ attention }: { attention: number }): ReactNode {
   return (
     <div className="flex min-h-0 flex-1 flex-col short:overflow-y-auto">
       <div ref={list} data-above={edges.above} data-below={edges.below} className="scroll-fade min-h-0 flex-1 overflow-y-auto p-2.5 short:flex-none short:overflow-visible">
-        <nav aria-label={t.shell.mainNavigation} className="flex flex-col gap-0.5">
+        <nav ref={glide} aria-label={t.shell.mainNavigation} className="glide flex flex-col gap-0.5">
           <Link to="/" className="nav-link" aria-current={route.name === 'overview' ? 'page' : undefined}>
             <LayoutGrid aria-hidden className="size-4 shrink-0" />
             {t.shell.overview}
@@ -540,10 +544,10 @@ function Sidebar({ attention }: { attention: number }): ReactNode {
                   <span className="sr-only">{t.shell.needAttention(attention)}</span>
                 </span>
               )}
-              <ChevronDown aria-hidden className={cx('size-4 transition-transform', serversOpen && 'rotate-180')} />
+              <ChevronDown aria-hidden className={cx('size-4 transition-transform duration-(--dur-base) ease-(--ease)', serversOpen && 'rotate-180')} />
             </span>
           </button>
-          <div id={subId} hidden={!serversOpen} className="py-1 pl-3">
+          <div id={subId} hidden={!serversOpen} className="fold py-1 pl-3">
             <ServerList />
           </div>
         </nav>
@@ -564,7 +568,7 @@ function Sidebar({ attention }: { attention: number }): ReactNode {
           <summary className="nav-link list-none text-xs [&::-webkit-details-marker]:hidden">
             <Scale aria-hidden className="size-4 shrink-0" />
             <span className="min-w-0 flex-1 leading-snug">{t.common.disclaimerShort}</span>
-            <ChevronDown aria-hidden className="size-4 shrink-0 rotate-180 transition-transform group-open:rotate-0" />
+            <ChevronDown aria-hidden className="size-4 shrink-0 rotate-180 transition-transform duration-(--dur-base) ease-(--ease) group-open:rotate-0" />
           </summary>
           <Disclaimer className="px-2.5 pt-1 pb-1.5" />
         </details>
@@ -625,7 +629,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
           ) : null}
           <div className="flex items-center gap-0.5">
             <button type="button" className="icon-btn" aria-label={theme === 'dark' ? t.shell.themeToLight : t.shell.themeToDark} onClick={toggleTheme}>
-              {theme === 'dark' ? <Sun aria-hidden className="size-4" /> : <Moon aria-hidden className="size-4" />}
+              <IconSwap id={theme}>{theme === 'dark' ? <Sun aria-hidden className="size-4" /> : <Moon aria-hidden className="size-4" />}</IconSwap>
             </button>
             <NotificationBell items={attention.items} />
           </div>
@@ -647,7 +651,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
       </header>
 
       <div className="flex h-full min-w-0">
-        {!isDesktop && mobileOpen ? <button type="button" aria-label={t.shell.closeMenu} className="fixed inset-0 z-10 cursor-default border-0 bg-(--glass-scrim)" onClick={() => setMobileOpen(false)} /> : null}
+        {!isDesktop && mobileOpen ? <button type="button" aria-label={t.shell.closeMenu} className="scrim fixed inset-0 z-10 cursor-default border-0 bg-(--glass-scrim)" onClick={() => setMobileOpen(false)} /> : null}
         <aside
           id={SIDEBAR_ID}
           inert={!sidebarShown}
@@ -655,7 +659,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
             'glass-bar w-64 flex-col rounded-2xl',
             isDesktop
               ? cx('z-10 mt-18 mb-2 ml-2 shrink-0', collapsed ? 'hidden' : 'flex')
-              : cx('glass-bar-over fixed bottom-2 left-2 top-18 z-20 flex max-w-[85vw] transition-transform duration-200 motion-reduce:transition-none', mobileOpen ? 'translate-x-0' : '-translate-x-[110%]'),
+              : cx('glass-bar-over fixed bottom-2 left-2 top-18 z-20 flex max-w-[85vw] transition-transform duration-(--dur-move) ease-(--ease) motion-reduce:transition-none', mobileOpen ? 'translate-x-0' : '-translate-x-[110%]'),
           )}
         >
           {/* collapsed beside the content there is nothing to show; off screen on a phone it stays, so it can slide in */}

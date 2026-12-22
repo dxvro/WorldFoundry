@@ -4,6 +4,7 @@ import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice } from '../../com
 import { useI18n } from '../../i18n';
 import { logsApi } from '../../lib/endpoints';
 import { formatBytes, formatDateTime } from '../../lib/format';
+import { useGlide } from '../../lib/motion';
 import { findMatches, stepMatch, type Matches } from '../../lib/textSearch';
 import type { LogFileInfo } from '../../lib/types';
 import { useQuery } from '../../lib/useQuery';
@@ -116,6 +117,7 @@ export function LogFiles({ serverId, initial }: { serverId: string; initial: str
   const l = t.console.files;
   const files = useQuery((signal) => logsApi.list(serverId, signal), [serverId]);
   const [kind, setKind] = useState<Kind>('all');
+  const glide = useGlide<HTMLUListElement>();
   const [selected, setSelected] = useState<string | null>(initial);
   useEffect(() => {
     if (initial !== null) setSelected(initial);
@@ -141,7 +143,7 @@ export function LogFiles({ serverId, initial }: { serverId: string; initial: str
         </div>
         {files.error === null ? null : <ErrorNotice error={files.error} />}
         {shown.length === 0 ? <p className="hint">{l.noneOfKind}</p> : null}
-        <ul aria-label={l.list} className="max-h-[60dvh] space-y-1 overflow-y-auto">
+        <ul ref={glide} aria-label={l.list} className="glide max-h-[60dvh] space-y-1 overflow-y-auto">
           {shown.map((file) => (
             <li key={file.id}>
               <button

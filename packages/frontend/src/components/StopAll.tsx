@@ -23,7 +23,7 @@ interface Progress {
 export function StopAll({ servers, filtered }: { servers: readonly ServerView[]; filtered: boolean }): ReactNode {
   const { t } = useI18n();
   const s = t.overview.stopAll;
-  const { statusFor } = useLive();
+  const { statusFor, awaitStatus } = useLive();
   const latest = useRef(statusFor);
   latest.current = statusFor;
   const [open, setOpen] = useState(false);
@@ -42,7 +42,8 @@ export function StopAll({ servers, filtered }: { servers: readonly ServerView[];
         // stopped by someone else, or crashed, while it waited for its turn
         if (canStop(latest.current(current).state)) {
           try {
-            await serversApi.stop(current.id);
+            const settle = awaitStatus(current.id);
+            settle((await serversApi.stop(current.id)).status);
           } catch (error) {
             if (!(error instanceof ApiError && error.code === 'SERVER_NOT_RUNNING')) setFailed((before) => [...before, { id: current.id, name: current.name, error }]);
           }

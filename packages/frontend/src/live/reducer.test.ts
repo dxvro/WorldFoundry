@@ -28,6 +28,20 @@ describe('liveReducer', () => {
     expect(state.statuses['a']).toMatchObject({ state: 'online', cpuPercent: 12.5, rssBytes: 1000 });
   });
 
+  it('takes over what a start or a stop was answered, like an event after the snapshot and in the list before it', () => {
+    const a = server('a');
+    const answer: LiveAction = { type: 'status-answer', serverId: 'a', status: status({ state: 'starting' }) };
+    const early = apply(initialLiveState(), { type: 'servers', servers: [a] }, answer);
+    expect(statusOf(early, early.servers?.[0] as ServerView).state).toBe('starting');
+    // without a socket the list that is read next is newer
+    const read = apply(early, { type: 'servers', servers: [server('a', { status: status({ state: 'online' }) })] });
+    expect(statusOf(read, read.servers?.[0] as ServerView).state).toBe('online');
+
+    const late = apply(initialLiveState(), message({ type: 'snapshot', serverTime: 1, servers: [] }), { type: 'restart-needed', serverId: 'a', needed: true }, answer);
+    expect(statusOf(late, a).state).toBe('starting');
+    expect(late.restartNeeded['a']).toBeUndefined();
+  });
+
   it('ignores metrics for servers it has no status for', () => {
     const state = apply(initialLiveState(), message({ type: 'server.metrics', serverId: 'zzz', cpuPercent: 1, rssBytes: 1 }));
     expect(state.statuses).toEqual({});

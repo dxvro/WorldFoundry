@@ -8,10 +8,12 @@ import { installMajorFor } from '../lib/java';
 import { serverPath, Link } from '../lib/router';
 import type { RuntimeStatus, ServerView } from '../lib/types';
 import { useAuth } from '../auth/AuthProvider';
+import { useLive } from '../live/LiveProvider';
 import { CloneServerDialog } from './CloneServerDialog';
 import { Dialog } from './Dialog';
 import { MoreMenu, type MoreMenuItem } from './MoreMenu';
 import { JavaProgress } from './JavaProgress';
+import { useChanged } from './motion';
 import { Button, ErrorNotice, Notice } from './ui';
 
 export type ServerAction = 'start' | 'stop' | 'restart' | 'kill';
@@ -31,6 +33,7 @@ export interface ActionState {
 }
 
 export function useServerActions(serverId: string): ActionState {
+  const { awaitStatus } = useLive();
   const [busy, setBusy] = useState<ServerAction | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [warnings, setWarnings] = useState<ActionWarning[]>([]);
@@ -40,8 +43,10 @@ export function useServerActions(serverId: string): ActionState {
       setBusy(action);
       setError(null);
       setWarnings([]);
+      const settle = awaitStatus(serverId);
       try {
         const result: Awaited<ReturnType<(typeof serversApi)[ServerAction]>> = await serversApi[action](serverId);
+        settle(result.status);
         if (!('warnings' in result)) {
           setWarnings([]);
         } else {
@@ -54,7 +59,7 @@ export function useServerActions(serverId: string): ActionState {
         setBusy(null);
       }
     },
-    [serverId],
+    [serverId, awaitStatus],
   );
   const clear = useCallback(() => {
     setError(null);
@@ -84,23 +89,25 @@ export function ActionBar({ server, status, actions, compact = false, menu = fal
   const preparing = state === 'preparing';
   const size = compact ? 'sm' : 'md';
   const labels = t.overview.actions;
+  // the main button that takes the place of another one blends in
+  const swap = useChanged(preparing ? 'cancel' : active ? 'stop' : 'start') ? 'swap-in' : undefined;
   // a copy is a new server: only the owner creates servers
   const cloneItems: MoreMenuItem[] = isOwner && installed ? [{ label: labels.clone, icon: Copy, onSelect: () => setCloning(true) }] : [];
 
   return (
     <div className="flex flex-wrap items-center gap-2">
       {active ? null : (
-        <Button variant={compact ? 'secondary' : 'primary'} size={size} icon={Play} loading={busy === 'start'} disabled={!installed || busy !== null} onClick={() => void run('start')}>
+        <Button variant={compact ? 'secondary' : 'primary'} size={size} icon={Play} className={swap} loading={busy === 'start'} disabled={!installed || busy !== null} onClick={() => void run('start')}>
           {labels.start}
         </Button>
       )}
       {preparing ? (
-        <Button size={size} icon={X} title={labels.cancelStartTitle} loading={busy === 'stop'} disabled={busy !== null} onClick={() => void run('stop')}>
+        <Button size={size} icon={X} className={swap} title={labels.cancelStartTitle} loading={busy === 'stop'} disabled={busy !== null} onClick={() => void run('stop')}>
           {t.common.cancel}
         </Button>
       ) : active && menu ? (
         <>
-          <Button size={size} icon={Square} loading={busy === 'stop'} disabled={state === 'stopping' || busy !== null} onClick={() => void run('stop')}>
+          <Button size={size} icon={Square} className={swap} loading={busy === 'stop'} disabled={state === 'stopping' || busy !== null} onClick={() => void run('stop')}>
             {labels.stop}
           </Button>
           <MoreMenu
@@ -115,7 +122,7 @@ export function ActionBar({ server, status, actions, compact = false, menu = fal
         </>
       ) : active ? (
         <>
-          <Button size={size} icon={Square} loading={busy === 'stop'} disabled={state === 'stopping' || busy !== null} onClick={() => void run('stop')}>
+          <Button size={size} icon={Square} className={swap} loading={busy === 'stop'} disabled={state === 'stopping' || busy !== null} onClick={() => void run('stop')}>
             {labels.stop}
           </Button>
           <Button size={size} icon={RotateCw} loading={busy === 'restart'} disabled={state === 'stopping' || busy !== null} onClick={() => void run('restart')}>

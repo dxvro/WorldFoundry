@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { formatMb } from '../lib/format';
 import { MEMORY_UNITS, memoryText, parseMemory, unitFor, type MemoryUnit } from '../lib/memory';
+import { useGlide } from '../lib/motion';
 import { cx } from './ui';
 
 // `exact`: the value was typed and must not be snapped to the slider's steps
@@ -15,8 +16,9 @@ interface Limits {
 
 // KB | MB | GB as one segmented control
 function UnitSwitch({ unit, onChange, label, disabled }: { unit: MemoryUnit; onChange: (unit: MemoryUnit) => void; label: string; disabled: boolean }): ReactNode {
+  const glide = useGlide<HTMLDivElement>();
   return (
-    <div role="group" aria-label={label} className="seg">
+    <div ref={glide} role="group" aria-label={label} className="seg">
       {MEMORY_UNITS.map((entry) => {
         const active = entry === unit;
         return (
