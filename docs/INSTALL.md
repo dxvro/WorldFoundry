@@ -460,6 +460,15 @@ After a port change, also update the firewall rule for the new port (section 2.4
 
 **Safety net:** if the saved address no longer exists (adapter removed, address changed by the router), WorldFoundry listens on all adapters instead and writes a warning to the log. If the saved port is in use, the port from the configuration file is taken. The address actually used is stored in `<DATA_DIR>/network.json`. More details: [CONFIGURATION.md](CONFIGURATION.md#access-on-the-home-network).
 
+### Adding to the home screen
+
+You can put WorldFoundry on the home screen of a phone or install it as an app on a computer:
+
+- **iPhone and iPad (Safari):** open WorldFoundry, tap **Share**, and choose **Add to Home Screen**.
+- **Android and desktop (Chrome, Edge and similar browsers):** open the browser menu and choose **Install app** or **Add to Home screen**. A real app installation needs HTTPS, for example the Tailscale address or a reverse proxy (see [CONFIGURATION.md](CONFIGURATION.md#friends-outside-the-home-network)); over plain HTTP on the home network it creates a shortcut instead.
+
+WorldFoundry deliberately uses no service worker, because an outdated copy of the interface after an update would be worse than having no offline page.
+
 ---
 
 ## 5. Password and login

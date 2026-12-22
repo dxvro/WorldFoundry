@@ -8,6 +8,8 @@ import { ServerEnv, scratchDir } from './server-env.js';
 
 const TOKEN = 'a-secret-token';
 const INDEX = '<!doctype html><html><head><title>WorldFoundry</title></head><body><div id="root"></div></body></html>';
+const MANIFEST = JSON.stringify({ id: '/', name: 'WorldFoundry', short_name: 'WorldFoundry', start_url: '/', display: 'standalone' });
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const SECRET = 'SECRET-OUTSIDE-OF-DIST';
 
 interface RawResponse {
@@ -35,6 +37,9 @@ async function makeDist(): Promise<string> {
   const dist = path.join(root, 'dist');
   await mkdir(path.join(dist, 'assets'), { recursive: true });
   await writeFile(path.join(dist, 'index.html'), INDEX);
+  await writeFile(path.join(dist, 'app.webmanifest'), MANIFEST);
+  await writeFile(path.join(dist, 'icon-192.png'), PNG_SIGNATURE);
+  await writeFile(path.join(dist, 'apple-touch-icon.png'), PNG_SIGNATURE);
   await writeFile(path.join(dist, 'assets', 'app-abc123.js'), 'console.log(1);');
   await writeFile(path.join(root, 'secret.txt'), SECRET);
   await writeFile(path.join(dist, '.env'), SECRET);
@@ -184,6 +189,23 @@ describe('static frontend with login', () => {
   it('serves the shell and assets without login', async () => {
     for (const route of ['/', '/assets/app-abc123.js', '/servers/abc', '/new']) {
       expect([route, (await rawRequest(port, route)).status]).toEqual([route, 200]);
+    }
+  });
+
+  it('serves the web manifest and app icons without a session and with matching content types', async () => {
+    const manifest = await rawRequest(port, '/app.webmanifest');
+    expect(manifest.status).toBe(200);
+    expect(manifest.headers['content-type']).toMatch(/^application\/manifest\+json\b/i);
+    expect(manifest.headers['cache-control']).toBe('no-cache');
+    expect(manifest.headers['x-content-type-options']).toBe('nosniff');
+    expect(JSON.parse(manifest.body)).toMatchObject({ name: 'WorldFoundry', display: 'standalone' });
+
+    for (const iconPath of ['/icon-192.png', '/apple-touch-icon.png']) {
+      const icon = await rawRequest(port, iconPath);
+      expect([iconPath, icon.status]).toEqual([iconPath, 200]);
+      expect(icon.headers['content-type'], iconPath).toMatch(/^image\/png\b/i);
+      expect(icon.headers['cache-control'], iconPath).toBe('no-cache');
+      expect(icon.headers['x-content-type-options'], iconPath).toBe('nosniff');
     }
   });
 

@@ -50,6 +50,7 @@ For every game:
 - **Import and export** of worlds
 - **Mods:** from the mod source of the game (table above) and your own mod files
 - **Autostart** of individual servers, restarts at set times of day with a warning in the game, a restart after a crash (a few times, then it stays down) and a clean stop that saves the world first
+- **Home-screen app:** add WorldFoundry to a phone's home screen or install it as a desktop app (see [docs/INSTALL.md](docs/INSTALL.md#adding-to-the-home-screen))
 
 For Minecraft in addition:
 

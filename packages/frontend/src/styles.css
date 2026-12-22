@@ -1608,3 +1608,94 @@ dialog[open]::backdrop {
     color: HighlightText;
   }
 }
+
+/* Standalone app mode (installed PWA / home screen): keep chrome and content clear of the notch and home bar. */
+@media (display-mode: standalone) {
+  body:not(:has(.app-scroll)) {
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
+  body:not(:has(.app-scroll)) #root > .min-h-dvh {
+    min-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+  header.glass-bar {
+    top: calc(0.5rem + env(safe-area-inset-top, 0px));
+    left: calc(0.5rem + env(safe-area-inset-left, 0px));
+    right: calc(0.5rem + env(safe-area-inset-right, 0px));
+  }
+  #app-sidebar {
+    top: calc(4.5rem + env(safe-area-inset-top, 0px));
+    bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    left: calc(0.5rem + env(safe-area-inset-left, 0px));
+  }
+  #app-sidebar[inert] {
+    translate: calc(-110% - env(safe-area-inset-left, 0px)) 0;
+  }
+  @media (min-width: 1024px) {
+    #app-sidebar {
+      top: auto;
+      bottom: auto;
+      left: auto;
+      margin-top: calc(4.5rem + env(safe-area-inset-top, 0px));
+      margin-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+      margin-left: calc(0.5rem + env(safe-area-inset-left, 0px));
+    }
+    #app-sidebar[inert] {
+      translate: none;
+    }
+  }
+  .app-scroll {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    scroll-padding-top: calc(5rem + env(safe-area-inset-top, 0px));
+  }
+  .app-scroll::before {
+    height: calc(4rem + env(safe-area-inset-top, 0px));
+  }
+  .app-scroll::after {
+    content: '';
+    flex: none;
+    height: env(safe-area-inset-bottom, 0px);
+  }
+  .tabs-bar {
+    top: calc(3.75rem + env(safe-area-inset-top, 0px));
+  }
+  .app-scroll:has(.tabs-bar) {
+    scroll-padding-top: calc(8rem + env(safe-area-inset-top, 0px));
+  }
+  @media (max-height: 34rem) {
+    .app-scroll:has(.tabs-bar) {
+      scroll-padding-top: calc(5rem + env(safe-area-inset-top, 0px));
+    }
+  }
+  .save-bar {
+    bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  .app-scroll:has(.save-bar) {
+    scroll-padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  @media (max-width: 40rem) {
+    .app-scroll:has(.save-bar) {
+      scroll-padding-bottom: calc(9rem + env(safe-area-inset-bottom, 0px));
+    }
+  }
+  @media (max-width: 24rem) {
+    .app-scroll:has(.save-bar) {
+      scroll-padding-bottom: calc(11.5rem + env(safe-area-inset-bottom, 0px));
+    }
+  }
+  @media (max-width: 24rem) and (max-height: 34rem) {
+    .save-bar {
+      bottom: auto;
+    }
+    .app-scroll:has(.save-bar) {
+      scroll-padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+  }
+  dialog,
+  dialog > div {
+    max-height: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+  dialog {
+    max-width: calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  }
+}

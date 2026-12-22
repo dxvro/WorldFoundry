@@ -7,13 +7,12 @@ import { notFoundHandler } from './errors.js';
 import { IMAGE_HOSTS } from '../lib/images.js';
 
 const SPA_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
-const COMPRESSIBLE_STATIC_EXTS: ReadonlySet<string> = new Set(['.js', '.css', '.html', '.svg', '.json']);
+const COMPRESSIBLE_STATIC_EXTS: ReadonlySet<string> = new Set(['.js', '.css', '.html', '.svg', '.json', '.webmanifest']);
 
 // setHeaders receives the path of the file actually sent, which ends in .br or .gz when pre-compressed.
-function isCompressibleStaticFile(filePath: string): boolean {
+function stripCompressionExt(filePath: string): string {
   const lower = filePath.toLowerCase();
-  const base = lower.endsWith('.br') || lower.endsWith('.gz') ? lower.slice(0, -3) : lower;
-  return COMPRESSIBLE_STATIC_EXTS.has(path.extname(base));
+  return lower.endsWith('.br') || lower.endsWith('.gz') ? lower.slice(0, -3) : lower;
 }
 
 // Pre-compressed sidecars are internal build artifacts, never public URLs of their own.
@@ -145,7 +144,9 @@ export function registerFrontend(app: FastifyInstance, dir: string): FrontendReg
     setHeaders: (reply, filePath) => {
       const immutable = filePath.split(path.sep).join('/').includes('/assets/');
       void reply.header('Cache-Control', immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
-      if (isCompressibleStaticFile(filePath)) void reply.header('Vary', 'Accept-Encoding');
+      const ext = path.extname(stripCompressionExt(filePath));
+      if (ext === '.webmanifest') void reply.header('Content-Type', 'application/manifest+json; charset=utf-8');
+      if (COMPRESSIBLE_STATIC_EXTS.has(ext)) void reply.header('Vary', 'Accept-Encoding');
     },
   });
   return {

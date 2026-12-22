@@ -7,7 +7,7 @@ import type { Plugin } from 'vite';
 const brotliAsync = promisify(brotliCompress);
 const gzipAsync = promisify(gzip);
 
-const COMPRESSIBLE_EXTENSIONS: ReadonlySet<string> = new Set(['.js', '.css', '.html', '.svg', '.json']);
+const COMPRESSIBLE_EXTENSIONS: ReadonlySet<string> = new Set(['.js', '.css', '.html', '.svg', '.json', '.webmanifest']);
 const MIN_BYTES = 1024;
 const BROTLI_QUALITY = 11;
 const GZIP_LEVEL = 9;

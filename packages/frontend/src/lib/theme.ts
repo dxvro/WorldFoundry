@@ -4,6 +4,11 @@ export type Theme = 'dark' | 'light';
 
 const KEY = 'worldfoundry.theme';
 
+export const THEME_COLOR: Record<Theme, string> = {
+  dark: '#161618',
+  light: '#e5e5e7',
+};
+
 // dark unless the user chose the light theme on this device
 export function storedTheme(): Theme {
   try {
@@ -15,6 +20,8 @@ export function storedTheme(): Theme {
 
 export function applyTheme(theme: Theme): void {
   document.documentElement.dataset.theme = theme;
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (meta !== null) meta.content = THEME_COLOR[theme];
 }
 
 export function useTheme(): { theme: Theme; toggle: () => void } {
