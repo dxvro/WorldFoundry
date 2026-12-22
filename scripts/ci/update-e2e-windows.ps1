@@ -110,9 +110,8 @@ try {
   $key = Join-Path $work 'ci-private.pem'
   $pub = Join-Path $work 'ci-public.pem'
   node scripts/update-keygen.mjs --out $key --pub-out $pub | Out-Null
-  $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-  if (-not (Test-Path $iscc)) { choco install innosetup --yes --no-progress | Out-Null }
-  if (-not (Test-Path $iscc)) { Fail 'ISCC.exe was not found.' }
+  $iscc = & scripts/ci/install-inno-setup.ps1
+  if (-not $iscc -or -not (Test-Path $iscc)) { Fail 'ISCC.exe was not found.' }
 
   foreach ($entry in @(@($version, 'a'), @($next, 'b'))) {
     $v = $entry[0]; $id = $entry[1]

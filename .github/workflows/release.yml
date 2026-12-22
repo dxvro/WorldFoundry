@@ -11,9 +11,14 @@ permissions:
   contents: read
 
 jobs:
-  # Without a signing key a release would be created that no installed client accepts. Therefore check first.
+  # Manual check of the signing key (workflow_dispatch only). Releases check the secret in the "publish" job so
+  # that the owner only has to approve the "release" environment once per release.
+  # GitHub creates a missing environment without protection by itself and repository secrets stay visible in it,
+  # so nothing breaks before the owner has set up the "release" environment.
   signing-key:
     name: Check signing key
+    if: github.event_name == 'workflow_dispatch'
+    environment: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -76,7 +81,7 @@ jobs:
 
   package:
     name: Package ${{ matrix.target }}
-    needs: [signing-key, ci-green]
+    needs: [ci-green]
     if: github.event_name == 'push'
     runs-on: ${{ matrix.os }}
     strategy:
@@ -119,7 +124,7 @@ jobs:
 
   installer:
     name: Windows installer
-    needs: [signing-key, ci-green]
+    needs: [ci-green]
     if: github.event_name == 'push'
     runs-on: windows-latest
     steps:
@@ -139,11 +144,9 @@ jobs:
       - name: Provide Inno Setup
         shell: pwsh
         run: |
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (-not (Test-Path $iscc)) {
-            choco install innosetup --yes --no-progress
-          }
-          if (-not (Test-Path $iscc)) { throw 'ISCC.exe was not found.' }
+          $ErrorActionPreference = 'Stop'
+          $iscc = & scripts/ci/install-inno-setup.ps1
+          if (-not $iscc -or -not (Test-Path $iscc)) { throw 'ISCC.exe was not found.' }
           "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Compile installer
@@ -164,10 +167,14 @@ jobs:
             release/worldfoundry-*-setup.exe.sha256
           if-no-files-found: error
 
+  # The "release" environment protects UPDATE_SIGNING_KEY (required reviewer approval and branch/tag rules).
+  # GitHub creates a missing environment without protection by itself and repository secrets stay visible in it,
+  # so nothing breaks before the owner has set up the environment.
   publish:
     name: GitHub release
     needs: [package, installer]
     if: github.event_name == 'push'
+    environment: release
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -185,12 +192,16 @@ jobs:
           path: dist
 
       # SHA256SUMS.txt is signed with Ed25519; installed clients only install releases with a valid signature.
-      # The step aborts if the secret is missing or does not match a key in keys.ts.
+      # The step aborts before anything is published if the secret is missing or does not match a key in keys.ts.
       - name: Sign checksums
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
+          if [ -z "${UPDATE_SIGNING_KEY:-}" ]; then
+            echo "::error::The secret UPDATE_SIGNING_KEY is missing. No releases may be published without a signature (see docs/UPDATES.md, section How the owner publishes an update)."
+            exit 1
+          fi
           cd dist
           cat ./*.sha256 > SHA256SUMS.txt
           cd ..

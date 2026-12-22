@@ -91,6 +91,8 @@ npm run package -- --target win-x64      # or linux-x64, linux-arm64
 ISCC.exe /DAppVersion=0.1.0 installer\windows\worldfoundry.iss
 ```
 
+CI and release workflows do not use the runner's pre-installed Inno Setup; they install the pinned version **6.7.4** via `scripts/ci/install-inno-setup.ps1` and verify its SHA-256 before running it. To raise the version, update the version, download URL and SHA-256 together at the top of `scripts/ci/install-inno-setup.ps1`.
+
 ### Installing on a test machine
 
 `scripts/deploy-vm.sh <user@host>` builds the Linux package, copies it to the machine with `scp` and runs `install.sh` there over `ssh`, exactly as a user would. The first run adds `--open-firewall`; later runs update the installation and keep data and configuration. `--skip-build` reuses the last package, `--arch arm64` deploys the ARM build, and options after `--` go to `install.sh`. Set up a key first (`ssh-copy-id <user@host>`) and run the script in a real terminal, because `sudo` on the machine asks for the password. SteamCMD games also need `sudo apt install lib32gcc-s1` on the machine.

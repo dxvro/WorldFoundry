@@ -119,8 +119,34 @@ case "$(uname -m)" in
 esac
 [ "$package_target" = "$machine_target" ] ||
   die "This package is for $package_target, but this computer is $machine_target. Please use the matching archive."
-"$SRC/node/node" --version >/dev/null 2>&1 ||
+check_bundled_node() {
+  local node_bin="$1"
+  local node_err=""
+  if node_err="$(LC_ALL=C "$node_bin" --version 2>&1)"; then
+    return 0
+  fi
+  local missing_lib=""
+  local re=$'error while loading shared libraries: ([^:\r\n]+):'
+  if [[ "$node_err" =~ $re ]]; then
+    missing_lib="${BASH_REMATCH[1]}"
+  fi
+  if [ -n "$missing_lib" ]; then
+    if [ "$missing_lib" = "libatomic.so.1" ]; then
+      local install_hint=""
+      if command -v apt-get >/dev/null 2>&1; then
+        install_hint="sudo apt-get install libatomic1"
+      elif command -v dnf >/dev/null 2>&1; then
+        install_hint="sudo dnf install libatomic"
+      else
+        install_hint="sudo apt-get install libatomic1 (Debian/Ubuntu) or sudo dnf install libatomic (Fedora/RHEL)"
+      fi
+      die "The bundled Node executable is missing the shared library $missing_lib. Install it first ($install_hint) and run install.sh again."
+    fi
+    die "The bundled Node executable is missing the shared library $missing_lib. Install the package that provides it and run install.sh again."
+  fi
   die "The bundled Node executable cannot be started (a glibc-based Linux is required, e.g. Debian, Ubuntu, Fedora; Alpine is not supported)."
+}
+check_bundled_node "$SRC/node/node"
 
 if [ "$UPGRADE" -eq 1 ]; then
   [ "$OPEN_FIREWALL" -eq 0 ] || die "--upgrade cannot be combined with --open-firewall."
