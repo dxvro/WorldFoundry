@@ -4,8 +4,8 @@ import path from 'node:path';
 import type { ModBackupEntry, ModBackupList } from '../contract.js';
 import type { Db } from '../db/client.js';
 import { modUpdateLog } from '../db/schema.js';
-import { assertInServer, removeFromServer } from '../lib/server-files.js';
-import { rethrowFsError } from './fs-errors.js';
+import { assertInServer, removeFromServerRaw, rethrowDeleteError } from '../lib/server-files.js';
+import { lockedFileError } from './fs-errors.js';
 import type { LoaderProfile } from './profile.js';
 
 export type { ModBackupEntry, ModBackupList };
@@ -112,9 +112,11 @@ export async function pruneModBackups(env: ModBackupEnv, keep: number, protected
   const gone: ModBackupEntry[] = [];
   for (const entry of removable) {
     try {
-      await removeFromServer(env.serverDir, path.join(backupDirOf(env), entry.fileName));
+      await removeFromServerRaw(env.serverDir, path.join(backupDirOf(env), entry.fileName));
     } catch (error) {
-      rethrowFsError(error, entry.fileName);
+      const locked = lockedFileError(error, entry.fileName);
+      if (locked !== null) throw locked;
+      rethrowDeleteError(error, `${env.profile.backupDir}/${entry.fileName}`);
     }
     freedBytes += entry.sizeBytes;
     gone.push(entry);

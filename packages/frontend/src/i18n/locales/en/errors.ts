@@ -265,6 +265,28 @@ export const errors = {
         ? `"${p.file}" in the server folder is the same file as another one (a hard link). WorldFoundry does not change it. Please replace it with a copy of its own.`
         : text(p.file) === undefined ? 'A file in the server folder is not a regular file. Please remove it.' : `"${p.file}" in the server folder is not a regular file. Please remove it.`,
     SERVER_FILE_TOO_LARGE: (p: Details) => (text(p.file) === undefined ? 'A file in the server folder is too large to be read.' : `The file "${p.file}" in the server folder is too large to be read.`),
+    DELETE_KEEPS_FILLING: (p: Details) => {
+      const name = text(p.name);
+      return name === undefined
+        ? 'The folder could not be deleted completely, because a program keeps creating files in it. Stop the server and try again. Files deleted so far are gone.'
+        : `"${name}" could not be deleted completely, because a program keeps creating files in it. Stop the server and try again. Files deleted so far are gone.`;
+    },
+    DELETE_REFUSED: (p: Details) => {
+      const name = text(p.name);
+      const reason = opt(p, 'reason');
+      const detail =
+        reason === 'permission'
+          ? 'missing permission'
+          : reason === 'in-use'
+            ? 'file in use'
+            : reason === 'read-only'
+              ? 'read-only drive'
+              : reason === 'io'
+                ? 'drive error'
+                : undefined;
+      const what = name === undefined ? 'The file or folder' : `"${name}"`;
+      return detail === undefined ? `${what} could not be deleted.` : `${what} could not be deleted (${detail}).`;
+    },
     FILE_LOCKED: (details: Details) =>
       text(details.fileName) === undefined
         ? 'The file is used by another program or is read-only. Please stop that program (e.g. the Minecraft server) and try again.'

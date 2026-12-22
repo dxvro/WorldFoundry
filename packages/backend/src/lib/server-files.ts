@@ -64,7 +64,56 @@ export const contains = (root: string, target: string, system: Pick<typeof path,
 };
 
 // how a path is named in messages: relative to the server folder
-const labelOf = (root: string, target: string): string => path.relative(root, target).split(path.sep).join('/') || '.';
+export const labelOf = (root: string, target: string): string => path.relative(root, target).split(path.sep).join('/') || '.';
+
+export type DeleteRefusedReason = 'permission' | 'in-use' | 'read-only' | 'io';
+
+const KEEPS_FILLING_CODES: ReadonlySet<string> = new Set(['ENOTEMPTY', 'EEXIST', 'ELOOP', 'ENOTDIR']);
+const REFUSED_REASONS: Readonly<Record<string, { reason: DeleteRefusedReason; text: string }>> = {
+  EACCES: { reason: 'permission', text: 'missing permission' },
+  EPERM: { reason: 'permission', text: 'missing permission' },
+  EBUSY: { reason: 'in-use', text: 'file in use' },
+  EROFS: { reason: 'read-only', text: 'read-only drive' },
+  EIO: { reason: 'io', text: 'drive error' },
+};
+
+// Turns a deletion failure from the file system into a user-facing 409 error without exposing an absolute path.
+// Existing AppErrors, AbortSignal reasons and unrelated errors pass through as null.
+export function deleteError(error: unknown, name: string): AppError | null {
+  if (error instanceof AppError || typeof error !== 'object' || error === null) return null;
+  const { code } = error as { code?: unknown };
+  if (typeof code !== 'string') return null;
+  if (KEEPS_FILLING_CODES.has(code)) {
+    return new AppError(
+      409,
+      'DELETE_KEEPS_FILLING',
+      `"${name}" could not be deleted completely, because a program keeps creating files in it. Stop the server and try again. Files deleted so far are gone.`,
+      undefined,
+      { name },
+      undefined,
+      { cause: error },
+    );
+  }
+  const refused = REFUSED_REASONS[code];
+  if (refused !== undefined) {
+    return new AppError(
+      409,
+      'DELETE_REFUSED',
+      `"${name}" could not be deleted (${refused.text}).`,
+      undefined,
+      { name, reason: refused.reason },
+      undefined,
+      { cause: error },
+    );
+  }
+  return null;
+}
+
+export function rethrowDeleteError(error: unknown, name: string): never {
+  const mapped = deleteError(error, name);
+  if (mapped !== null) throw mapped;
+  throw error;
+}
 
 interface Place {
   // the server folder without any link
@@ -496,8 +545,9 @@ export async function appendServerFile(root: string, file: string, text: string)
   });
 }
 
-// Removes a file or a folder with everything in it. A link is removed itself and never what it leads to.
-export async function removeFromServer(root: string, target: string, signal?: AbortSignal): Promise<void> {
+// Removes a file or a folder with everything in it, leaving file system errors unconverted for callers that inspect
+// errno codes themselves (such as mods/fs-errors.ts). A link is removed itself and never what it leads to.
+export async function removeFromServerRaw(root: string, target: string, signal?: AbortSignal): Promise<void> {
   target = path.resolve(target);
   const label = labelOf(root, target);
   if (!contains(root, target) || path.relative(root, target) === '') throw outside(label);
@@ -510,4 +560,15 @@ export async function removeFromServer(root: string, target: string, signal?: Ab
   }
   if (place.missing.length > 0) return;
   await pinned(place.real, label, (folder) => removeTree(folder, path.basename(target), signal));
+}
+
+// Removes a file or a folder with everything in it. A link is removed itself and never what it leads to.
+export async function removeFromServer(root: string, target: string, signal?: AbortSignal): Promise<void> {
+  const resolved = path.resolve(target);
+  try {
+    await removeFromServerRaw(root, resolved, signal);
+  } catch (error) {
+    if (signal?.aborted === true) throw error;
+    rethrowDeleteError(error, labelOf(root, resolved));
+  }
 }

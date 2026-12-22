@@ -16,8 +16,9 @@ export class AppError extends Error {
     readonly params?: MessageParams,
     // set when the text is not the one the code stands for (a wrapper around another error)
     readonly ref?: MessageRef,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = 'AppError';
     // params double as details where there are none, so a client that only reads details finds them as well
     this.details = details ?? params;

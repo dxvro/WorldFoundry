@@ -252,6 +252,7 @@ describe.skipIf(process.platform === 'win32')('a folder that is deleted', () => 
 });
 
 describe.skipIf(process.platform !== 'linux')('a folder the game keeps filling while it is deleted', () => {
+  const FILLING = { statusCode: 409, code: 'DELETE_KEEPS_FILLING', cause: { code: 'ENOTEMPTY' } };
   // the clock runs on by one second with every step of the game, so nobody has to wait for the time limit
   let steps = 0;
   // the limit keeps a deletion that does not end from filling the disk
@@ -274,7 +275,7 @@ describe.skipIf(process.platform !== 'linux')('a folder the game keeps filling w
     game.onMove = async () => {
       if (step()) await chain(path.join(root, 'mods'), `more${steps}`);
     };
-    await expect(removeFromServer(root, path.join(root, 'mods'))).rejects.toMatchObject({ code: 'ENOTEMPTY' });
+    await expect(removeFromServer(root, path.join(root, 'mods'))).rejects.toMatchObject(FILLING);
     expect(steps).toBeLessThan(20);
     // the game has stopped: the next attempt gets through
     game.onMove = null;
@@ -304,7 +305,7 @@ describe.skipIf(process.platform !== 'linux')('a folder the game keeps filling w
       const moved = execFileSync('ls', ['-A', mods]).toString().split('\n').find((name) => name.startsWith('.'));
       if (moved !== undefined && step()) await chain(path.join(mods, moved), `more${steps}`);
     };
-    await expect(removeFromServer(root, mods)).rejects.toMatchObject({ code: 'ENOTEMPTY' });
+    await expect(removeFromServer(root, mods)).rejects.toMatchObject(FILLING);
     // the old folders in there may be listed first, which takes a few steps more
     expect(steps).toBeLessThan(40);
   });
@@ -322,7 +323,7 @@ describe.skipIf(process.platform !== 'linux')('a folder the game keeps filling w
       // times of files can be as coarse as the timer of the kernel
       await new Promise((resolve) => setTimeout(resolve, 5));
     };
-    await expect(removeFromServer(root, path.join(root, 'mods'))).rejects.toMatchObject({ code: 'ENOTEMPTY' });
+    await expect(removeFromServer(root, path.join(root, 'mods'))).rejects.toMatchObject(FILLING);
     expect(steps).toBeLessThan(20);
   });
 
@@ -333,7 +334,7 @@ describe.skipIf(process.platform !== 'linux')('a folder the game keeps filling w
     game.onRemove = async (folder) => {
       if (step()) await writeFile(path.join(folder, 'new'), 'x');
     };
-    await expect(removeFromServer(root, path.join(root, 'mods'))).rejects.toMatchObject({ code: 'ENOTEMPTY' });
+    await expect(removeFromServer(root, path.join(root, 'mods'))).rejects.toMatchObject(FILLING);
     expect(steps).toBeLessThan(40);
   });
 
@@ -350,7 +351,9 @@ describe.skipIf(process.platform !== 'linux')('a folder the game keeps filling w
       await env.services.leftovers.idle();
       expect(steps).toBeLessThan(20);
       steps = 0;
-      expect((await env.call('DELETE', `/api/servers/${id}?confirm=true`)).status).toBe(500);
+      const failed = await env.call<{ error: { code: string } }>('DELETE', `/api/servers/${id}?confirm=true`);
+      expect(failed.status).toBe(409);
+      expect(failed.body.error.code).toBe('DELETE_KEEPS_FILLING');
       expect(steps).toBeGreaterThan(5);
       expect(steps).toBeLessThan(20);
       expect((await env.call('GET', `/api/servers/${id}`)).status).toBe(200);

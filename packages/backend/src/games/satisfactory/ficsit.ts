@@ -10,7 +10,7 @@ import { AppError } from '../../http/errors.js';
 import { allowedImageUrl } from '../../lib/images.js';
 import type { KeyedLock } from '../../lib/keyed-lock.js';
 import { removeTree } from '../../lib/remove-tree.js';
-import { inServerFolder, readServerText, removeFromServer, writeServerFile } from '../../lib/server-files.js';
+import { inServerFolder, labelOf, readServerText, removeFromServer, rethrowDeleteError, writeServerFile } from '../../lib/server-files.js';
 import { downloadToTmp } from '../../mods/downloader.js';
 import type { ServerRuntimeGuard } from '../../mods/runtime-guard.js';
 import { binaryDir } from './adapter.js';
@@ -280,7 +280,9 @@ export class FicsitService {
         }
         for (const [ref, from] of unpacked) {
           await inServerFolder(dir, modsDir, async (folder) => {
-            await removeTree(folder, ref);
+            await removeTree(folder, ref).catch((error: unknown) => {
+              rethrowDeleteError(error, labelOf(dir, path.join(modsDir, ref)));
+            });
             await rename(from, path.join(folder, ref));
           });
           const entry = plan.get(ref) as { mod: FicsitMod; version: FicsitVersion; dependency: boolean };

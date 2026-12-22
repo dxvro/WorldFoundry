@@ -9,7 +9,7 @@ import { AppError } from '../http/errors.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
 import { assertFreeSpace, freeBytes, sizeText, type FreeSpaceReader } from '../lib/disk.js';
 import { receiveToFile } from '../lib/receive.js';
-import { assertInServer, copyServerFile, inServerFolder } from '../lib/server-files.js';
+import { assertInServer, copyServerFile, inServerFolder, labelOf, rethrowDeleteError } from '../lib/server-files.js';
 import { removeTree } from '../lib/remove-tree.js';
 import { getLoaderProfile } from '../mods/profile.js';
 import type { ServerRuntimeGuard } from '../mods/runtime-guard.js';
@@ -50,7 +50,11 @@ export async function placeFolder(root: string, from: string, to: string): Promi
       if (had) await rename(old, target).catch(() => undefined);
       throw error;
     }
-    if (had) await removeTree(folder, path.basename(old));
+    if (had) {
+      await removeTree(folder, path.basename(old)).catch((error: unknown) => {
+        rethrowDeleteError(error, labelOf(root, to));
+      });
+    }
   });
 }
 

@@ -8,7 +8,7 @@ export interface ModLogger {
 }
 
 export function lockedFileError(error: unknown, fallbackName?: string): AppError | null {
-  if (typeof error !== 'object' || error === null) return null;
+  if (error instanceof AppError || typeof error !== 'object' || error === null) return null;
   const { code, path: errorPath } = error as { code?: unknown; path?: unknown };
   if (typeof code !== 'string' || !LOCK_CODES.includes(code)) return null;
   const name = typeof errorPath === 'string' ? path.basename(errorPath) : (fallbackName ?? 'unknown');

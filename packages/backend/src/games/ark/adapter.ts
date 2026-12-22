@@ -7,7 +7,7 @@ import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { rconCommand } from '../../lib/rcon.js';
 import { removeTree } from '../../lib/remove-tree.js';
-import { assertInstallFolder, inServerFolder } from '../../lib/server-files.js';
+import { assertInstallFolder, inServerFolder, labelOf, rethrowDeleteError } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema } from '../../servers/schemas.js';
@@ -223,7 +223,9 @@ export class ArkAdapter implements GameAdapter {
             const from = path.join(this.options.steam.directory, entry);
             if (!(await exists(from))) continue;
             // a link in its place must not be followed
-            await removeTree(folder, entry);
+            await removeTree(folder, entry).catch((error: unknown) => {
+              rethrowDeleteError(error, labelOf(dir, path.join(target, entry)));
+            });
             await cp(from, path.join(folder, entry), { recursive: true });
           }
         });

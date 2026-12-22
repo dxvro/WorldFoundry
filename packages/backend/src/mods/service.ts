@@ -10,13 +10,13 @@ import { DISABLED_SUFFIX } from './files.js';
 import { requiredBy } from './graph.js';
 import { listModBackups, pruneModBackups, type PruneResult } from './mod-backups.js';
 import { setModEnabled } from './toggle.js';
-import { rethrowFsError, type ModLogger } from './fs-errors.js';
+import { lockedFileError, type ModLogger } from './fs-errors.js';
 import { installPlan } from './installer.js';
 import { installFromCurseForge, type CfInstallResult } from './curseforge.js';
 import type { CurseForgeApi } from '../curseforge/client.js';
 import { KeyedLock } from '../lib/keyed-lock.js';
 import { allowedImageUrl } from '../lib/images.js';
-import { assertInServer, removeFromServer } from '../lib/server-files.js';
+import { assertInServer, removeFromServerRaw, rethrowDeleteError } from '../lib/server-files.js';
 import { requireLoaderProfile, type LoaderProfile } from './profile.js';
 import { planInstall } from './resolver.js';
 import { assertNotRunning, type ServerRuntimeGuard } from './runtime-guard.js';
@@ -227,11 +227,13 @@ export class ModService {
       try {
         // both spellings, so a file switched by hand since the last scan does not stay behind
         const file = path.join(env.serverDir, env.profile.contentDir, mod.fileName);
-        await removeFromServer(env.serverDir, file);
-        await removeFromServer(env.serverDir, `${file}${DISABLED_SUFFIX}`);
+        await removeFromServerRaw(env.serverDir, file);
+        await removeFromServerRaw(env.serverDir, `${file}${DISABLED_SUFFIX}`);
       } catch (error) {
         this.options.logger?.error({ err: error, modId: mod.id, fileName: mod.fileName }, 'Mod file could not be deleted');
-        rethrowFsError(error, mod.fileName);
+        const locked = lockedFileError(error, mod.fileName);
+        if (locked !== null) throw locked;
+        rethrowDeleteError(error, `${env.profile.contentDir}/${mod.fileName}`);
       }
       await db.transaction((tx) => tx.delete(mods).where(eq(mods.id, mod.id)));
 

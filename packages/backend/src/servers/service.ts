@@ -20,7 +20,7 @@ import type { InstallService } from '../installer/service.js';
 import type { JavaService } from '../java/service.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
 import type { Leftovers } from '../lib/leftovers.js';
-import { removeFromServer } from '../lib/server-files.js';
+import { removeFromServerRaw, rethrowDeleteError } from '../lib/server-files.js';
 import { rethrowFsError } from '../mods/fs-errors.js';
 import { withdrawEulaFile } from '../process/eula.js';
 import type { ProcessManager } from '../process/manager.js';
@@ -355,9 +355,9 @@ export class ServerService {
         const info = await lstat(target).catch(() => null);
         await this.options.leftovers.forget(target);
         if (info?.isSymbolicLink() === true) await unlink(target);
-        else if (info !== null) await removeFromServer(this.options.serversDir, target);
+        else if (info !== null) await removeFromServerRaw(this.options.serversDir, target);
       } catch (error) {
-        rethrowFsError(error, id);
+        rethrowDeleteError(error, row.name);
       }
       await this.options.db.transaction((tx) => tx.delete(servers).where(eq(servers.id, id)));
       await this.options.backups.dispose(row, backups ?? 'delete');

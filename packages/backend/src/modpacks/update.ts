@@ -16,11 +16,11 @@ import { parseLaunchSpec } from '../installer/launch-spec.js';
 import type { InstallService } from '../installer/service.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
-import { copyServerFile, removeFromServer, writeServerFile } from '../lib/server-files.js';
+import { copyServerFile, removeFromServer, rethrowDeleteError, writeServerFile } from '../lib/server-files.js';
 import { msg, MsgList, parseRef } from '../messages.js';
 import type { DownloaderOptions } from '../mods/downloader.js';
 import { mapLimit, removeQuietly } from '../mods/files.js';
-import { rethrowFsError } from '../mods/fs-errors.js';
+import { lockedFileError, rethrowFsError } from '../mods/fs-errors.js';
 import { getLoaderProfile } from '../mods/profile.js';
 import { scanServer } from '../mods/scanner.js';
 import type { ModrinthApi } from '../modrinth/types.js';
@@ -423,7 +423,9 @@ export class ModpackUpdateService {
             try {
               await rm(target, { force: true });
             } catch (error) {
-              rethrowFsError(error, rem.relPath);
+              const locked = lockedFileError(error, rem.relPath);
+              if (locked !== null) throw locked;
+              rethrowDeleteError(error, rem.relPath);
             }
             await pruneEmptyParents(serverDir, path.dirname(target));
           }

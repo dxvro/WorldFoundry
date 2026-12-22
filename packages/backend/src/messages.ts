@@ -341,6 +341,8 @@ export interface ErrorParamsMap {
   DOWNLOAD_FAILED: { status: number };
   FILE_EXISTS: { file: string; name?: string };
   FILE_LOCKED: { fileName: string };
+  DELETE_KEEPS_FILLING: { name: string };
+  DELETE_REFUSED: { name: string; reason: 'permission' | 'in-use' | 'read-only' | 'io' };
   MOD_FILE_MISSING: { file: string; name: string };
   MOD_INCOMPATIBLE: { first: string; second: string };
   MOD_REQUIRED_BY_OTHERS: { name: string; dependents: string };
