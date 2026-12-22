@@ -3,9 +3,11 @@
 #
 #   sudo worldfoundry reset-password                     show a new random password for the web interface
 #   sudo worldfoundry reset-password --password-stdin    read the password from standard input
+#   sudo worldfoundry setup-tailscale                    install Tailscale and connect this machine
 #
-# The command writes directly to the database, opens no network access and therefore needs root. It runs as the
+# reset-password writes directly to the database, opens no network access and therefore needs root. It runs as the
 # system user "worldfoundry" so the database files keep belonging to it. The service does not have to be stopped.
+# setup-tailscale changes the system and stays root. It reads nothing that this user could have written.
 INSTALL_DIR=/opt/worldfoundry
 CONF_FILE=/etc/worldfoundry/worldfoundry.env
 SERVICE_USER=worldfoundry
@@ -17,6 +19,17 @@ fi
 if [ ! -x "$INSTALL_DIR/node/node" ] || [ ! -f "$INSTALL_DIR/app/backend/dist/cli.js" ]; then
   echo "Error: WorldFoundry is not installed in $INSTALL_DIR." >&2
   exit 1
+fi
+
+if [ "${1:-}" = setup-tailscale ]; then
+  if [ "$#" -ne 1 ]; then
+    echo "Error: setup-tailscale takes no further arguments." >&2
+    exit 2
+  fi
+  cd / || exit 1
+  umask 022
+  # an environment of its own: nothing is taken over from whoever started this
+  exec env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C "$INSTALL_DIR/node/node" "$INSTALL_DIR/tools/tailscale-setup.mjs" setup
 fi
 
 if command -v runuser >/dev/null 2>&1; then

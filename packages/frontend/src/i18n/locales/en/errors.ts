@@ -97,8 +97,6 @@ export const errors = {
       const detail = text(opt(p, 'detail'));
       return detail === undefined ? 'Tailscale did not do what was asked.' : `Tailscale did not do what was asked: ${detail}`;
     },
-    TAILSCALE_SETUP_UNAVAILABLE: 'This installation cannot set up Tailscale by itself. Follow the steps by hand.',
-    TAILSCALE_SETUP_NEEDS_LOGIN: 'Set a password for WorldFoundry first.',
     TAILSCALE_NOT_RUNNING: 'Tailscale is not connected on this machine.',
     TAILSCALE_OUTDATED: (p: Details) => `The public link needs Tailscale ${p.minimum} or newer. Please update Tailscale.`,
     PUBLIC_LINK_NEEDS_LOGIN: 'A public link needs your own password and two-step login. Set up both first.',

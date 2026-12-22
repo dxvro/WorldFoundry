@@ -98,7 +98,7 @@ export const tailscaleFixture = (overrides: Record<string, unknown> = {}): Recor
   urls: [],
   operatorUser: 'worldfoundry',
   port: 3000,
-  setup: { available: false, step: null, loginUrl: null, error: null },
+  setup: { command: null },
   publicLink: { on: false, url: null, missing: [], approvalUrl: null },
   ...overrides,
 });

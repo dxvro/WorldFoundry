@@ -95,9 +95,10 @@ export const activity = {
     'invite.removed': 'Took back an invitation',
     'invite.accepted': 'Accepted an invitation',
     'public-link.closed': 'Closed the public link',
+    'PUT /api/system/tailscale/public-link': 'Changed the public link',
+    // no longer recorded; for entries made by version 0.14.0 and older
     'tailscale.setup': 'Set up Tailscale',
     'POST /api/system/tailscale/setup': 'Started setting up Tailscale',
-    'PUT /api/system/tailscale/public-link': 'Changed the public link',
     'sessions.ended': 'Signed out every browser',
     'console.command': 'Console command',
     'POST /api/servers': 'Created a server',

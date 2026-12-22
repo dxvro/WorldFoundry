@@ -4,7 +4,7 @@ Documentation=file:///opt/worldfoundry/README.txt
 
 [Path]
 # The application (user worldfoundry) writes this file atomically. The helper takes it away first, so that it does not
-# trigger again, and accepts three fixed requests only.
+# trigger again, and accepts two fixed requests only (public link on, public link off).
 PathExists=/var/lib/worldfoundry-update/request/tailscale.json
 Unit=worldfoundry-tailscale.service
 

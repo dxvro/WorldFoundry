@@ -13,7 +13,7 @@ import type { KeyedLock } from '../lib/keyed-lock.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import { childEnv } from '../process/child-env.js';
 import type { SettingsStore } from '../settings/store.js';
-import { HelperError, type HelperRequest, type TailscaleHelper } from './tailscale-helper.js';
+import type { HelperRequest, TailscaleHelper } from './tailscale-helper.js';
 
 // Tailscale connects friends in two ways: the owner shares this machine with their Tailscale account (nothing to switch
 // here, only its name and addresses matter), or a public link (Tailscale Funnel) makes the web interface reachable for
@@ -27,11 +27,12 @@ export const FUNNEL_PORTS = [443, 8443, 10000] as const;
 export const MIN_FUNNEL_VERSION = '1.74.0';
 // set by the Tailscale service itself on every request that came through Funnel; it removes one a visitor sends
 export const FUNNEL_HEADER = 'tailscale-funnel-request';
+// Installs Tailscale and connects this machine (installer/linux/worldfoundry). Only the owner can do that, in a terminal:
+// a request from here could also come from a mod, which would join this machine to a network of somebody else.
+export const SETUP_COMMAND = 'sudo worldfoundry setup-tailscale';
 
 const STATUS_TIMEOUT_MS = 8_000;
 const CHANGE_TIMEOUT_MS = 30_000;
-// downloading and installing with the package manager, also on a slow machine
-const SETUP_TIMEOUT_MS = 20 * 60_000;
 const OUTPUT_MAX = 4 * 1024 * 1024;
 const DEFAULT_CHECK_MS = 60_000;
 // the page where the owner allows Funnel, complete once something follows it
@@ -135,7 +136,7 @@ export interface TailscaleOptions {
   // where the web interface listens
   listening: () => { host: string; port: number };
   // what protects the owner's login right now; both are needed for a public link
-  login: () => { enabled: boolean; password: boolean; twoStep: boolean };
+  login: () => { password: boolean; twoStep: boolean };
   // reads that protection again: the reset command changes it from another process
   refreshLogin?: () => Promise<void>;
   activity?: ActivityLog;
@@ -161,7 +162,6 @@ export class TailscaleService {
   private loaded = false;
   private reading: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
-  private setupState: Omit<TailscaleState['setup'], 'available'> = { step: null, loginUrl: null, error: null };
   private readonly logger: Logger;
   private readonly platform: NodeJS.Platform;
 
@@ -341,8 +341,8 @@ export class TailscaleService {
       urls: reachable.length === 0 ? [] : [...(dnsName === null ? [] : [urlFor(dnsName, port)]), ...reachable.map((address) => urlFor(address, port))],
       operatorUser: this.operatorUser,
       port,
-      // the address for signing in is of no use any more once that happened
-      setup: { available: this.helper !== null, ...this.setupState, loginUrl: status === 'signed-out' ? this.setupState.loginUrl : null },
+      // the helper and the command come with the same installation
+      setup: { command: this.helper === null ? null : SETUP_COMMAND },
       publicLink: {
         on: this.linkOpen,
         url: this.linkOpen && this.stored !== null ? publicUrl(this.stored) : null,
@@ -354,39 +354,6 @@ export class TailscaleService {
 
   private get helper(): TailscaleHelper | null {
     return this.options.helper ?? null;
-  }
-
-  // Installs Tailscale if it is missing, starts it and connects this machine. That takes minutes, so it goes on after the
-  // answer; state() tells how far it is and where the owner signs in.
-  async setup(): Promise<TailscaleState> {
-    const { helper } = this;
-    if (helper === null) throw new AppError(409, 'TAILSCALE_SETUP_UNAVAILABLE', 'This installation cannot set up Tailscale by itself. Follow the steps by hand.');
-    await this.refreshLogin();
-    // without a login everybody in the home network could connect this machine to a Tailscale network of their own
-    if (!this.options.login().enabled) throw new AppError(409, 'TAILSCALE_SETUP_NEEDS_LOGIN', 'Set a password for WorldFoundry first.');
-    if (this.setupState.step === null) {
-      this.setupState = { step: 'start', loginUrl: null, error: null };
-      void this.runSetup(helper);
-    }
-    return this.state();
-  }
-
-  private async runSetup(helper: TailscaleHelper): Promise<void> {
-    try {
-      const result = await this.options.lock.run('tailscale', () =>
-        helper.run({ action: 'setup' }, { timeoutMs: SETUP_TIMEOUT_MS, onStep: (step) => (this.setupState = { ...this.setupState, step }) }),
-      );
-      const loginUrl = APPROVAL_URL.exec(`${result.stdout}\n${result.stderr}\n`)?.[1] ?? null;
-      this.setupState = { step: null, loginUrl, error: null };
-      this.logger.info({ signIn: loginUrl !== null }, 'Tailscale was set up');
-      await this.options.activity?.record({ actorKind: 'system', action: 'tailscale.setup' });
-    } catch (error) {
-      const code = error instanceof HelperError ? error.code : 'INTERNAL';
-      const detail = (error instanceof Error ? error.message : String(error)).slice(0, 2000);
-      // the activity log failing does not undo what was set up
-      if (this.setupState.step !== null) this.setupState = { step: null, loginUrl: null, error: { code, detail } };
-      this.logger.warn({ code, detail }, 'Setting up Tailscale failed');
-    }
   }
 
   // A change of the forwarding: with the right of this account where the owner gave it, otherwise through the helper

@@ -673,7 +673,7 @@ export function createServices(options: ServiceOptions): Services {
     lock,
     listening: () => ({ host: network.activeHost, port: network.activePort }),
     helper: options.tailscale?.helper ?? findTailscaleHelper(config.updateDir, installRootOf(), options.platform),
-    login: () => ({ enabled: auth.enabled, password: auth.credential === 'password', twoStep: auth.totpEnabled }),
+    login: () => ({ password: auth.credential === 'password', twoStep: auth.totpEnabled }),
     refreshLogin: () => auth.refreshIfStale(),
     activity,
     logger,

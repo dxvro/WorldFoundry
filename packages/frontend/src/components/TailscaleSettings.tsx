@@ -1,17 +1,17 @@
-import { CircleCheck, CircleDashed, Download, ExternalLink, Plug, RotateCcw } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { CircleCheck, CircleDashed, ExternalLink, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { tailscaleApi } from '../lib/endpoints';
 import { safeHref } from '../lib/markdown';
 import { Link, systemPath } from '../lib/router';
 import type { TailscaleState } from '../lib/types';
 import type { QueryState } from '../lib/useQuery';
+import { useVisibleInterval } from '../lib/useVisibleInterval';
 import { CopyButton } from './CopyButton';
-import { Dialog } from './Dialog';
-import { Button, ErrorNotice, LoadingBlock, Notice, ProgressBar, Section, Toggle } from './ui';
+import { Button, ErrorNotice, LoadingBlock, Notice, Section, Toggle } from './ui';
 
-// how often the state is read again while Tailscale is being set up or the owner signs in
-const POLL_MS = 2500;
+// how often the state is read again while Tailscale is not connected: the owner sets it up in a terminal meanwhile
+const POLL_MS = 5000;
 const MACHINES_URL = 'https://login.tailscale.com/admin/machines';
 const DOWNLOAD_URL = 'https://tailscale.com/download';
 const DOCS_URL = 'https://github.com/dxvro/WorldFoundry/blob/main/docs/CONFIGURATION.md#friends-outside-the-home-network';
@@ -79,93 +79,22 @@ function ManualSetup({ state }: { state: TailscaleState }): ReactNode {
   }
 }
 
-// The states WorldFoundry gets out of by itself where its installation has the helper for it
-const CAN_SET_UP: ReadonlyArray<TailscaleState['status']> = ['missing', 'stopped', 'signed-out', 'off'];
+// The states the command of the installation gets out of
+const COMMAND_HELPS: ReadonlyArray<TailscaleState['status']> = ['missing', 'stopped', 'signed-out'];
 
-function Setup({ state, query }: { state: TailscaleState; query: QueryState<TailscaleState> }): ReactNode {
+function Setup({ state }: { state: TailscaleState }): ReactNode {
   const { t } = useI18n();
-  const s = t.friends.connection.setup;
-  const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const { available, step, error: failed } = state.setup;
-  const loginUrl = state.setup.loginUrl === null ? null : safeHref(state.setup.loginUrl);
-
-  if (step !== null) {
-    return (
-      <div className="space-y-2" role="status">
-        <p>{s.steps[step]}</p>
-        <ProgressBar percent={null} label={s.steps[step]} />
-      </div>
-    );
-  }
-  if (!available || !CAN_SET_UP.includes(state.status)) return <ManualSetup state={state} />;
-
-  const start = async (): Promise<void> => {
-    setAsking(false);
-    setBusy(true);
-    setError(null);
-    try {
-      query.setData(await tailscaleApi.setup());
-    } catch (cause) {
-      setError(cause);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const install = state.status === 'missing';
-
+  const c = t.friends.connection;
+  const { command } = state.setup;
+  if (command === null || !COMMAND_HELPS.includes(state.status)) return <ManualSetup state={state} />;
   return (
-    <div className="space-y-4">
-      {loginUrl !== null ? (
-        <Notice
-          tone="warn"
-          title={s.loginTitle}
-          action={
-            <Button size="sm" loading={busy} onClick={() => void start()}>
-              {s.loginAgain}
-            </Button>
-          }
-        >
-          {s.login} <Outside href={loginUrl}>{s.loginLink}</Outside>
-        </Notice>
-      ) : (
-        <div className="space-y-2">
-          <p>{install ? s.installHint : s.connectHint}</p>
-          <Button variant="primary" size="sm" icon={install ? Download : Plug} loading={busy} onClick={() => (install ? setAsking(true) : void start())}>
-            {install ? s.install : s.connect}
-          </Button>
-        </div>
-      )}
-      {failed === null ? null : (
-        <Notice tone="error" title={s.errors[failed.code] ?? s.errors.INTERNAL}>
-          {failed.detail === '' ? undefined : <code className="text-sm break-words whitespace-pre-wrap">{failed.detail}</code>}
-        </Notice>
-      )}
-      {error === null ? null : <ErrorNotice error={error} />}
-      <details>
-        <summary className="cursor-pointer text-sm text-dim">{s.byHand}</summary>
-        <div className="pt-3">
-          <ManualSetup state={state} />
-        </div>
-      </details>
-      <Dialog
-        open={asking}
-        title={s.dialogTitle}
-        onClose={() => setAsking(false)}
-        footer={
-          <>
-            <Button onClick={() => setAsking(false)}>{t.common.cancel}</Button>
-            <Button variant="primary" onClick={() => void start()}>
-              {s.install}
-            </Button>
-          </>
-        }
-      >
-        {s.dialog.map((text) => (
-          <p key={text}>{text}</p>
-        ))}
-      </Dialog>
+    <div className="space-y-2">
+      <p>{c.setup.hint}</p>
+      <Copyable text={command} />
+      <p className="hint">{c.setup.what}</p>
+      <p className="hint">{c.setup.why}</p>
+      <p className="hint">{c.setup.risk}</p>
+      {state.status === 'missing' ? <p className="hint">{c.notFound}</p> : null}
     </div>
   );
 }
@@ -224,42 +153,56 @@ function PublicLink({ state, query }: { state: TailscaleState; query: QueryState
 }
 
 // System > Friends: connecting friends outside the home network, by sharing this machine in Tailscale or with a public link
-export function TailscaleSection({ query }: { query: QueryState<TailscaleState> }): ReactNode {
+export function TailscaleSection({ query, active }: { query: QueryState<TailscaleState>; active: boolean }): ReactNode {
   const { t } = useI18n();
   const c = t.friends.connection;
   const state = query.data;
   const { loading, reload, error } = query;
-  // The next look starts after the answer to the last one, so a slow answer is never cut off. `state` and `error` are
-  // among the dependencies because a quick answer can arrive without `loading` ever being seen as true.
-  const waiting = state !== undefined && (state.setup.step !== null || state.setup.loginUrl !== null);
+  // the reading this page does by itself shows no sign of loading, one the owner asks for does
+  const [asked, setAsked] = useState(false);
   useEffect(() => {
-    if (!waiting || loading) return;
-    const timer = setTimeout(reload, POLL_MS);
-    return () => clearTimeout(timer);
-  }, [waiting, loading, reload, state, error]);
+    if (!loading) setAsked(false);
+  }, [loading]);
+  // an error stays until the next answer, instead of flickering with every reading
+  const lastError = useRef(error);
+  if (!loading) lastError.current = error;
+  const shownError = error ?? (loading && !asked ? lastError.current : null);
+  const waiting = state !== undefined && state.status !== 'running';
+  // a slow answer is never cut off by the next look
+  useVisibleInterval(() => {
+    if (active && waiting && !loading) reload();
+  }, POLL_MS);
   return (
     <>
       <Section
         title={c.title}
         description={c.intro}
         action={
-          <Button size="sm" icon={RotateCcw} loading={loading && !waiting} onClick={reload}>
+          <Button
+            size="sm"
+            icon={RotateCcw}
+            loading={loading && (asked || !waiting)}
+            onClick={() => {
+              setAsked(true);
+              reload();
+            }}
+          >
             {c.refresh}
           </Button>
         }
       >
-        {query.error !== null ? (
-          <ErrorNotice error={query.error} />
+        {shownError !== null ? (
+          <ErrorNotice error={shownError} />
         ) : state === undefined ? (
           <LoadingBlock label={t.common.loading} />
         ) : (
           <div className="space-y-4">
-            <p className="flex items-center gap-2 font-medium">
+            <p role="status" className="flex items-center gap-2 font-medium">
               {state.status === 'running' ? <CircleCheck aria-hidden className="size-4 text-ok" /> : <CircleDashed aria-hidden className="size-4 text-faint" />}
               {c.status[state.status]}
             </p>
             {state.status !== 'running' ? (
-              <Setup state={state} query={query} />
+              <Setup state={state} />
             ) : state.urls.length === 0 ? (
               <Notice tone="warn">{c.notListening}</Notice>
             ) : (

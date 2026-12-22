@@ -292,7 +292,7 @@ systemctl enable worldfoundry-update.path >/dev/null 2>&1
 # up to version 0.13.0 a few broken requests in a row could end the trigger through the start limit of systemd
 systemctl reset-failed worldfoundry-update.path worldfoundry-update.service >/dev/null 2>&1 || true
 systemctl start worldfoundry-update.path >/dev/null 2>&1 || warn "The update trigger worldfoundry-update.path could not be started."
-systemctl enable --now worldfoundry-tailscale.path >/dev/null 2>&1 || warn "The trigger worldfoundry-tailscale.path could not be started; Tailscale has to be set up by hand."
+systemctl enable --now worldfoundry-tailscale.path >/dev/null 2>&1 || warn "The trigger worldfoundry-tailscale.path could not be started; the public link cannot be switched from the web interface."
 
 configured_port="$(sed -n "s/^PORT=['\"]\{0,1\}\([0-9]\{1,5\}\).*/\1/p" "$CONF_FILE" | head -n 1)"
 [ -n "$configured_port" ] || configured_port=3000

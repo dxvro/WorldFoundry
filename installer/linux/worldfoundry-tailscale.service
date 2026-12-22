@@ -1,7 +1,7 @@
 [Unit]
-Description=WorldFoundry - set up Tailscale (privileged)
+Description=WorldFoundry - switch the public link of Tailscale (privileged)
 Documentation=file:///opt/worldfoundry/README.txt
-# Deliberately no dependency on worldfoundry.service: stopping the application must not end a running installation.
+# Deliberately no dependency on worldfoundry.service: stopping the application must not end a running change.
 After=network.target
 # Several requests in a row (link on, link off) must not block the trigger
 StartLimitIntervalSec=0
@@ -10,5 +10,5 @@ StartLimitIntervalSec=0
 Type=oneshot
 User=root
 ExecStart=/opt/worldfoundry/node/node /opt/worldfoundry/tools/tailscale-setup.mjs
-TimeoutStartSec=1200
+TimeoutStartSec=300
 UMask=0077

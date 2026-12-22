@@ -165,7 +165,6 @@ export interface InviteInput {
 
 export const tailscaleApi = {
   state: (signal?: AbortSignal): Promise<TailscaleState> => request('/api/system/tailscale', signal === undefined ? {} : { signal }),
-  setup: (): Promise<TailscaleState> => request('/api/system/tailscale/setup', { method: 'POST', body: { confirm: true } }),
   setPublicLink: (enabled: boolean): Promise<TailscaleState> => request('/api/system/tailscale/public-link', { method: 'PUT', body: { enabled } }),
 };
 

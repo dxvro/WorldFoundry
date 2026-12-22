@@ -239,7 +239,7 @@ export function SystemPage({ tab }: { tab: SystemTab }): ReactNode {
       </Panel>
 
       <Panel id="friends" tab={tab}>
-        <FriendsSettings />
+        <FriendsSettings active={tab === 'friends'} />
       </Panel>
 
       <Panel id="backups" tab={tab}>

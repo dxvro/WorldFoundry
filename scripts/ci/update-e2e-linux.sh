@@ -25,11 +25,14 @@ FAKE_PID=""
 log() { printf '\n=== %s\n' "$*"; }
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+# the address for signing in does not belong in a public log
+show_tailscale_log() { sed 's#https://login\.tailscale\.com/[^[:space:]]*#<address>#g' "$WORK/tailscale.log"; }
 dump() {
   printf '\n--- Diagnostics ---\n'
   sudo journalctl -u worldfoundry -u worldfoundry-update -u worldfoundry-tailscale --no-pager -n 120 2>/dev/null || true
   sudo cat /var/lib/worldfoundry-update/status.json 2>/dev/null || true
   sudo tail -n 60 /var/lib/worldfoundry-update/updater.log 2>/dev/null || true
+  [ ! -f "$WORK/tailscale.log" ] || show_tailscale_log
   ls -la /var/lib/worldfoundry-update /var/lib/worldfoundry-update/request 2>/dev/null || true
 }
 cleanup() {
@@ -151,21 +154,53 @@ test "$(cat /opt/worldfoundry/VERSION)" = "$NEXT"
 systemctl is-active worldfoundry worldfoundry-update.path
 state | jq -r '.history[0].message' | grep -q "$NEXT"
 
-log "Tailscale: the helper refuses other requests, and installs the real Tailscale"
+log "Tailscale: the helper refuses to set it up on request"
 systemctl is-active worldfoundry-tailscale.path
-sudo -u worldfoundry sh -c 'cd /var/lib/worldfoundry-update/request && echo "{\"schema\":1,\"id\":\"0b7f7c8e-1111-4222-8333-444455556666\",\"action\":\"setup\",\"args\":[\"--ssh\"]}" > t.tmp && mv t.tmp tailscale.json'
-wait_for "Removal of the invalid request" 30 sudo test ! -e /var/lib/worldfoundry-update/request/tailscale.json
-test ! -e /var/lib/worldfoundry-update/tailscale-status.json
+UPDATE_ROOT=/var/lib/worldfoundry-update
+request_tailscale() { # <fields after the id>
+  sudo -u worldfoundry sh -c "cd $UPDATE_ROOT/request && printf '%s' '{\"schema\":1,\"id\":\"0b7f7c8e-1111-4222-8333-444455556666\",$1}' > t.tmp && mv t.tmp tailscale.json"
+  wait_for "Removal of the request" 30 sudo test ! -e "$UPDATE_ROOT/request/tailscale.json"
+  wait_for "End of the helper" 60 sh -c 'test "$(systemctl show -p ActiveState --value worldfoundry-tailscale.service)" = inactive'
+}
+request_tailscale '"action":"setup"'
+sudo test ! -e "$UPDATE_ROOT/tailscale-status.json"
+if command -v tailscale >/dev/null; then fail "A request must not install Tailscale."; fi
 tailscale_state() { call "$BASE/api/system/tailscale"; }
 tailscale_is() { tailscale_state | jq -e "$1"; }
-tailscale_is '.status == "missing" and .setup.available' >/dev/null
-call -X POST "$BASE/api/system/tailscale/setup" -d '{"confirm":true}' | jq -e '.setup.step != null' >/dev/null
-wait_for "End of the Tailscale setup" 600 tailscale_is '.setup.step == null'
-tailscale_state | jq '{status, version, error: .setup.error, login: (.setup.loginUrl != null)}'
-# the runner never signs in: the address for it is where this ends
-tailscale_is '.status == "signed-out" and .setup.error == null and (.setup.loginUrl | startswith("https://login.tailscale.com/"))' >/dev/null
-test "$(sudo stat -c '%U:%G %a' /var/lib/worldfoundry-update/tailscale-status.json)" = "root:worldfoundry 640"
-test -z "$(sudo tailscale debug prefs | jq -r '.OperatorUser // empty')"
+tailscale_is '.status == "missing" and .setup.command == "sudo worldfoundry setup-tailscale"' >/dev/null
+
+log "Tailscale: the command in the terminal installs the real Tailscale"
+code=0
+sudo worldfoundry setup-tailscale --ssh || code=$?
+test "$code" -eq 2
+# The runner never signs in: the command waits for that until it is ended the way Ctrl+C does. `timeout` is only the
+# emergency brake.
+sudo timeout --preserve-status --signal=INT --kill-after=90 300 worldfoundry setup-tailscale >"$WORK/tailscale.log" 2>&1 &
+SETUP_PID=$!
+wait_for "Address for signing in" 280 grep -q 'https://login\.tailscale\.com/' "$WORK/tailscale.log"
+# [t]: the pattern must not match the command line that carries it
+sudo pkill -INT -f '[t]ailscale-setup.mjs setup'
+code=0
+wait "$SETUP_PID" || code=$?
+show_tailscale_log
+test "$code" -eq 130
+grep -q 'was withdrawn' "$WORK/tailscale.log"
+# nobody can finish that sign-in any more, and the restarted service asks for no new one by itself
+for _ in $(seq 1 10); do
+  status="$(sudo -u worldfoundry tailscale status --json --peers=false)"
+  jq -e '.BackendState == "NeedsLogin" and (.AuthURL // "") == ""' <<<"$status" >/dev/null || fail "A sign-in is still open."
+  sleep 1
+done
+tailscale_state | jq '{status, version}'
+tailscale_is '.status == "signed-out"' >/dev/null
+prefs="$(sudo tailscale debug prefs)"
+jq -e '(.OperatorUser // "") == ""' <<<"$prefs" >/dev/null
+test -z "$(sudo find /run -maxdepth 1 -name 'worldfoundry-tailscale-*')"
+
+log "Tailscale: the helper still answers requests for the public link"
+request_tailscale '"action":"funnel-off","httpsPort":443'
+sudo jq -e '.state == "done"' "$UPDATE_ROOT/tailscale-status.json" >/dev/null
+test "$(sudo stat -c '%U:%G %a' "$UPDATE_ROOT/tailscale-status.json")" = "root:worldfoundry 640"
 
 log "Uninstall keeps the data"
 sudo /opt/worldfoundry/uninstall.sh

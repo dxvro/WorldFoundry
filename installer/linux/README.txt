@@ -27,6 +27,11 @@ Password: The access token is the first password; you can set your own under "Sy
 
   sudo worldfoundry reset-password
 
+Friends outside the home network: this installs Tailscale, connects this machine and shows a link for signing in. Then
+continue in the web interface under "System > Friends".
+
+  sudo worldfoundry setup-tailscale
+
 Update: extract the new archive and run "sudo ./install.sh" again. Data and configuration are kept.
 
 Uninstall:

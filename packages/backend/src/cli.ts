@@ -30,6 +30,11 @@ const USAGE = `WorldFoundry - administration on the server machine
     --password-stdin   reads the new password from standard input (first line, at least 10 characters)
 
     The access token (AUTH_TOKEN) in the configuration file stays unchanged; it keeps working for scripts.
+
+  sudo worldfoundry setup-tailscale
+
+    Only on Linux, installed with install.sh: installs Tailscale and connects this machine, for friends
+    outside the home network.
 `;
 
 async function readAllStdin(): Promise<string> {

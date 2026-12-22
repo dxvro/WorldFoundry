@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -104,39 +104,124 @@ describe('the connection with Tailscale', () => {
     }
   });
 
-  it('installs Tailscale after a question and shows where to sign in', async () => {
-    const ready = { available: true, step: null, loginUrl: null, error: null };
-    let current = tailscaleFixture({ setup: ready });
+  it('shows the command of the installation instead of the steps by hand where it helps', async () => {
+    const command = 'sudo worldfoundry setup-tailscale';
+    for (const status of ['missing', 'stopped', 'signed-out'] as const) {
+      setup({ status, setup: { command } });
+      const { unmount } = render(<App />);
+      const part = await section('Connect with Tailscale');
+      expect(await within(part).findByText(command), status).toBeInTheDocument();
+      expect(within(part).getByRole('button', { name: `Copy ${command}` })).toBeInTheDocument();
+      expect(within(part).getByText(/Why in a terminal\?/)).toBeInTheDocument();
+      expect(within(part).getByText(/First stop servers with mods you do not trust/)).toBeInTheDocument();
+      expect(within(part).queryByText(/sudo tailscale up|systemctl|curl/)).not.toBeInTheDocument();
+      // nothing here starts the setup
+      expect(within(part).getAllByRole('button').map((button) => button.textContent)).not.toContain('Install Tailscale');
+      unmount();
+    }
+    setup({ status: 'off', setup: { command } });
+    render(<App />);
+    expect(await within(await section('Connect with Tailscale')).findByText('sudo tailscale up')).toBeInTheDocument();
+    expect(screen.queryByText(command)).not.toBeInTheDocument();
+  });
+
+  it('notices by itself when Tailscale is connected, and asks no more after that', async () => {
+    let current = tailscaleFixture({ setup: { command: 'sudo worldfoundry setup-tailscale' } });
     setup();
     api.set('GET /api/system/tailscale', () => ({ body: current }));
-    api.set('POST /api/system/tailscale/setup', () => ({ status: 202, body: (current = tailscaleFixture({ setup: { ...ready, step: 'install' } })) }));
-    const user = userEvent.setup();
-    render(<App />);
-    const part = await section('Connect with Tailscale');
-    await user.click(await within(part).findByRole('button', { name: 'Install Tailscale' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/official installation script from tailscale.com/)).toBeInTheDocument();
-    expect(api.callsTo('POST /api/system/tailscale/setup')).toHaveLength(0);
-    await user.click(within(dialog).getByRole('button', { name: 'Install Tailscale' }));
-    expect(await within(part).findByRole('progressbar')).toBeInTheDocument();
-    expect(api.callsTo('POST /api/system/tailscale/setup').map((call) => call.body)).toEqual([{ confirm: true }]);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<App />);
+      const part = await section('Connect with Tailscale');
+      expect(await within(part).findByText('Tailscale was not found on this machine.')).toBeInTheDocument();
+      current = tailscaleFixture({ status: 'signed-out', setup: { command: 'sudo worldfoundry setup-tailscale' } });
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+      expect(await within(part).findByText('Tailscale is not signed in on this machine.')).toBeInTheDocument();
+      current = tailscaleFixture({ status: 'running', urls: ['http://100.1.2.3:3000'] });
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+      expect(await within(part).findByText('Tailscale is connected.')).toBeInTheDocument();
+      const asked = api.callsTo('GET /api/system/tailscale').length;
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(api.callsTo('GET /api/system/tailscale')).toHaveLength(asked);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
-    // the page follows by itself
-    current = tailscaleFixture({ status: 'signed-out', setup: { ...ready, loginUrl: 'https://login.tailscale.com/a/abc' } });
-    expect(await within(part).findByRole('link', { name: 'Sign in to Tailscale' }, { timeout: 6000 })).toHaveAttribute('href', 'https://login.tailscale.com/a/abc');
-    current = tailscaleFixture({ status: 'running', setup: ready });
-    expect(await within(part).findByText('Tailscale is connected.', {}, { timeout: 6000 })).toBeInTheDocument();
-  }, 15_000);
+  it('asks only while it is visible, and keeps an error in place meanwhile', async () => {
+    setup();
+    let hidden = false;
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const count = (): number => api.callsTo('GET /api/system/tailscale').length;
+    const wait = (ms: number): Promise<unknown> => act(() => vi.advanceTimersByTimeAsync(ms));
+    const show = (value: boolean): Promise<unknown> =>
+      act(async () => {
+        hidden = !value;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    try {
+      render(<App />);
+      const part = await section('Connect with Tailscale');
+      expect(await within(part).findByText('Tailscale was not found on this machine.')).toBeInTheDocument();
+      await wait(6000);
+      expect(count()).toBeGreaterThan(1);
 
-  it('names the step that failed and connects without a question', async () => {
-    setup({ status: 'off', setup: { available: true, step: null, loginUrl: null, error: { code: 'INSTALL', detail: 'E: Could not get lock' } } });
-    api.set('POST /api/system/tailscale/setup', () => ({ status: 409, body: { error: { code: 'TAILSCALE_SETUP_NEEDS_LOGIN', message: 'x' } } }));
+      await show(false);
+      let before = count();
+      await wait(30_000);
+      expect(count()).toBe(before);
+      await show(true);
+      expect(count()).toBe(before + 1);
+
+      // the tab stays built behind another one
+      await act(async () => screen.getByRole('link', { name: 'Activity' }).click());
+      await wait(100);
+      before = count();
+      await wait(30_000);
+      expect(count()).toBe(before);
+      await act(async () => screen.getByRole('link', { name: 'Friends' }).click());
+      await wait(6000);
+      expect(count()).toBeGreaterThan(before);
+
+      api.set('GET /api/system/tailscale', () => ({ status: 500, body: { error: { code: 'INTERNAL_ERROR', message: 'x' } } }));
+      await wait(6000);
+      expect(within(part).getByRole('alert')).toBeInTheDocument();
+      // an answer that takes its time: the notice stays
+      let answer = (): void => undefined;
+      const slow = new Promise<void>((resolve) => (answer = resolve));
+      api.set('GET /api/system/tailscale', () => {
+        const body = new ReadableStream({
+          start: async (stream) => {
+            await slow;
+            stream.enqueue(new TextEncoder().encode(JSON.stringify(tailscaleFixture())));
+            stream.close();
+          },
+        });
+        return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
+      });
+      before = count();
+      await wait(6000);
+      expect(count()).toBe(before + 1);
+      expect(within(part).getByRole('alert')).toBeInTheDocument();
+      answer();
+      await wait(100);
+      expect(within(part).queryByRole('alert')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('still names what older versions wrote into the activity log', async () => {
+    setup({}, '/system/activity');
+    const entry = { at: 1, actorName: null, serverId: null, detail: null };
+    api.set('GET /api/activity', () => ({
+      body: { entries: [{ ...entry, id: 2, actorKind: 'system', action: 'tailscale.setup' }, { ...entry, id: 1, actorKind: 'owner', action: 'POST /api/system/tailscale/setup' }], nextBefore: null },
+    }));
     render(<App />);
-    const part = await section('Connect with Tailscale');
-    expect(await within(part).findByText('E: Could not get lock')).toBeInTheDocument();
-    expect(within(part).getByText('sudo tailscale up')).toBeInTheDocument();
-    await userEvent.click(within(part).getByRole('button', { name: 'Connect Tailscale' }));
-    expect(await within(part).findByText('Set a password for WorldFoundry first.')).toBeInTheDocument();
+    expect(await screen.findByText('Set up Tailscale')).toBeInTheDocument();
+    expect(screen.getByText('Started setting up Tailscale')).toBeInTheDocument();
   });
 
   it('names the address and how to share the machine', async () => {

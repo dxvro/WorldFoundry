@@ -385,6 +385,7 @@ sudo systemctl stop worldfoundry
 - On stop, systemd gives WorldFoundry up to 180 seconds (`TimeoutStopSec=180`) to stop all game servers cleanly. `SIGTERM` goes only to the application (`KillMode=mixed`), which shuts down all game servers cleanly; only after the timeout is the rest killed with `SIGKILL`. If `STOP_TIMEOUT_SECONDS` is above about 160, also raise `TimeoutStopSec` with `systemctl edit`.
 - The unit sets `NoNewPrivileges`, `ProtectSystem=strict` (write access only to `/var/lib/worldfoundry`), `ProtectHome`, `PrivateTmp`, and restricted address families and capabilities. It deliberately has **no** `MemoryDenyWriteExecute` and no system call filter, so that Java runs.
 - The unit is hardened. WorldFoundry can write only to `/var/lib/worldfoundry`. If you set `SERVERS_DIR` to another folder, add that path to the service with `sudo systemctl edit worldfoundry` (`ReadWritePaths=`).
+- Friends outside the home network: `sudo worldfoundry setup-tailscale` installs Tailscale, connects this machine and shows a link for signing in. See [Friends outside the home network](CONFIGURATION.md#friends-outside-the-home-network).
 
 ### 3.5 Updating on Linux
 

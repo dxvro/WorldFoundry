@@ -205,9 +205,23 @@ Game ports (Minecraft 25565 and so on) are separate: forward them in the router 
 
 **System > Friends** connects friends with [Tailscale](https://tailscale.com/) in one of two ways. Tailscale has to run on this machine for both.
 
-**On Linux, installed with `install.sh`:** **Install Tailscale** does it for you (owner only, and only with a login set up). It runs the official script `https://tailscale.com/install.sh` with root rights, starts the service and connects the machine; then you open the link it shows and sign in with your Tailscale account. Tailscale adds its own package source, so the updates of the system keep it current. Uninstalling WorldFoundry leaves Tailscale installed.
+**On Linux, installed with `install.sh`,** one command in a terminal on this machine does it. **System > Friends** shows it with a button to copy it:
 
-WorldFoundry itself stays without rights. A small helper (`worldfoundry-tailscale.service`, root) takes exactly three requests: set Tailscale up, switch a Funnel port on for a port of this machine, and switch it off. Everything that runs as the user `worldfoundry`, also a harmful mod, could send these requests too, but nothing beyond them. While Tailscale is not signed in on this machine, that is enough for such a mod to start the setup itself and connect the machine to the Tailscale network of somebody else, who then reaches all its ports. A server that runs [isolated](#isolating-game-servers) cannot do this, because it has no access to the folder for the requests; servers without isolation still can. To do without it: `sudo systemctl disable --now worldfoundry-tailscale.path` (an update switches it on again).
+```bash
+sudo worldfoundry setup-tailscale
+```
+
+It installs Tailscale with the official script `https://tailscale.com/install.sh` if it is missing, starts its service and connects the machine. It shows a link, which you open on any device to sign in with your Tailscale account, and waits until you are done (Ctrl+C ends it and withdraws the link). At the end it shows the machine, the account and the network: check that they are yours, otherwise run `sudo tailscale logout` and start again. The web interface then notices the connection by itself. On a machine that is signed in already, the command changes nothing. Tailscale adds its own package source, so the updates of the system keep it current. Uninstalling WorldFoundry leaves Tailscale installed.
+
+The web interface cannot connect the machine itself, on purpose. Up to version 0.14.0 it could, and so could everything else that runs as the user `worldfoundry`: a harmful mod was able to start the setup at any time and join the machine to the Tailscale network of somebody else, who then reached all its ports. That is no longer possible. Only `sudo` starts the setup, and a request for it, also one from an older version, is dropped. A machine that is connected already stays connected after the update.
+
+One risk remains, only **while a sign-in is open**: Tailscale shows its link to every user of this machine (`tailscale status --json`), and whoever opens it first decides which network the machine joins. A machine whose sign-in has expired can open such a link by itself, without the command. A harmful mod could be faster than you. [Isolation](#isolating-game-servers) does not prevent that, because it does not block the socket of the Tailscale service. Therefore:
+
+- Stop servers with mods you do not trust before you run the command, and compare the account it shows at the end.
+- If you end the command before signing in, it restarts the Tailscale service, which forgets the link, and says so if that did not work. On a machine that was signed in before, for example with an expired sign-in, it leaves the service alone and tells you when a link is still open. After `kill -9` or a power cut nothing is withdrawn: `sudo systemctl restart tailscaled` does it then.
+- The same applies to `sudo tailscale up` by hand, which leaves the link open when you end it.
+
+WorldFoundry itself stays without rights. For the [public link](#public-link-web-interface-only) there is a small helper (`worldfoundry-tailscale.service`, root), which takes exactly two requests: switch a Funnel port (443, 8443 or 10000) on for a port of this machine, and switch it off. Everything that runs as the user `worldfoundry`, also a harmful mod, can still send these two. On a machine that is connected to Tailscale, and once Funnel is allowed in your Tailscale network, a mod could therefore put any local port of this machine on the internet, not only that of WorldFoundry, or take your public link back. It cannot start a sign-in, change another setting of Tailscale or run a command. A server that runs [isolated](#isolating-game-servers) cannot send requests, because it has no access to the folder for them; servers without isolation can. If you do not need the public link, you can switch the helper off: `sudo systemctl disable --now worldfoundry-tailscale.path` (an update switches it on again).
 
 **Everywhere else** (Windows, portable, from source), install it once by hand. On Linux:
 
@@ -318,6 +332,7 @@ Limits of these checks:
 What it does not protect from:
 
 - The network stays open, including the web interface of WorldFoundry on this computer. Set a password.
+- Sockets of system services that every user may open stay reachable, for example that of [Tailscale](#friends-outside-the-home-network).
 - The server can still destroy or change its own world and settings. Backups help against that.
 - The command line of other processes stays visible (`/proc/<pid>/cmdline`). Some games get passwords that way.
 - Linux before 6.12 does not keep an isolated server from ending other processes of the same user.
