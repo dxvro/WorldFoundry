@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LOADERS } from '../db/enums.js';
 import { AppError } from '../http/errors.js';
+import { readLimited } from '../lib/read-limited.js';
 
 export const EXPORT_MANIFEST_NAME = 'worldfoundry-export.json';
 export const EXPORT_MANIFEST_FORMAT = 1;
@@ -59,10 +60,12 @@ export function serializeManifest(manifest: ExportManifest): Buffer {
   return Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 }
 
+const tooLarge = (): AppError => new AppError(422, 'EXPORT_MANIFEST_INVALID', `The file ${EXPORT_MANIFEST_NAME} is too large.`, undefined, { file: EXPORT_MANIFEST_NAME, problem: 'too-large' });
+
+export const readManifestFile = async (file: string): Promise<ExportManifest> => parseManifest(await readLimited(file, MAX_MANIFEST_BYTES, tooLarge));
+
 export function parseManifest(data: Buffer): ExportManifest {
-  if (data.length > MAX_MANIFEST_BYTES) {
-    throw new AppError(422, 'EXPORT_MANIFEST_INVALID', `The file ${EXPORT_MANIFEST_NAME} is too large.`, undefined, { file: EXPORT_MANIFEST_NAME, problem: 'too-large' });
-  }
+  if (data.length > MAX_MANIFEST_BYTES) throw tooLarge();
   let json: unknown;
   try {
     json = JSON.parse(data.toString('utf8').replace(/^﻿/, ''));

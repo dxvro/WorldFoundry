@@ -1,7 +1,6 @@
 import { open, stat } from 'node:fs/promises';
-import { readDirectory } from '../archive/zip.js';
 import { extractTarGz, type ExtractReport } from '../archive/tar.js';
-import { extractZip } from '../archive/zip.js';
+import { extractZip, readDirectory } from '../archive/zip.js';
 import { AppError } from '../http/errors.js';
 import { assertFreeSpace, sizeText, type FreeSpaceReader } from '../lib/disk.js';
 
@@ -49,6 +48,11 @@ async function gzipTrailerSize(file: string): Promise<number> {
   }
 }
 
+// a function of its own, so the entries are free again before extractZip reads them once more
+async function declaredBytes(archive: string, maxEntries: number): Promise<number> {
+  return (await readDirectory(archive, maxEntries)).reduce((sum, entry) => sum + entry.size, 0);
+}
+
 const bombError = (): AppError =>
   new AppError(
     422,
@@ -86,10 +90,7 @@ export async function stageArchive(
   try {
     if (format === 'zip') {
       // the central directory states every size up front, so a bomb is rejected before anything is written
-      let declared = 0;
-      const entries = await readDirectory(archive);
-      if (entries.length > limits.maxEntries) throw new AppError(422, 'ARCHIVE_TOO_LARGE', 'The archive contains too many entries.');
-      for (const entry of entries) declared += entry.size;
+      const declared = await declaredBytes(archive, limits.maxEntries);
       if (declared > limits.maxBytes) throw tooLarge();
       ratioCheck(declared);
       await assertFreeSpace(freeSpace, dest, declared + 128 * MIB, 'archive-extract');

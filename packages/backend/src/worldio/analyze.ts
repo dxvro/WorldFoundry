@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { AppError } from '../http/errors.js';
 import { msg, type MessageRef, type Msg } from '../messages.js';
@@ -6,8 +5,8 @@ import type { Loader } from '../db/enums.js';
 import { listModFiles, mapLimit } from '../mods/files.js';
 import type { DetectedModDto, ImportAnalysisDto, ImportNotice, ModLoaderDto } from './dto.js';
 import { detectStagedWorld, type StagedWorld } from './layout.js';
-import { parseLevelDat, type LevelInfo } from './level-dat.js';
-import { parseManifest, type ExportManifest } from './manifest.js';
+import { readLevelDat, type LevelInfo } from './level-dat.js';
+import { readManifestFile, type ExportManifest } from './manifest.js';
 import { hashFileBoth, readJarMeta, type JarMeta } from './mod-meta.js';
 
 // Everything the import keeps about an analysed archive, including absolute paths the DTO must not expose
@@ -212,13 +211,13 @@ export async function gatherFacts(stageRoot: string): Promise<ImportFacts> {
   const world = await detectStagedWorld(stageRoot);
   let level: LevelInfo;
   try {
-    level = parseLevelDat(await readFile(path.join(world.worldDir, 'level.dat')));
+    level = await readLevelDat(path.join(world.worldDir, 'level.dat'));
   } catch (error) {
     if (error instanceof AppError) throw error;
     throw new AppError(422, 'LEVEL_DAT_INVALID', 'The level.dat file could not be read.');
   }
   let manifest: ExportManifest | null = null;
-  if (world.manifestFile !== null) manifest = parseManifest(await readFile(world.manifestFile));
+  if (world.manifestFile !== null) manifest = await readManifestFile(world.manifestFile);
   const collected = { mods: [] as FactMod[], unreadable: [] as string[] };
   await readJars(world, collected);
   mergeManifest(collected.mods, manifest);

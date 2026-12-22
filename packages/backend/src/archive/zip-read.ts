@@ -5,12 +5,15 @@ import { dataStart, readDirectory, type ZipEntry } from './zip.js';
 
 const corrupt = (): AppError => new AppError(422, 'ARCHIVE_CORRUPT', 'The archive is corrupt or incomplete.');
 
+// far more than any mod or plugin holds; the largest jars have some ten thousand entries
+const MAX_ENTRIES = 200_000;
+
 export type ZipDirectory = Map<string, ZipEntry>;
 
 // Entry table of a zip file by (normalised) name; later duplicates win like in most unzip tools.
-export async function zipDirectory(archive: string): Promise<ZipDirectory> {
+export async function zipDirectory(archive: string, maxEntries = MAX_ENTRIES): Promise<ZipDirectory> {
   const table: ZipDirectory = new Map();
-  for (const entry of await readDirectory(archive)) table.set(entry.name.replaceAll('\\', '/'), entry);
+  for (const entry of await readDirectory(archive, maxEntries)) table.set(entry.name.replaceAll('\\', '/'), entry);
   return table;
 }
 

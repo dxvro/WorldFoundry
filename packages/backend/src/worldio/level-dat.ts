@@ -1,6 +1,6 @@
 import { AppError } from '../http/errors.js';
 import { mcVersionFromDataVersion } from './data-versions.js';
-import { asList, asNumber, asString, child, childInsensitive, parseNbtFile, type NbtCompound, type NbtTag } from './nbt.js';
+import { asList, asNumber, asString, child, childInsensitive, parseNbtFile, readNbtFile, type NbtCompound, type NbtTag } from './nbt.js';
 
 export interface ForgeModEntry {
   id: string;
@@ -115,18 +115,28 @@ export function levelInfoFromNbt(root: NbtCompound): LevelInfo {
   };
 }
 
+const notALevel = (error: unknown): unknown =>
+  error instanceof AppError
+    ? new AppError(422, 'LEVEL_DAT_INVALID', 'The level.dat file is corrupt or not a Minecraft Java Edition world. Bedrock worlds are not supported.')
+    : error;
+
 // level.dat as it lies on disk: gzipped NBT
 export function parseLevelDat(file: Buffer): LevelInfo {
   let parsed;
   try {
     parsed = parseNbtFile(file);
   } catch (error) {
-    if (error instanceof AppError) {
-      throw new AppError(422, 'LEVEL_DAT_INVALID', 'The level.dat file is corrupt or not a Minecraft Java Edition world. Bedrock worlds are not supported.');
-    }
-    throw error;
+    throw notALevel(error);
   }
   return levelInfoFromNbt(parsed.root);
+}
+
+// The same from the file, whose size is checked before it is read
+export async function readLevelDat(file: string): Promise<LevelInfo> {
+  const { root } = await readNbtFile(file).catch((error: unknown) => {
+    throw notALevel(error);
+  });
+  return levelInfoFromNbt(root);
 }
 
 export const GAME_TYPE_LABEL: Record<number, string> = { 0: 'Survival', 1: 'Creative', 2: 'Adventure', 3: 'Spectator' };

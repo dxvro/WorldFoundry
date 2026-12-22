@@ -1,5 +1,6 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { AppError } from '../http/errors.js';
+import { readLimited } from '../lib/read-limited.js';
 
 // A small NBT (Named Binary Tag) reader and writer, big-endian "Java Edition" flavour. It keeps the tag types
 // so that a file read here can be written back unchanged; callers use the accessor helpers below.
@@ -20,12 +21,27 @@ export type NbtCompound = Extract<NbtTag, { type: 'compound' }>;
 const IDS: NbtTagType[] = ['end', 'byte', 'short', 'int', 'long', 'float', 'double', 'byteArray', 'string', 'list', 'compound', 'intArray', 'longArray'];
 const MAX_DEPTH = 512;
 export const MAX_NBT_BYTES = 64 * 1024 * 1024;
+// All list elements, compound entries and numbers of int and long arrays of one file together. A registry entry in the
+// level.dat of a modded world takes three (a compound with name and id), so this is enough for more than 600,000 of
+// them. The most expensive values, an empty compound and an empty byte array, were measured at about 236 bytes of
+// memory: at most about 470 MB, where 64 MiB of empty compounds would need 15 GB.
+export const MAX_NBT_VALUES = 2_000_000;
+// the fewest bytes a value of each type takes in the file
+const MIN_BYTES: Record<NbtTagType, number> = { end: 0, byte: 1, short: 2, int: 4, long: 8, float: 4, double: 8, byteArray: 4, string: 2, list: 5, compound: 1, intArray: 4, longArray: 4 };
 
 const invalid = (detail: string): AppError => new AppError(422, 'NBT_INVALID', `The NBT file is corrupt (${detail}).`, undefined, { detail });
 
 class Reader {
   private pos = 0;
+  private values = 0;
   constructor(private readonly buf: Buffer) {}
+
+  // called before `count` values are read, so a short file cannot announce a long list
+  announce(count: number, type: NbtTagType): void {
+    this.need(count * MIN_BYTES[type]);
+    this.values += count;
+    if (this.values > MAX_NBT_VALUES) throw invalid('too many values');
+  }
 
   private need(count: number): void {
     if (count < 0 || this.pos + count > this.buf.length) throw invalid('file ends unexpectedly');
@@ -108,14 +124,14 @@ function readPayload(r: Reader, type: NbtTagType, depth: number): NbtTag {
       return { type, value: r.string() };
     case 'intArray': {
       const length = r.i32();
-      if (length < 0 || length * 4 > MAX_NBT_BYTES) throw invalid('invalid length');
+      r.announce(length, 'int');
       const value: number[] = [];
       for (let i = 0; i < length; i++) value.push(r.i32());
       return { type, value };
     }
     case 'longArray': {
       const length = r.i32();
-      if (length < 0 || length * 8 > MAX_NBT_BYTES) throw invalid('invalid length');
+      r.announce(length, 'long');
       const value: bigint[] = [];
       for (let i = 0; i < length; i++) value.push(r.i64());
       return { type, value };
@@ -126,6 +142,7 @@ function readPayload(r: Reader, type: NbtTagType, depth: number): NbtTag {
       const length = r.i32();
       if (elementType === undefined || length < 0) throw invalid('invalid list');
       if (elementType === 'end' && length > 0) throw invalid('invalid list');
+      r.announce(length, elementType);
       const value: NbtTag[] = [];
       for (let i = 0; i < length; i++) value.push(readPayload(r, elementType, depth + 1));
       return { type, elementType, value };
@@ -138,6 +155,7 @@ function readPayload(r: Reader, type: NbtTagType, depth: number): NbtTag {
         const child = IDS[id];
         if (child === undefined) throw invalid(`unknown tag type ${id}`);
         const name = r.string();
+        r.announce(1, child);
         value.set(name, readPayload(r, child, depth + 1));
       }
       return { type, value };
@@ -167,8 +185,12 @@ export function parseNbtFile(data: Buffer, maxBytes = MAX_NBT_BYTES): { name: st
       throw invalid('faulty compression');
     }
   }
+  if (plain.length > maxBytes) throw invalid('too large');
   return parseNbt(plain);
 }
+
+// The same for a file on disk; the limit applies to the packed file as well
+export const readNbtFile = async (file: string): Promise<{ name: string; root: NbtCompound }> => parseNbtFile(await readLimited(file, MAX_NBT_BYTES, () => invalid('too large')));
 
 // ---- writing --------------------------------------------------------------------------------
 

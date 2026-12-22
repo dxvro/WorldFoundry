@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { copyFile, lstat, mkdir, readFile, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { unsafeEntry } from '../archive/safe-path.js';
@@ -25,7 +25,7 @@ import { scanServer } from '../mods/scanner.js';
 import type { ModrinthApi } from '../modrinth/types.js';
 import type { ProcessManager } from '../process/manager.js';
 import { compareWorldToTarget } from '../worldio/data-versions.js';
-import { parseLevelDat } from '../worldio/level-dat.js';
+import { readLevelDat } from '../worldio/level-dat.js';
 import {
   assertNoSymlinks,
   collectPackInventory,
@@ -39,10 +39,10 @@ import {
   type ModpackManifest,
   type PackInventoryEntry,
 } from './manifest.js';
+import { MAX_OVERRIDE_ENTRIES } from './mrpack.js';
 import { planModpackUpdate, type ModpackUpdatePlan } from './planner.js';
 import {
   DOWNLOAD_CONCURRENCY,
-  MAX_OVERRIDE_ENTRIES,
   MAX_PACK_BYTES,
   PACK_DIR,
   parseModpackRef,
@@ -737,7 +737,7 @@ export class ModpackUpdateService {
     const dir = this.serverDir(server.id);
     try {
       const level = await readLevelName(dir);
-      const info = parseLevelDat(await readFile(path.join(dir, level, 'level.dat')));
+      const info = await readLevelDat(path.join(dir, level, 'level.dat'));
       return { name: info.mcVersion, dataVersion: info.dataVersion };
     } catch {
       return null;

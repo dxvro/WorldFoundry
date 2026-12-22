@@ -1,11 +1,12 @@
-import { copyFile, cp, lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, lstat, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CONFIG_DIRS, CONFIG_FILES, DEFAULT_LEVEL } from '../backups/world.js';
 import { AppError } from '../http/errors.js';
 import { renameWithRetry } from '../lib/fs-retry.js';
+import { readLimited } from '../lib/read-limited.js';
 import { decodeProperties, PropertiesDocument } from '../properties/parser.js';
 import { EXPORT_MANIFEST_NAME } from './manifest.js';
-import { child, parseNbtFile, writeNbtGzip, nbt } from './nbt.js';
+import { child, readNbtFile, writeNbtGzip, nbt } from './nbt.js';
 import type { LevelInfo } from './level-dat.js';
 
 export type SourceKind = 'cm-export' | 'server' | 'world';
@@ -36,6 +37,7 @@ export interface StagedWorld {
 const JUNK = new Set(['__MACOSX', '.DS_Store', 'Thumbs.db', 'desktop.ini']);
 const SESSION_LOCK = 'session.lock';
 const MAX_WRAPPERS = 3;
+const MAX_PROPERTIES_BYTES = 1024 * 1024;
 
 const kindOf = (file: string): Promise<'file' | 'dir' | null> =>
   lstat(file).then(
@@ -77,8 +79,11 @@ export async function detectStagedWorld(stageRoot: string): Promise<StagedWorld>
   const propertiesFile = names.includes('server.properties') ? path.join(root, 'server.properties') : null;
   let levelFromProps: string | null = null;
   if (propertiesFile !== null) {
+    // refused and not skipped: the import reads the file again when it takes over the configuration
+    const tooLarge = (): AppError => new AppError(422, 'ARCHIVE_TOO_LARGE', 'The entry "server.properties" is larger than allowed.', undefined, { entry: 'server.properties' });
+    const data = (await kindOf(propertiesFile)) === 'file' ? await readLimited(propertiesFile, MAX_PROPERTIES_BYTES, tooLarge) : Buffer.alloc(0);
     try {
-      const { text, encoding } = decodeProperties(await readFile(propertiesFile));
+      const { text, encoding } = decodeProperties(data);
       const value = PropertiesDocument.parse(text, encoding).get('level-name');
       levelFromProps = value === undefined || value.trim() === '' ? null : value.trim();
     } catch {
@@ -230,7 +235,7 @@ export async function convertSingleplayerPlayer(worldFolder: string, info: Pick<
   if (info.playerUuid === null) return null;
   const target = path.join(worldFolder, 'playerdata', `${info.playerUuid}.dat`);
   if ((await kindOf(target)) !== null) return null;
-  const parsed = parseNbtFile(await readFile(path.join(worldFolder, 'level.dat')));
+  const parsed = await readNbtFile(path.join(worldFolder, 'level.dat'));
   const player = child(parsed.root, 'Data', 'Player');
   if (player?.type !== 'compound') return null;
   await mkdir(path.dirname(target), { recursive: true });

@@ -1,21 +1,36 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TarSource } from '../src/archive/tar.js';
 import { extractZip } from '../src/archive/zip.js';
 import { writeZip } from '../src/archive/zip-writer.js';
+import { readHandleLimited, readLimited } from '../src/lib/read-limited.js';
+import { gatherFacts } from '../src/worldio/analyze.js';
 import { compareWorldToTarget, dataVersionOf, mcVersionFromDataVersion } from '../src/worldio/data-versions.js';
 import { buildOutput, convertSingleplayerPlayer, detectStagedWorld } from '../src/worldio/layout.js';
 import { levelInfoFromNbt, parseLevelDat } from '../src/worldio/level-dat.js';
 import { EXPORT_MANIFEST_NAME, parseManifest, serializeManifest, type ExportManifest } from '../src/worldio/manifest.js';
 import { parseTomlTables, readJarMeta } from '../src/worldio/mod-meta.js';
-import { child, nbt, parseNbt, parseNbtFile, writeNbt, writeNbtGzip } from '../src/worldio/nbt.js';
+import { child, MAX_NBT_BYTES, MAX_NBT_VALUES, nbt, parseNbt, parseNbtFile, writeNbt, writeNbtGzip } from '../src/worldio/nbt.js';
 import { stageArchive } from '../src/worldio/staging.js';
 import { buildTarGz, buildZip } from './archive-builders.js';
 import { scratchDir } from './server-env.js';
 import { buildJar, fabricJar, forgeJar, levelDat, writeWorld } from './world-fixtures.js';
+
+// which files were read through the reader that checks the size first
+const limited = vi.hoisted(() => ({ files: [] as string[] }));
+vi.mock('../src/lib/read-limited.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/lib/read-limited.js')>();
+  return {
+    ...actual,
+    readLimited: (...args: Parameters<typeof actual.readLimited>) => {
+      limited.files.push(args[0]);
+      return actual.readLimited(...args);
+    },
+  };
+});
 
 let dir: string;
 beforeEach(async () => {
@@ -74,6 +89,65 @@ describe('NBT reader and writer', () => {
     let deep = Buffer.from([10, 0, 0]);
     for (let i = 0; i < 600; i++) deep = Buffer.concat([deep, Buffer.from([10, 0, 1, 0x61])]);
     expect(() => parseNbt(Buffer.concat([deep, Buffer.alloc(700)]))).toThrowError(expect.objectContaining({ code: 'NBT_INVALID' }) as Error);
+  });
+});
+
+describe('NBT with very many values', () => {
+  const refused = expect.objectContaining({ statusCode: 422, code: 'NBT_INVALID' }) as Error;
+  // a compound with one entry "a": `type`, then `payload`
+  const single = (type: number, payload: Buffer): Buffer => Buffer.concat([Buffer.from([10, 0, 0, type, 0, 1, 0x61]), payload, Buffer.from([0])]);
+  const int = (value: number): Buffer => {
+    const b = Buffer.alloc(4);
+    b.writeInt32BE(value);
+    return b;
+  };
+  const list = (type: number, length: number, body: Buffer): Buffer => single(9, Buffer.concat([Buffer.from([type]), int(length), body]));
+
+  it('refuses a small file that unpacks to millions of empty compounds', () => {
+    const count = 60_000_000;
+    const packed = gzipSync(list(10, count, Buffer.alloc(count)));
+    expect(packed.length).toBeLessThan(100_000);
+    expect(() => parseNbtFile(packed)).toThrowError(refused);
+  });
+
+  it('counts all values together, however they are nested', () => {
+    // 3000 lists of 1000 bytes each
+    const inner = Buffer.concat([Buffer.from([1]), int(1000), Buffer.alloc(1000)]);
+    expect(() => parseNbt(list(9, 3000, Buffer.concat(Array.from({ length: 3000 }, () => inner))))).toThrowError(refused);
+    // entries of a compound, all with the same name
+    const entry = Buffer.from([1, 0, 0, 0]);
+    expect(() => parseNbt(Buffer.concat([Buffer.from([10, 0, 0]), Buffer.alloc(entry.length * (MAX_NBT_VALUES + 1), entry), Buffer.from([0])]))).toThrowError(refused);
+  });
+
+  it('refuses a list or an array longer than the rest of the file, and one with too many numbers', () => {
+    for (const type of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) expect(() => parseNbt(list(type, 1_000_000, Buffer.alloc(100)))).toThrowError(refused);
+    for (const type of [7, 11, 12]) {
+      expect(() => parseNbt(single(type, Buffer.concat([int(1000), Buffer.alloc(100)])))).toThrowError(refused);
+      expect(() => parseNbt(single(type, int(-1)))).toThrowError(refused);
+    }
+    expect(() => parseNbt(single(11, Buffer.concat([int(MAX_NBT_VALUES + 1), Buffer.alloc((MAX_NBT_VALUES + 1) * 4)])))).toThrowError(refused);
+    expect(() => parseNbt(single(12, Buffer.concat([int(MAX_NBT_VALUES + 1), Buffer.alloc((MAX_NBT_VALUES + 1) * 8)])))).toThrowError(refused);
+    // bytes stay one buffer and are only bound by the file size
+    expect(child(parseNbt(single(7, Buffer.concat([int(3_000_000), Buffer.alloc(3_000_000)]))).root, 'a')).toMatchObject({ type: 'byteArray' });
+  });
+
+  it('refuses a file that is too large without gzip as well', () => {
+    const root = nbt.compound({ a: nbt.byteArray(Buffer.alloc(2000)) });
+    expect(() => parseNbtFile(writeNbt(root), 1000)).toThrowError(refused);
+    expect(() => parseNbtFile(writeNbtGzip(root), 1000)).toThrowError(refused);
+    expect(child(parseNbtFile(writeNbt(root), 3000).root, 'a')).toBeDefined();
+  });
+
+  it('reads the registries of a heavily modded world', () => {
+    const count = 300_000;
+    // { K: 'somemod:block_000000', V: 0 }, written by hand: the builders would need far more memory than the reader
+    const entry = Buffer.concat([Buffer.from([8, 0, 1, 0x4b, 0, 20]), Buffer.from('somemod:block_000000'), Buffer.from([3, 0, 1, 0x56]), int(0), Buffer.from([0])]);
+    const ids = Buffer.alloc(entry.length * count, entry);
+    for (let index = 0; index < count; index++) ids.write(String(index).padStart(6, '0'), index * entry.length + 20, 'latin1');
+    const read = child(parseNbt(list(10, count, ids)).root, 'a');
+    if (read?.type !== 'list') throw new Error('not a list');
+    expect(read.value).toHaveLength(count);
+    expect(child(read.value[count - 1], 'K')).toEqual({ type: 'string', value: 'somemod:block_299999' });
   });
 });
 
@@ -423,6 +497,61 @@ describe('export manifest', () => {
     expect(() => parseManifest(Buffer.from('{nope'))).toThrowError(expect.objectContaining({ code: 'EXPORT_MANIFEST_INVALID' }) as Error);
     expect(() => parseManifest(Buffer.from(JSON.stringify({ ...manifest, format: 2 })))).toThrowError(expect.objectContaining({ code: 'EXPORT_MANIFEST_INVALID' }) as Error);
     expect(() => parseManifest(Buffer.from(JSON.stringify({ ...manifest, mods: [{ name: 'x' }] })))).toThrowError(expect.objectContaining({ code: 'EXPORT_MANIFEST_INVALID' }) as Error);
+  });
+});
+
+describe('files of an upload that are far too large', () => {
+  const uuid = '069a79f4-44e9-4726-a5be-fca90e38aaf5';
+  const world = async (): Promise<string> => {
+    const root = path.join(dir, 'upload');
+    await mkdir(path.join(root, 'world'), { recursive: true });
+    await writeFile(path.join(root, 'world', 'level.dat'), levelDat({ playerUuid: uuid }));
+    return root;
+  };
+
+  it('reads no more than the limit, whatever the size of the file was at first', async () => {
+    const file = path.join(dir, 'grows.bin');
+    const data = Buffer.from(Array.from({ length: 200_000 }, (_unused, index) => index % 251));
+    await writeFile(file, data);
+    const tooLarge = (): Error => new Error('too large');
+    expect((await readLimited(file, data.length, tooLarge)).equals(data)).toBe(true);
+    await expect(readLimited(file, data.length - 1, tooLarge)).rejects.toThrow('too large');
+    const handle = await open(file, 'r');
+    try {
+      const small = { ...(await handle.stat()), size: 10 };
+      handle.stat = (async () => small) as unknown as typeof handle.stat;
+      expect((await readHandleLimited(handle, data.length, tooLarge)).equals(data)).toBe(true);
+      await expect(readHandleLimited(handle, data.length - 1, tooLarge)).rejects.toThrow('too large');
+    } finally {
+      await handle.close();
+    }
+    await writeFile(file, '');
+    expect(await readLimited(file, 5, tooLarge)).toHaveLength(0);
+  });
+
+  it('refuses a level.dat above the limit of the NBT reader before reading it', async () => {
+    const root = await world();
+    const file = path.join(root, 'world', 'level.dat');
+    // gzip ignores the zeros behind its end, so only the size of the file tells these two apart
+    await truncate(file, MAX_NBT_BYTES);
+    expect((await gatherFacts(root)).level.levelName).toBe('My World');
+    await truncate(file, MAX_NBT_BYTES + 1);
+    await expect(gatherFacts(root)).rejects.toMatchObject({ statusCode: 422, code: 'LEVEL_DAT_INVALID' });
+    await expect(convertSingleplayerPlayer(path.join(root, 'world'), { playerUuid: uuid })).rejects.toMatchObject({ statusCode: 422, code: 'NBT_INVALID' });
+  });
+
+  it('refuses a description and a server.properties that are too large before reading them', async () => {
+    const root = await world();
+    await writeFile(path.join(root, EXPORT_MANIFEST_NAME), '{}');
+    await truncate(path.join(root, EXPORT_MANIFEST_NAME), 8 * 1024 * 1024 + 1);
+    limited.files.length = 0;
+    await expect(gatherFacts(root)).rejects.toMatchObject({ statusCode: 422, code: 'EXPORT_MANIFEST_INVALID', params: { problem: 'too-large' } });
+    // the parser refuses it with the same error, but only after reading it
+    expect(limited.files).toContain(path.join(root, EXPORT_MANIFEST_NAME));
+    await rm(path.join(root, EXPORT_MANIFEST_NAME));
+    await writeFile(path.join(root, 'server.properties'), 'level-name=world\n');
+    await truncate(path.join(root, 'server.properties'), 1024 * 1024 + 1);
+    await expect(gatherFacts(root)).rejects.toMatchObject({ statusCode: 422, code: 'ARCHIVE_TOO_LARGE', params: { entry: 'server.properties' } });
   });
 });
 

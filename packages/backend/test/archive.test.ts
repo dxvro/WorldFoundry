@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { entrySegments, resolveEntry, symlinkTargetInside } from '../src/archive/safe-path.js';
 import { ExtractionGuard, extractTarGz, writeTarGz, type TarSource } from '../src/archive/tar.js';
+import { zipDirectory } from '../src/archive/zip-read.js';
 import { extractZip, readDirectory } from '../src/archive/zip.js';
 import { writeZip } from '../src/archive/zip-writer.js';
 import { collectSources, snapshotSmallFiles } from '../src/backups/world.js';
@@ -473,6 +474,34 @@ describe('zip extraction', () => {
     await rejects(extractZip(await put('c.zip', buildZip([{ name: 'f', content: 'data', badCrc: true }])), out('b'), limits), 'ARCHIVE_CORRUPT');
     await rejects(extractZip(await put('s.zip', buildZip([{ name: 'f', content: Buffer.alloc(9000) }])), out('c'), { maxBytes: 100, maxEntries: 5 }), 'ARCHIVE_TOO_LARGE');
     await rejects(extractZip(await put('x.zip', Buffer.from('not a zip')), out('d'), limits), 'ARCHIVE_CORRUPT');
+  });
+
+  it('refuses more entries than allowed before it builds any, and counts folders and the root folder', async () => {
+    const archive = await put('n.zip', buildZip([{ name: './' }, { name: 'a/' }, { name: 'a/f', content: 'x' }]));
+    expect(await readDirectory(archive, 3)).toHaveLength(3);
+    await rejects(readDirectory(archive, 2), 'ARCHIVE_TOO_LARGE');
+    await rejects(zipDirectory(archive, 2), 'ARCHIVE_TOO_LARGE');
+    await rejects(extractZip(archive, out('few'), { maxBytes: 1000, maxEntries: 2 }), 'ARCHIVE_TOO_LARGE');
+    expect((await extractZip(archive, out('enough'), { maxBytes: 1000, maxEntries: 3 })).entries).toBe(3);
+
+    // the entries are broken: only a check that comes before reading them answers with "too many"
+    const broken = await readFile(archive);
+    const directoryAt = broken.readUInt32LE(broken.length - 6);
+    broken.fill(0xff, directoryAt, broken.length - 22);
+    await rejects(readDirectory(await put('b.zip', broken), 2), 'ARCHIVE_TOO_LARGE');
+    await rejects(readDirectory(await put('b2.zip', broken), 3), 'ARCHIVE_CORRUPT');
+  });
+
+  it('refuses a directory far larger than its entries need', async () => {
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(1, 8);
+    end.writeUInt16LE(1, 10);
+    end.writeUInt32LE(8 * 1024 * 1024, 12);
+    await rejects(readDirectory(await put('d.zip', Buffer.concat([Buffer.alloc(8 * 1024 * 1024), end]))), 'ARCHIVE_TOO_LARGE');
+    // names as long as an entry may have them
+    const long = Array.from({ length: 2000 }, (_unused, index) => ({ name: `${'d/'.repeat(500)}${index}` }));
+    expect(await readDirectory(await put('long.zip', buildZip(long)))).toHaveLength(2000);
   });
 
   it('reads zips made by the system tar when available', async () => {

@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks';
 import { rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -237,6 +238,80 @@ describe('concurrency', () => {
     await Promise.all([task('x', '1', 30), task('x', '2', 5), task('y', '3', 5)]);
     expect(events.indexOf('end 1')).toBeLessThan(events.indexOf('start 2'));
     expect(events.indexOf('start 3')).toBeLessThan(events.indexOf('end 1'));
+  });
+
+  it('hold() refuses everybody but the task itself, whose own steps still take the lock', async () => {
+    const lock = new KeyedLock();
+    const refusal = (): Error => new Error('held');
+    const steps: string[] = [];
+    let leaked: () => void = () => undefined;
+    const task = lock.hold('x', refusal, async () => {
+      lock.assertFree('x');
+      await lock.run('x', async () => void steps.push('first'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      lock.assertFree('x');
+      await lock.run('x', async () => void steps.push('second'));
+      leaked = AsyncResource.bind(() => lock.assertFree('x'));
+      return 'done';
+    });
+    expect(() => lock.assertFree('x')).toThrow('held');
+    lock.assertFree('y');
+    await expect(lock.hold('x', refusal, async () => undefined)).rejects.toThrow('held');
+    expect(await task).toBe('done');
+    expect(steps).toEqual(['first', 'second']);
+    lock.assertFree('x');
+    // something the task left behind is a stranger to the next one
+    const release = lock.claim('x', refusal);
+    expect(leaked).toThrow('held');
+    release();
+    await expect(lock.hold('x', refusal, () => Promise.reject(new Error('failed')))).rejects.toThrow('failed');
+    lock.assertFree('x');
+  });
+
+  it('hold() keeps its place in the queue until the task has ended', async () => {
+    const lock = new KeyedLock();
+    const pause = (ms = 10) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    const steps: string[] = [];
+    const step = (label: string, ms?: number) => async (): Promise<void> => {
+      steps.push(`${label} in`);
+      await pause(ms);
+      steps.push(`${label} out`);
+    };
+    const before = lock.run('x', step('before', 30));
+    let leaked: () => Promise<void> = async () => undefined;
+    const held = lock.hold('x', () => new Error('held'), async () => {
+      await lock.run('x', step('first'));
+      await pause(30);
+      leaked = AsyncResource.bind(() => lock.run('x', step('leaked')));
+      // side by side, and one that nobody waits for: still one after the other, and all of them before the end
+      void lock.run('x', step('second'));
+      void lock.run('x', step('third'));
+    });
+    const after = lock.run('x', step('after'));
+    expect(() => lock.assertFree('x')).toThrow('held');
+    await Promise.all([before, held]);
+    lock.assertFree('x');
+    // a context that outlives the hold queues like everybody else
+    await Promise.all([after, leaked()]);
+    expect(steps).toEqual(['before', 'first', 'second', 'third', 'after', 'leaked'].flatMap((label) => [`${label} in`, `${label} out`]));
+  });
+
+  it('hold() gives everything back after an error and refuses a second claim from inside', async () => {
+    const lock = new KeyedLock();
+    const refusal = (): Error => new Error('held');
+    await expect(
+      lock.hold('x', refusal, async () => {
+        await expect(lock.hold('x', refusal, async () => undefined)).rejects.toThrow('held');
+        expect(() => lock.claim('x', refusal)).toThrow('held');
+        expect(lock.isClaimed('x')).toBe(true);
+        await lock.hold('y', refusal, () => lock.run('x', () => lock.run('y', async () => undefined)));
+        await expect(lock.run('x', () => Promise.reject(new Error('step')))).rejects.toThrow('step');
+        await lock.run('x', async () => undefined);
+        throw new Error('failed');
+      }),
+    ).rejects.toThrow('failed');
+    expect([lock.isClaimed('x'), lock.isClaimed('y')]).toEqual([false, false]);
+    expect(await lock.run('x', async () => 'free')).toBe('free');
   });
 
   it('serializes simultaneous installs on one server', async () => {

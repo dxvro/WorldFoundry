@@ -16,7 +16,7 @@ import { scanServer } from '../mods/scanner.js';
 import type { ModrinthApi, Version, VersionFile } from '../modrinth/types.js';
 import type { InstallContext } from '../games/types.js';
 import type { ModpackHit, ModpackRef, ModpackSearchResponse, ModpackVersionDto } from './types.js';
-import { MRPACK_DOWNLOAD_HOSTS, OVERRIDE_DIRS, packTarget, readPackIndex, serverFiles, type PackFile, type PackIndex, type PackTarget } from './mrpack.js';
+import { MAX_OVERRIDE_ENTRIES, MRPACK_DOWNLOAD_HOSTS, OVERRIDE_DIRS, packTarget, readPackIndex, serverFiles, type PackFile, type PackIndex, type PackTarget } from './mrpack.js';
 import { collectPackInventory, manifestFromInventory, readManifest, writeManifest } from './manifest.js';
 
 // Folder inside the server directory that holds the pack while the server is created and installed
@@ -26,7 +26,6 @@ export const PACK_DIR = '.modpack';
 export const PACK_FILE = 'pack.mrpack';
 export const DOWNLOAD_CONCURRENCY = 4;
 export const MAX_PACK_BYTES = 2 * 1024 * 1024 * 1024;
-export const MAX_OVERRIDE_ENTRIES = 50_000;
 
 export interface PreparedPack {
   ref: ModpackRef;

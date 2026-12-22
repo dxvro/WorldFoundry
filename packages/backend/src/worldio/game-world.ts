@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { eq } from 'drizzle-orm';
@@ -14,6 +14,7 @@ import { GAME_IDS, type PreparedWorld, type WorldImportContext } from '../games/
 import { AppError } from '../http/errors.js';
 import { assertFreeSpace, freeBytes, sizeText, type FreeSpaceReader } from '../lib/disk.js';
 import type { KeyedLock } from '../lib/keyed-lock.js';
+import { readLimited } from '../lib/read-limited.js';
 import { receiveToFile } from '../lib/receive.js';
 import { msg, type Msg } from '../messages.js';
 import type { ProcessManager } from '../process/manager.js';
@@ -48,6 +49,7 @@ const MAX_DEPTH = 12;
 const MAX_ENTRIES = 2_000_000;
 const UNPACK_FACTOR = 4;
 const MAX_RATIO = 200;
+const MAX_MANIFEST_BYTES = MIB;
 
 // ---- helpers for the game modules -----------------------------------------------------------
 
@@ -112,6 +114,8 @@ export interface GameWorldServiceOptions {
 export interface GameImportResult extends RestoreResult {
   imported: { worlds: string[]; configItems: string[] };
 }
+
+const serverBusy = (): AppError => new AppError(409, 'SERVER_BUSY', 'Another task is changing this server right now. Please try again when it has ended.');
 
 const safeFileName = (name: string): string => {
   const base = path.basename(name.replace(/\\/g, '/')).replace(/[^A-Za-z0-9._ -]/g, '_').trim();
@@ -183,7 +187,6 @@ export class GameWorldService {
       const support = adapter.worldImport;
       if (support === undefined) throw new AppError(409, 'GAME_FEATURE_UNSUPPORTED', 'This game has no world import.');
       const dir = path.join(this.options.serversDir, server.id);
-      const ctx: WorldImportContext = { server, dir, layout: await adapter.backupLayout(server, dir) };
       const staged = path.join(work, 'staged');
       const fileName = safeFileName(input.fileName);
       await mkdir(staged, { recursive: true });
@@ -196,14 +199,29 @@ export class GameWorldService {
 
       const out = path.join(work, 'world');
       await mkdir(out, { recursive: true });
-      const prepared = await this.prepare(staged, out, ctx);
-      if (prepared.worlds.length === 0) throw noWorld(gameDefinition(server.game).name, 'a save game');
 
-      // the server must still be stopped: the upload can take a while
-      this.assertReady(await this.serverRow(serverId));
-      const backup = await this.options.backups.storeFolder(serverId, out, msg('GAME_IMPORT_NOTE', { fileName }));
-      const restored = await this.options.backups.restore(serverId, backup.id);
-      const after = (await support.after?.({ ...ctx, server: await this.serverRow(serverId) })) ?? [];
+      const { backups, lock } = this.options;
+      const assertStillReady = (current: Server): void => {
+        this.assertReady(current);
+        if (backups.isBusy(serverId)) throw new AppError(409, 'BACKUP_IN_PROGRESS', 'A backup is currently running for this server.');
+      };
+      // The server must still be stopped: the upload can take a while. No await between this check and the claim, so that a
+      // running backup is not shut out of its own next step.
+      assertStillReady(await this.serverRow(serverId));
+      // From here on the server belongs to the import: what it takes over from the current files is not changed any more,
+      // and nothing starts it before after() has put its ports back.
+      const { prepared, restored, after } = await lock.hold(serverId, serverBusy, async () => {
+        // what was queued before has run by now and may have changed the server
+        const current = await this.serverRow(serverId);
+        assertStillReady(current);
+        const ctx: WorldImportContext = { server: current, dir, layout: await adapter.backupLayout(current, dir) };
+        const prepared = await this.prepare(staged, out, ctx);
+        if (prepared.worlds.length === 0) throw noWorld(gameDefinition(server.game).name, 'a save game');
+        const backup = await backups.storeFolder(serverId, out, msg('GAME_IMPORT_NOTE', { fileName }));
+        const restored = await backups.restore(serverId, backup.id);
+        const after = (await support.after?.({ ...ctx, server: await this.serverRow(serverId) })) ?? [];
+        return { prepared, restored, after };
+      });
       const warnings = [...prepared.warnings, ...after];
       return {
         ...restored,
@@ -261,7 +279,12 @@ export class GameWorldService {
         const other = gameDefinition(parsed.data.game).name;
         throw new AppError(422, 'IMPORT_WRONG_GAME', `The file holds a ${other} world, but this is a ${game} server.`, undefined, { found: other, game });
       }
-      return parsed.data;
+      // the name becomes part of paths (adopt)
+      try {
+        return { ...parsed.data, levelName: ctx.layout.validateLevel(parsed.data.levelName) };
+      } catch {
+        throw new AppError(422, 'BACKUP_INVALID', `The description ${GAME_EXPORT_MANIFEST_NAME} names an invalid world.`);
+      }
     }
     if (await isFile(path.join(root, 'worldfoundry-export.json'))) {
       throw new AppError(422, 'IMPORT_WRONG_GAME', `The file holds a Minecraft world, but this is a ${game} server.`, undefined, { found: 'Minecraft', game });
@@ -271,11 +294,10 @@ export class GameWorldService {
       const parsed = BackupManifestSchema.safeParse(await readJson(backupFile));
       if (!parsed.success) throw new AppError(422, 'BACKUP_INVALID', `The description ${MANIFEST_NAME} is damaged.`);
       try {
-        ctx.layout.validateLevel(parsed.data.levelName);
+        return { ...parsed.data, levelName: ctx.layout.validateLevel(parsed.data.levelName) };
       } catch {
         throw new AppError(422, 'IMPORT_WRONG_GAME', `The backup belongs to another game, but this is a ${game} server.`, undefined, { found: '?', game });
       }
-      return parsed.data;
     }
     return null;
   }
@@ -283,7 +305,7 @@ export class GameWorldService {
 
 async function readJson(file: string): Promise<unknown> {
   try {
-    return JSON.parse(await readFile(file, 'utf8')) as unknown;
+    return JSON.parse((await readLimited(file, MAX_MANIFEST_BYTES, () => new Error('too large'))).toString('utf8')) as unknown;
   } catch {
     return null;
   }

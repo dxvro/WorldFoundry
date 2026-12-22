@@ -1,18 +1,24 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { TarSource } from '../src/archive/tar.js';
 import { writeZip } from '../src/archive/zip-writer.js';
+import { servers } from '../src/db/schema.js';
 import { readIniValues } from '../src/games/zomboid/ini.js';
 import { createInstallerRunner } from '../src/installer/runner.js';
+import { GAME_IDS, type WorldImportSupport } from '../src/games/types.js';
 import { realSpawner } from '../src/process/spawner.js';
 import { SteamCmd } from '../src/steam/steamcmd.js';
+import { gameExportManifest, GAME_EXPORT_MANIFEST_NAME } from '../src/worldio/game-world.js';
+import { buildZip, type ZipEntry } from './archive-builders.js';
 import { FakeModrinth } from './fake-modrinth.js';
 import { createTestDb, testConfig, type TestDb } from './helpers.js';
-import { freePort, waitFor } from './server-env.js';
+import { freePort, ServerEnv, wait, waitFor } from './server-env.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const now = Date.now();
@@ -153,4 +159,205 @@ describe.runIf(process.platform === 'linux')('world export and import of Steam g
     expect((await readdir(saved)).sort()).toEqual(['1234.arktribe', '76561198000000001.arkprofile', 'TheIsland.ark']);
     expect(imported.body.warnings.some((warning) => warning.includes('TheIsland') && warning.includes('Ragnarok'))).toBe(true);
   }, 60_000);
+});
+
+describe('the description of an uploaded game world', () => {
+  let env: ServerEnv;
+  // runs work outside of the import that asks for it, as a request does
+  let outside: <T>(work: () => Promise<T>) => Promise<T>;
+  let pump: NodeJS.Timeout;
+  beforeEach(async () => {
+    env = await ServerEnv.create();
+    const queue: Array<() => void> = [];
+    outside = (work) => new Promise((resolve, reject) => queue.push(() => void work().then(resolve, reject)));
+    pump = setInterval(() => queue.splice(0).forEach((job) => job()), 5);
+  });
+  afterEach(async () => {
+    clearInterval(pump);
+    vi.restoreAllMocks();
+    await env.close();
+  });
+
+  const serverOf = async (game: (typeof GAME_IDS)[number]) =>
+    env.addServer({ ...(await env.services.games.get(game).createColumns?.({ game, name: 'Original' }, [])), game, launchSpec: null });
+  const upload = (id: string, entries: ZipEntry[]) => {
+    const data = buildZip(entries);
+    return env.services.gameWorlds.importUpload(id, Readable.from([data]), { contentLength: data.length, fileName: 'world.zip' });
+  };
+  const SAVE: ZipEntry[] = [{ name: 'Saves/Sandbox/Mine/map_ver.bin', content: 'world' }];
+  const description = (levelName: string): string =>
+    JSON.stringify({ format: 1, kind: 'worldfoundry-game-world', game: 'zomboid', appVersion: '1', createdAt: '', source: 'server', server: { name: 'x' }, levelName, worlds: ['Server', 'Saves', 'db'], configItems: [] });
+  const exists = async (file: string): Promise<boolean> => readFile(file).then(() => true, () => false);
+
+  it.each([
+    { at: ['Saves', 'Multiplayer'], victim: 'world', marker: path.join('world', 'map_ver.bin') },
+    { at: ['db'], victim: 'players', marker: 'players.db' },
+    { at: ['Server'], victim: 'settings', marker: 'settings.ini' },
+  ])('refuses a level name that leads out of $at and leaves the files there alone', async ({ at, victim, marker }) => {
+    const { id } = await serverOf('zomboid');
+    const outside = path.join(env.config.dataDir, 'servers', 'other');
+    await mkdir(path.dirname(path.join(outside, marker)), { recursive: true });
+    await writeFile(path.join(outside, marker), 'mine');
+    // the folder an import is prepared in; only its depth matters
+    const prepared = path.join(env.config.dataDir, 'tmp', 'game-imports', 'id', 'world', ...at);
+    const levelName = path.relative(prepared, path.join(outside, victim)).replaceAll('\\', '/');
+    const entries: ZipEntry[] = ['Server/', 'Saves/', 'Saves/Multiplayer/', 'db/'].map((name) => ({ name }));
+    for (const name of [GAME_EXPORT_MANIFEST_NAME, 'worldfoundry-backup.json']) {
+      await expect(upload(id, [{ name, content: description(levelName) }, ...entries])).rejects.toMatchObject({ statusCode: 422 });
+      expect(await readFile(path.join(outside, marker), 'utf8')).toBe('mine');
+    }
+    expect((await env.services.backups.list(id)).backups).toEqual([]);
+  });
+
+  it('says that the description is damaged, also when it is far too large', async () => {
+    const { id } = await serverOf('zomboid');
+    for (const content of [description('a/b'), description('..'), description('servertest') + ' '.repeat(2 * 1024 * 1024)]) {
+      await expect(upload(id, [{ name: GAME_EXPORT_MANIFEST_NAME, content }, { name: 'Saves/' }])).rejects.toMatchObject({ statusCode: 422, code: 'BACKUP_INVALID' });
+    }
+  });
+
+  it.each(GAME_IDS.filter((game) => game !== 'minecraft'))('takes the description that an export of %s writes', async (game) => {
+    const server = await serverOf(game);
+    const layout = await env.services.games.get(game).backupLayout(server, env.serverDir(server.id));
+    const world = layout.worlds(layout.levelName)[0] as string;
+    const manifest = gameExportManifest({ server, source: 'server', appVersion: '1', createdAt: 0, layout, levelName: layout.levelName, worlds: [world], configItems: [] });
+    const result = await upload(server.id, [{ name: GAME_EXPORT_MANIFEST_NAME, content: manifest }, { name: `${world}/` }, { name: `${world}/file.bin`, content: 'world' }]);
+    expect(result.imported.worlds).toEqual([world]);
+    expect(await readFile(path.join(layout.root, world, 'file.bin'), 'utf8')).toBe('world');
+  });
+
+  it('keeps the server from starting until the world and its ports are in place', async () => {
+    const { id } = await serverOf('zomboid');
+    const { backups, games, manager, lock } = env.services;
+    const support = games.get('zomboid').worldImport;
+    if (support?.after === undefined) throw new Error('no after()');
+    const codes: string[] = [];
+    const tryAll = async (): Promise<void> => {
+      const attempts: Array<() => Promise<unknown>> = [() => manager.start(id), () => backups.start(id, 'manual'), () => env.services.worldResets.reset(id, false)];
+      for (const attempt of attempts) {
+        codes.push(await outside(attempt).then(() => 'accepted', (error: { code: string }) => error.code));
+      }
+    };
+    const restore = backups.restore.bind(backups);
+    vi.spyOn(backups, 'restore').mockImplementation(async (...args) => {
+      await tryAll();
+      return restore(...args);
+    });
+    const after = support.after;
+    vi.spyOn(support, 'after').mockImplementation(async (ctx) => {
+      await tryAll();
+      return after(ctx);
+    });
+    const result = await upload(id, SAVE);
+    expect(result.imported.worlds).toContain('Saves');
+    expect(codes).toEqual(Array.from({ length: 6 }, () => 'SERVER_BUSY'));
+    expect(lock.isClaimed(id)).toBe(false);
+    expect(await exists(path.join(env.serverDir(id), 'data', 'Saves', 'Multiplayer', 'servertest', 'map_ver.bin'))).toBe(true);
+  });
+
+  it.each(['native', 'storeFolder', 'restore'] as const)('keeps a settings file that is saved during %s', async (step) => {
+    const { id } = await serverOf('zomboid');
+    const { backups, configFiles, games } = env.services;
+    const support = games.get('zomboid').worldImport;
+    if (support === undefined) throw new Error('no world import');
+    await configFiles.write(id, 'ini', 'PublicName=Old\n');
+    let saved: Promise<unknown> = Promise.resolve();
+    const save = async (): Promise<void> => {
+      saved = outside(() => configFiles.write(id, 'ini', 'PublicName=New\n'));
+      await wait(100);
+    };
+    if (step === 'native') {
+      const native = support.native;
+      vi.spyOn(support, 'native').mockImplementation(async (...args) => {
+        const prepared = await native(...args);
+        await save();
+        return prepared;
+      });
+    } else if (step === 'storeFolder') {
+      const storeFolder = backups.storeFolder.bind(backups);
+      vi.spyOn(backups, 'storeFolder').mockImplementation(async (...args) => {
+        const stored = await storeFolder(...args);
+        await save();
+        return stored;
+      });
+    } else {
+      // the settings file of the upload is in place by now, but not yet the ports of this server
+      const restore = backups.restore.bind(backups);
+      vi.spyOn(backups, 'restore').mockImplementation(async (...args) => {
+        const restored = await restore(...args);
+        await save();
+        return restored;
+      });
+      const after = support.after;
+      vi.spyOn(support, 'after').mockImplementation(async (ctx) => {
+        expect(await readFile(path.join(env.serverDir(id), 'data', 'Server', 'servertest.ini'), 'utf8')).toBe('PublicName=Theirs\nDefaultPort=1\n');
+        return (await after?.(ctx)) ?? [];
+      });
+    }
+    const theirs: ZipEntry[] = [{ name: GAME_EXPORT_MANIFEST_NAME, content: description('servertest') }, { name: 'Server/servertest.ini', content: 'PublicName=Theirs\nDefaultPort=1\n' }];
+    await upload(id, step === 'restore' ? theirs : SAVE);
+    await saved;
+    expect((await configFiles.read(id, 'ini')).text).toContain('PublicName=New');
+  });
+
+  it('is not disturbed when its backup is deleted meanwhile', async () => {
+    const { id } = await serverOf('zomboid');
+    const { backups } = env.services;
+    const storeFolder = backups.storeFolder.bind(backups);
+    let removed: Promise<void> = Promise.resolve();
+    vi.spyOn(backups, 'storeFolder').mockImplementation(async (...args) => {
+      const stored = await storeFolder(...args);
+      removed = outside(() => backups.remove(id, stored.id));
+      await wait(100);
+      return stored;
+    });
+    const result = await upload(id, SAVE);
+    expect(result.imported.worlds).toContain('Saves');
+    await removed;
+    expect((await backups.list(id)).backups.filter((backup) => backup.id === result.backup.id)).toEqual([]);
+  });
+
+  it('lets what was queued before go first and looks at the server again when its turn comes', async () => {
+    const { id } = await serverOf('zomboid');
+    const { backups, games, lock, manager } = env.services;
+    const settings = (await games.get('zomboid').createColumns?.({ game: 'zomboid', name: 'x', profile: 'river' }, []))?.gameSettings;
+    let release = (): void => undefined;
+    const block = (): Promise<void> => lock.run(id, () => new Promise<void>((resolve) => (release = resolve)));
+
+    let held = block();
+    let running: Promise<unknown> = upload(id, SAVE);
+    await waitFor(() => lock.isClaimed(id));
+    await env.t.db.update(servers).set({ gameSettings: settings ?? '' }).where(eq(servers.id, id));
+    release();
+    await held;
+    await running;
+    expect(await exists(path.join(env.serverDir(id), 'data', 'Saves', 'Multiplayer', 'river', 'map_ver.bin'))).toBe(true);
+
+    const before = (await backups.list(id)).backups.length;
+    const native = vi.spyOn(games.get('zomboid').worldImport as WorldImportSupport, 'native');
+    for (const [mocked, code] of [
+      [() => vi.spyOn(manager, 'isRunning').mockReturnValue(true), 'SERVER_RUNNING'],
+      [() => vi.spyOn(backups, 'isBusy').mockReturnValue(true), 'BACKUP_IN_PROGRESS'],
+    ] as const) {
+      held = block();
+      running = upload(id, SAVE);
+      const refused = expect(running).rejects.toMatchObject({ code });
+      await waitFor(() => lock.isClaimed(id));
+      const spy = mocked();
+      release();
+      await refused;
+      await held;
+      spy.mockRestore();
+    }
+    expect(native).not.toHaveBeenCalled();
+    expect((await backups.list(id)).backups).toHaveLength(before);
+  });
+
+  it('frees the server again when the import fails', async () => {
+    const { id } = await serverOf('zomboid');
+    vi.spyOn(env.services.backups, 'restore').mockRejectedValue(new Error('disk'));
+    await expect(upload(id, SAVE)).rejects.toThrow('disk');
+    expect(env.services.lock.isClaimed(id)).toBe(false);
+    expect(env.services.gameWorlds.isBusy(id)).toBe(false);
+  });
 });

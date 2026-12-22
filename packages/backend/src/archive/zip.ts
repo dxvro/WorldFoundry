@@ -10,6 +10,11 @@ const CENTRAL_SIGNATURE = 0x02014b50;
 const LOCAL_SIGNATURE = 0x04034b50;
 const MAX_COMMENT = 0xffff;
 const MAX_DIRECTORY_BYTES = 512 * 1024 * 1024;
+// Room per entry on average, for its 46 bytes, name, extra fields and comment, and some for a few unusual ones
+const DIRECTORY_BYTES_PER_ENTRY = 1024;
+const DIRECTORY_BYTES_BASE = 1024 * 1024;
+// for callers without a limit of their own: the largest number of entries any import accepts
+const MAX_ENTRIES = 2_000_000;
 // Bigger buffers than the defaults (64 KiB read, 16 KiB inflate): a 50 GB world is millions of small writes otherwise
 const READ_BUFFER = 1024 * 1024;
 const INFLATE_CHUNK = 256 * 1024;
@@ -17,6 +22,7 @@ const ZIP64_EOCD_SIGNATURE = 0x06064b50;
 const ZIP64_LOCATOR_SIGNATURE = 0x07064b50;
 
 const corrupt = (): AppError => new AppError(422, 'ARCHIVE_CORRUPT', 'The archive is corrupt or incomplete.');
+const tooManyEntries = (): AppError => new AppError(422, 'ARCHIVE_TOO_LARGE', 'The archive contains too many entries.');
 
 export interface ZipEntry {
   name: string;
@@ -36,7 +42,8 @@ async function readAt(handle: Awaited<ReturnType<typeof open>>, position: number
   return buffer;
 }
 
-export async function readDirectory(archive: string): Promise<ZipEntry[]> {
+// Refuses an archive with more than `maxEntries` entries before anything is read into memory
+export async function readDirectory(archive: string, maxEntries = MAX_ENTRIES): Promise<ZipEntry[]> {
   const handle = await open(archive, 'r');
   try {
     const { size } = await handle.stat();
@@ -75,7 +82,7 @@ export async function readDirectory(archive: string): Promise<ZipEntry[]> {
     }
     if (directoryOffset + directorySize > size || total * 46 > directorySize) throw corrupt();
     // the whole directory is held in memory; even a million entries with long names stay far below this
-    if (directorySize > MAX_DIRECTORY_BYTES) throw new AppError(422, 'ARCHIVE_TOO_LARGE', 'The archive contains too many entries.');
+    if (total > maxEntries || directorySize > Math.min(MAX_DIRECTORY_BYTES, DIRECTORY_BYTES_BASE + total * DIRECTORY_BYTES_PER_ENTRY)) throw tooManyEntries();
     const directory = await readAt(handle, directoryOffset, directorySize);
     const entries: ZipEntry[] = [];
     let offset = 0;
@@ -152,13 +159,13 @@ export async function dataStart(archive: string, entry: ZipEntry): Promise<numbe
 export async function extractZip(archive: string, root: string, options: ExtractOptions): Promise<ExtractReport> {
   const guard = new ExtractionGuard(root, options);
   await mkdir(root, { recursive: true });
-  const entries = await readDirectory(archive);
+  const entries = await readDirectory(archive, options.maxEntries);
   for (const entry of entries) {
     const kind = entry.mode & 0o170000;
     if (kind === 0o120000) throw unsafeEntry(entry.name, 'symlinks are not allowed');
-    if (entry.directory && isRootEntry(entry.name)) continue;
     if (entry.directory) {
       guard.count(0);
+      if (isRootEntry(entry.name)) continue;
       const { target } = guard.resolve(entry.name);
       await mkdir(target, { recursive: true });
       continue;

@@ -12,6 +12,8 @@ export const INDEX_FILE = 'modrinth.index.json';
 export const OVERRIDE_DIRS = ['overrides', 'server-overrides'] as const;
 const MAX_INDEX_BYTES = 16 * 1024 * 1024;
 const MAX_FILES = 5000;
+// entries of the archive itself, checked again when the overrides are unpacked
+export const MAX_OVERRIDE_ENTRIES = 50_000;
 
 // Hosts the format allows for downloads, plus the hosts GitHub redirects its downloads to
 export const MRPACK_DOWNLOAD_HOSTS: readonly string[] = [
@@ -83,7 +85,7 @@ export const serverFiles = (index: PackIndex): PackFile[] => index.files.filter(
 export async function readPackIndex(archive: string): Promise<PackIndex> {
   let raw: Buffer | null;
   try {
-    raw = await readZipFile(archive, await zipDirectory(archive), INDEX_FILE, MAX_INDEX_BYTES);
+    raw = await readZipFile(archive, await zipDirectory(archive, MAX_OVERRIDE_ENTRIES), INDEX_FILE, MAX_INDEX_BYTES);
   } catch (error) {
     if (error instanceof AppError && error.code !== 'ARCHIVE_CORRUPT') throw error;
     throw invalid('not a zip archive');
