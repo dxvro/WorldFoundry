@@ -51,6 +51,9 @@ import type {
   ServerModpackVersionsResponse,
   NetworkInput,
   NetworkState,
+  DiscordBotUpdate,
+  DiscordBotView,
+  DiscordTestResult,
   NotificationLastResult,
   NotificationTargetInput,
   NotificationTargetUpdate,
@@ -189,6 +192,13 @@ export const notificationsApi = {
   remove: (id: string): Promise<void> => request(`/api/system/notifications/targets/${enc(id)}`, { method: 'DELETE' }),
   test: (id: string): Promise<{ sent: true; lastResult: NotificationLastResult }> =>
     request(`/api/system/notifications/targets/${enc(id)}/test`, { method: 'POST' }),
+};
+
+export const discordApi = {
+  view: async (signal?: AbortSignal): Promise<DiscordBotView> => (await request<{ discord: DiscordBotView }>('/api/system/discord', signal === undefined ? {} : { signal })).discord,
+  update: async (input: DiscordBotUpdate): Promise<DiscordBotView> => (await request<{ discord: DiscordBotView }>('/api/system/discord', { method: 'PATCH', body: input })).discord,
+  remove: async (): Promise<DiscordBotView> => (await request<{ discord: DiscordBotView }>('/api/system/discord', { method: 'DELETE' })).discord,
+  test: async (): Promise<DiscordTestResult> => (await request<{ result: DiscordTestResult }>('/api/system/discord/test', { method: 'POST' })).result,
 };
 
 export const systemApi = {

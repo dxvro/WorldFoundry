@@ -30,6 +30,7 @@ import { hosted } from './hosted';
 import { guest } from './guest';
 import { accounts, activity } from './accounts';
 import { friends } from './friends';
+import { discord } from './discord';
 
 export const en = {
   common,
@@ -39,6 +40,7 @@ export const en = {
   accounts,
   activity,
   friends,
+  discord,
   errors,
   system,
   overview,

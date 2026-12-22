@@ -2,6 +2,7 @@ import { ExternalLink, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NetworkSection } from '../components/NetworkSettings';
 import { CurseForgeSection } from '../components/CurseForgeSettings';
+import { DiscordSection } from '../components/DiscordSettings';
 import { NotificationsSection } from '../components/NotificationSettings';
 import { useAuth } from '../auth/AuthProvider';
 import { PasswordSection } from '../components/PasswordSettings';
@@ -252,6 +253,7 @@ export function SystemPage({ tab }: { tab: SystemTab }): ReactNode {
 
       <Panel id="integrations" tab={tab}>
         <CurseForgeSection />
+        <DiscordSection />
       </Panel>
 
       <Panel id="activity" tab={tab}>

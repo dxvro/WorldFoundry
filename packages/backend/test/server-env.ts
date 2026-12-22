@@ -158,6 +158,9 @@ export interface EnvOptions {
   freeSpace?: ServiceOptions['freeSpace'];
   saveTimings?: ServiceOptions['saveTimings'];
   notifyFetch?: typeof fetch;
+  // a fake Discord for the bot
+  discord?: ServiceOptions['discord'];
+  logStream?: { write(chunk: string): void };
   backupCheckMs?: number;
   // checks scheduled backups like a real installation; off by default, most tests save worlds that are none
   checkScheduledBackups?: boolean;
@@ -226,6 +229,8 @@ export class ServerEnv {
       ...(options.freeSpace === undefined ? {} : { freeSpace: options.freeSpace }),
       ...(options.saveTimings === undefined ? {} : { saveTimings: options.saveTimings }),
       ...(options.notifyFetch === undefined ? {} : { notifyFetch: options.notifyFetch }),
+      ...(options.discord === undefined ? {} : { discord: options.discord }),
+      ...(options.logStream === undefined ? {} : { logStream: options.logStream }),
       spawner,
       installerRunner: installer.runner,
       ...(options.update === undefined ? {} : { update: options.update }),

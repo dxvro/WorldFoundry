@@ -29,6 +29,7 @@ import { registerGamePlayerRoutes } from './http/routes/game-players.js';
 import { registerArkModRoutes } from './http/routes/ark-mods.js';
 import { registerNetworkRoutes } from './http/routes/network.js';
 import { registerNotificationRoutes } from './http/routes/notifications.js';
+import { registerDiscordRoutes } from './http/routes/discord.js';
 import { registerPlayerRoutes } from './http/routes/players.js';
 import { registerServerRoutes } from './http/routes/servers.js';
 import { registerSystemRoutes } from './http/routes/system.js';
@@ -136,6 +137,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerTailscaleRoutes(app, services.tailscale);
   registerInviteRoutes(app, services);
   registerNotificationRoutes(app, services.notify);
+  registerDiscordRoutes(app, services.discord);
   registerUpdateRoutes(app, context);
   registerJavaRoutes(app, context);
   registerBackupRoutes(app, context);
@@ -196,6 +198,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     services.usage.start();
     services.tailscale.start();
     services.notify.start();
+    services.discord.start();
     void services.update.start().catch((error: unknown) => app.log.error({ err: error }, 'Starting the update check failed'));
     // after a deliberate restart (network settings) the servers that ran before come back once the autostart is through
     void services.autostart
@@ -220,6 +223,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     services.usage.stop();
     await services.usage.flush();
     services.notify.stop();
+    await services.discord.shutdown();
     services.tailscale.stop();
     services.update.stop();
     await services.manager.shutdown(config.stopTimeoutMs + 15_000);

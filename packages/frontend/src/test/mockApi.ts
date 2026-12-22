@@ -194,6 +194,9 @@ export const baseRoutes = (server: Record<string, unknown>, system: Record<strin
   }),
   'GET /api/system/backup-check': () => ({ body: { automatic: true } }),
   'GET /api/system/notifications': () => ({ body: { targets: [] } }),
+  'GET /api/system/discord': () => ({
+    body: { discord: { tokenSet: false, tokenHint: null, applicationId: null, guildId: null, enabled: false, announceStarts: false, people: [], inviteUrl: null, state: { phase: 'off', botName: null, problem: null, retryAt: null } } },
+  }),
   'GET /api/system/curseforge': () => ({ body: { configured: false } }),
   'GET /api/system/update': () => ({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'not found' } } }),
 });

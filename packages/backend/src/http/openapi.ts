@@ -4,6 +4,7 @@ import { BackupCheckSettingsSchema, BackupScheduleSchema, CreateBackupSchema, Up
 import { ArkModsSaveSchema } from '../games/ark/mods.js';
 import { WorkshopSaveSchema } from '../games/zomboid/workshop.js';
 import { CreateNotificationTargetSchema, UpdateNotificationTargetSchema } from '../notify/service.js';
+import { DiscordBotUpdateSchema } from '../discord/settings.js';
 import { BanBodySchema, IpBanBodySchema, OpBodySchema, WhitelistBodySchema, WhitelistEnabledBodySchema } from '../players/schemas.js';
 import { SandboxSchema } from '../process/sandbox.js';
 import { PropertiesEntriesPatchSchema } from '../properties/catalog.js';
@@ -51,6 +52,7 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'POST /api/servers/:serverId/players/banned-ips': IpBanBodySchema,
   'POST /api/system/notifications/targets': CreateNotificationTargetSchema,
   'PATCH /api/system/notifications/targets/:targetId': UpdateNotificationTargetSchema,
+  'PATCH /api/system/discord': DiscordBotUpdateSchema,
   'PUT /api/servers/:serverId/workshop': WorkshopSaveSchema,
   'PUT /api/servers/:serverId/ark-mods': ArkModsSaveSchema,
   'POST /api/auth/login': LoginSchema,

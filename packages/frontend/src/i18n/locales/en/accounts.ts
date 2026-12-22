@@ -74,6 +74,7 @@ export const activity = {
   actors: {
     owner: 'Owner',
     guest: 'Guest password',
+    discord: 'Discord bot',
     anonymous: 'Unknown',
     system: 'WorldFoundry',
   },
@@ -96,6 +97,9 @@ export const activity = {
     'invite.accepted': 'Accepted an invitation',
     'public-link.closed': 'Closed the public link',
     'PUT /api/system/tailscale/public-link': 'Changed the public link',
+    'PATCH /api/system/discord': 'Changed the Discord bot',
+    'DELETE /api/system/discord': 'Removed the Discord bot',
+    'POST /api/system/discord/test': 'Tested the Discord bot',
     // no longer recorded; for entries made by version 0.14.0 and older
     'tailscale.setup': 'Set up Tailscale',
     'POST /api/system/tailscale/setup': 'Started setting up Tailscale',

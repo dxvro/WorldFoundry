@@ -60,6 +60,7 @@ import type { ServerRuntimeGuard } from './mods/runtime-guard.js';
 import type { ModrinthApi } from './modrinth/types.js';
 import { NetworkService } from './network/service.js';
 import { NotifyService } from './notify/service.js';
+import { DiscordBotService, type DiscordBotOptions } from './discord/service.js';
 import { ModpackService } from './modpacks/service.js';
 import { ModpackUpdateService } from './modpacks/update.js';
 import { defaultDownloaderOptions } from './mods/downloader.js';
@@ -119,6 +120,8 @@ export interface ServiceOptions {
   ficsitFetch?: typeof fetch;
   // the webhook calls of the notifications (tests)
   notifyFetch?: typeof fetch;
+  // a fake Discord for the bot (tests)
+  discord?: Pick<DiscordBotOptions, 'fetch' | 'connect' | 'timings' | 'now' | 'random'>;
   readinessIntervalMs?: number;
   logger?: Logger;
   // tests: replaces the process manager as the "is the server running" guard of the mod and config services
@@ -207,6 +210,7 @@ export interface Services {
   usageHistory: UsageHistory;
   storage: StorageUsage;
   notify: NotifyService;
+  discord: DiscordBotService;
   gamePlayers: GamePlayersService;
   arkMods: ArkModsService;
   java: JavaService;
@@ -743,5 +747,6 @@ export function createServices(options: ServiceOptions): Services {
   );
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
-  return { lock, leftovers, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, storage, notify, gamePlayers, arkMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, worldResets, customMods };
+  const discord = new DiscordBotService({ db, bus, manager, activity, secrets, logger, ...options.discord });
+  return { lock, leftovers, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, storage, notify, discord, gamePlayers, arkMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, worldResets, customMods };
 }

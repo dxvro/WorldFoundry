@@ -138,6 +138,7 @@ export type { InstallMode, LatestRelease, SelfUpdateResult, UpdateHistoryEntry, 
 export type { NotificationEvent, NotificationFormat, NotificationLastResult, NotificationTargetInput, NotificationTargetUpdate, NotificationTargetView } from '@worldfoundry/backend/contract';
 export type { RemoteArchive, RemoteCopies, RemoteFetchJob, RemoteServerCopies } from '@worldfoundry/backend/contract';
 export type { SandboxStatus } from '@worldfoundry/backend/contract';
+export type { DiscordAccess, DiscordBotUpdate, DiscordBotView, DiscordPerson, DiscordProblem, DiscordTestResult } from '@worldfoundry/backend/contract';
 export type { CloneJob, ClonePreview } from '@worldfoundry/backend/contract';
 export type { ProgramUpdateInfo } from '@worldfoundry/backend/contract';
 export type { ModCompatibility, ModUpdateSummary, ModVersionAdjustment, VersionChangeMode, VersionChangePreview, VersionChangeResult, VersionJob } from '@worldfoundry/backend/contract';

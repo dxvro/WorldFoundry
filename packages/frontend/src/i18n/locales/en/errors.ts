@@ -58,6 +58,7 @@ export const errors = {
     RCON_FAILED: 'The server did not answer on RCON. Is it still starting?',
     BACKUP_NEEDS_STOP: 'This game has no save command: the server has to restart for a backup. Stop it first, or allow the short restart.',
     BACKUP_SAVE_COMMAND_FAILED: 'The server did not take the save command, so no backup was made.',
+    DISCORD_INCOMPLETE: 'The Discord bot needs its token, the application id and the id of the Discord server first.',
     NOTIFY_NOT_CONFIGURED: 'Please save a webhook address first.',
     NOTIFY_TARGET_NOT_FOUND: 'The notification target was not found.',
     NOTIFY_TARGET_LIMIT: (p: Details) =>

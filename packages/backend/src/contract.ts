@@ -379,8 +379,9 @@ export interface TailscaleState {
 export interface ActivityEntry {
   id: number;
   at: number;
-  // owner, guest (shared guest password), member (own account), anonymous (failed sign-in), system
-  actorKind: 'owner' | 'guest' | 'member' | 'anonymous' | 'system';
+  // owner, guest (shared guest password), member (own account), discord (somebody using the Discord bot),
+  // anonymous (failed sign-in), system
+  actorKind: 'owner' | 'guest' | 'member' | 'discord' | 'anonymous' | 'system';
   actorName: string | null;
   action: string;
   serverId: string | null;
@@ -1023,6 +1024,65 @@ export interface NotificationTargetUpdate {
   enabled?: boolean;
   events?: Partial<Record<NotificationEvent, boolean>>;
   servers?: string[] | null;
+}
+
+// ---- Discord bot (System > Integrations) ----
+
+// view: only see the state; start: also start; manage: also stop and restart
+export type DiscordAccess = 'view' | 'start' | 'manage';
+
+export interface DiscordPerson {
+  // numeric Discord user id, as a string (it does not fit into a JavaScript number)
+  userId: string;
+  // the owner's own name for this person, shown in the activity log
+  name: string;
+  access: DiscordAccess;
+  // ids of the servers this person sees; servers that no longer exist are left out
+  servers: string[];
+}
+
+// token: Discord refuses the token; application: the application id belongs to another bot; endpoint: the application
+// has an interactions endpoint URL, so Discord sends nothing to the bot; intents: refused intents; guild: the bot is
+// not on the Discord server; gateway: any other refusal of the connection; secret: the stored token cannot be decrypted
+export type DiscordProblem = 'token' | 'application' | 'endpoint' | 'intents' | 'guild' | 'unreachable' | 'rateLimited' | 'gateway' | 'secret';
+
+export interface DiscordBotState {
+  phase: 'off' | 'connecting' | 'connected' | 'error';
+  botName: string | null;
+  problem: DiscordProblem | null;
+  // when the next attempt starts; null: no attempt planned (connected, off, or a problem the owner has to solve)
+  retryAt: number | null;
+}
+
+export interface DiscordBotView {
+  // the token itself is never returned, only its last four characters
+  tokenSet: boolean;
+  tokenHint: string | null;
+  applicationId: string | null;
+  guildId: string | null;
+  enabled: boolean;
+  announceStarts: boolean;
+  people: DiscordPerson[];
+  // address that adds the bot to a Discord server; null without an application id
+  inviteUrl: string | null;
+  state: DiscordBotState;
+}
+
+export interface DiscordBotUpdate {
+  // omit to keep the stored token
+  token?: string;
+  applicationId?: string;
+  guildId?: string;
+  enabled?: boolean;
+  announceStarts?: boolean;
+  // replaces the whole list
+  people?: DiscordPerson[];
+}
+
+export interface DiscordTestResult {
+  ok: boolean;
+  botName: string | null;
+  problem: DiscordProblem | null;
 }
 
 // CurseForge (Minecraft): the API key is write-only, the interface only learns whether one is set

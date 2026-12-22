@@ -46,6 +46,7 @@ For every game:
 - **Settings files** of the game in an editor
 - **Guest access** for friends: a second password that can only start, stop and restart servers, or **accounts of their own** with the role operator or guest, limited to chosen servers and created with an **invitation link**; friends elsewhere connect through Tailscale or a public link, and an **activity log** of who did what
 - **Notifications** to Discord, ntfy or any webhook when a server crashes, a backup fails or is broken, or an update is out
+- **Discord bot** (your own, optional): friends on your list see, start and stop their servers with commands in Discord ([set-up](docs/CONFIGURATION.md#discord-bot))
 - **Backups** by hand or on a schedule, with restore, also while the server runs: the game saves first, or (Satisfactory, Valheim, V Rising, which have no save command) the server restarts briefly for it. Scheduled backups are tried out, so that a broken one is noticed
 - **Import and export** of worlds
 - **Mods:** from the mod source of the game (table above) and your own mod files

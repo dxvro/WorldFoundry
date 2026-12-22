@@ -29,7 +29,7 @@ export interface ActivityQuery {
   limit?: number | undefined;
 }
 
-const ACTOR_KINDS: ReadonlySet<string> = new Set(['owner', 'guest', 'member', 'anonymous', 'system']);
+const ACTOR_KINDS: ReadonlySet<string> = new Set(['owner', 'guest', 'member', 'discord', 'anonymous', 'system']);
 
 const toEntry = (row: ActivityRow): ActivityEntry => ({
   id: row.id,

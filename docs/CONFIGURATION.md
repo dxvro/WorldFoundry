@@ -100,7 +100,7 @@ Copies of the database are listed there as well. Bringing one back only puts the
 
 The database of WorldFoundry itself (servers, settings, accounts, activity) is saved once a day as a consistent SQLite copy into `<BACKUP_DIR>/_worldfoundry/` (the last 7 days) and, when enabled, also to the target into `_worldfoundry/`. Before the copy is kept or uploaded, game passwords stored in the server settings (join, admin, RCON and Telnet passwords) are encrypted inside the copy while the live database stays unchanged. To go back to such a copy: stop WorldFoundry, replace `<DATA_DIR>/worldfoundry.db` with the copy (and delete `worldfoundry.db-wal` and `worldfoundry.db-shm` next to it), keep the same `<DATA_DIR>/secret.key` in place, and start WorldFoundry again — it decrypts the game passwords at start-up before any server starts.
 
-Secrets in the database (the CurseForge API key, the webhook address of the notifications, the key of two-step login, and the game passwords inside the daily database copies) are encrypted with the key file `<DATA_DIR>/secret.key`, which WorldFoundry creates on first use (readable only by the service account). It is deliberately **not** part of the database copies, so a copy on a NAS or in the cloud holds no usable secret. Keep your own copy of `secret.key` in a safe place if you want to go back to a copy on another computer or after a disk loss; without the same `secret.key`, the CurseForge key, the webhook address and any game passwords have to be set again (WorldFoundry logs a warning for each affected server and still starts, using a derived stand-in password until new settings are saved or the original `secret.key` is put back), and two-step login stays on with no code fitting until `worldfoundry reset-password` switches it off.
+Secrets in the database (the CurseForge API key, the webhook address of the notifications, the token of the Discord bot, the key of two-step login, and the game passwords inside the daily database copies) are encrypted with the key file `<DATA_DIR>/secret.key`, which WorldFoundry creates on first use (readable only by the service account). It is deliberately **not** part of the database copies, so a copy on a NAS or in the cloud holds no usable secret. Keep your own copy of `secret.key` in a safe place if you want to go back to a copy on another computer or after a disk loss; without the same `secret.key`, the CurseForge key, the webhook address, the token of the Discord bot and any game passwords have to be set again (WorldFoundry logs a warning for each affected server and still starts, using a derived stand-in password until new settings are saved or the original `secret.key` is put back), and two-step login stays on with no code fitting until `worldfoundry reset-password` switches it off.
 
 ### Running without the project folder
 
@@ -264,6 +264,39 @@ The public link ([Tailscale Funnel](https://tailscale.com/kb/1223/funnel)) makes
 - The access token (`AUTH_TOKEN`) is not accepted as `Authorization: Bearer` over Tailscale Funnel, also not through a Funnel you set up yourself. Without any login, WorldFoundry answers no visitor from there.
 - Accounts of friends have a password only, no two-step login. Give the operator role with care, and switch the link off when nobody needs it.
 - Forwardings you made with `tailscale serve` or `tailscale funnel` yourself stay untouched; WorldFoundry takes the first free port of 443, 8443 and 10000.
+
+## Discord bot
+
+Friends can look at, start and stop servers with commands in Discord. The bot is off until you set it up, and it is your own: you create it in your Discord account, and only your WorldFoundry uses it.
+
+**Set-up** (**System > Integrations > Discord bot**):
+
+1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications) and copy the **application ID** from its page General Information. Leave the field "Interactions Endpoint URL" there empty.
+2. On its page Bot, choose **Reset Token** and copy the token. The bot needs none of the privileged intents.
+3. In Discord, switch on **User Settings > Advanced > Developer Mode**, right-click your Discord server and choose **Copy Server ID**.
+4. Enter the three values in WorldFoundry and save them.
+5. Open the invite link WorldFoundry shows and choose your Discord server. The bot joins without any permission.
+6. Add the people who may use it: right-click a person in Discord and choose **Copy User ID**, give them a name, choose their servers and what they may do (only see, see and start, or see, start, stop and restart).
+7. Switch the bot on. **Test** says what is wrong if it does not connect.
+
+| Command | What it does |
+| --- | --- |
+| `/servers` | Lists the servers of this person with their state and number of players |
+| `/status server` | State, number of players and running time of one server |
+| `/start server` | Starts a server |
+| `/stop server`, `/restart server` | Stops or restarts a server |
+
+Good to know:
+
+- **Nobody is allowed by default.** People who are not on the list, commands on another Discord server or in a direct message, unknown servers and missing rights all get the same short refusal, and the suggestions stay empty. The commands themselves are visible to everybody on your Discord server.
+- People are recognised by their user ID, never by a name. A right you take away is gone for the next command. Whoever takes over the Discord account of a friend has the friend's rights, so give each person only what they need.
+- Only the person who asked sees the answer. If you switch on **Say in the channel when somebody starts a server**, everybody in the channel reads the name of the server and who started it.
+- The activity log shows who started, stopped or restarted a server through the bot, with your name for the person and their Discord user ID. Operators who may use that server can read it as well.
+- When you switch the bot off or remove it, its commands disappear from the Discord server, if Discord can be reached at that moment. While only WorldFoundry is not running, they stay visible and Discord answers that the application did not respond.
+- The bot cannot create, change or delete servers, use the console, read settings or see addresses and passwords. It cannot read messages.
+- Each person can send 10 commands a minute, and start, stop or restart 6 times in 5 minutes. Only one of these actions runs per server at a time.
+- WorldFoundry only opens outgoing connections, to `discord.com` and `*.discord.gg` (port 443). No port has to be opened. If Discord cannot be reached, the servers and the web interface are not affected, and the bot connects again later.
+- The token is stored encrypted and never shown again. **Remove bot** deletes it together with the list of people. If the token ever gets into the wrong hands, choose Reset Token in the Developer Portal: the old one is then worthless.
 
 ## HTTPS with a reverse proxy
 
