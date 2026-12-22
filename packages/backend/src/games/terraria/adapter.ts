@@ -6,17 +6,19 @@ import type { BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { renameWithRetry } from '../../lib/fs-retry.js';
-import { assertInstallFolder, keepOrMakeServerFolder, readServerText, removeFromServer, writeServerFile } from '../../lib/server-files.js';
+import { assertInstallFolder, keepOrMakeServerFolder, removeFromServer, } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import { downloadToTmp } from '../../mods/downloader.js';
 import { stripColors } from '../../process/lines.js';
 import type { LineEvent } from '../../process/patterns.js';
-import { ServerNameSchema, stripControlChars } from '../../servers/schemas.js';
+import { ServerNameSchema } from '../../servers/schemas.js';
+import { readConfigText, writePlainConfigText } from '../config-files.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, exists, parseGameSettings, requireProgram, safeText } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, ProgramUpdateSupport, StartPlan, WorldImportSupport } from '../types.js';
 import { findFiles, moveInto, noWorld } from '../../worldio/game-world.js';
+import { setIniValues } from '../zomboid/ini.js';
 
 // The official dedicated server comes as one zip per version from terraria.org; the list names the current one.
 export const TERRARIA_LIST_URL = 'https://terraria.org/api/get/dedicated-servers-names';
@@ -93,20 +95,9 @@ export function parseTerrariaPlayerCount(line: string): number | null {
   return match === undefined ? null : Number(match);
 }
 
-// serverconfig.txt: key=value lines; the keys WorldFoundry owns are written, everything else the user added stays
-export function writeConfig(current: string, values: Record<string, string>): string {
-  const clean = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, stripControlChars(value)]));
-  const lines = current === '' ? [] : current.replace(/\r?\n$/, '').split(/\r?\n/);
-  const seen = new Set<string>();
-  const next = lines.map((line) => {
-    const key = /^\s*#?\s*([A-Za-z]+)=/.exec(line)?.[1];
-    if (key === undefined || !(key in clean) || line.trimStart().startsWith('#')) return line;
-    seen.add(key);
-    return `${key}=${clean[key] ?? ''}`;
-  });
-  for (const [key, value] of Object.entries(clean)) if (!seen.has(key)) next.push(`${key}=${value}`);
-  return `${next.join('\n')}\n`;
-}
+// serverconfig.txt: key=value lines; the keys WorldFoundry owns are written, everything else the user added stays. The
+// server compares the start of each line without letter case, and the last line of a key wins.
+export const writeConfig = (current: string, values: Record<string, string>): string => setIniValues(current, values);
 
 // A world from single player or another server: <name>.wld, maybe with .wld.bak and the .twld of tModLoader
 export const terrariaWorldImport: WorldImportSupport = {
@@ -273,11 +264,11 @@ export class TerrariaAdapter implements GameAdapter {
   // serverconfig.txt is written from the settings on every start; lines the user added (motd, secure, ...) stay
   private async writeSettings(server: Server, dir: string): Promise<void> {
     const settings = parseTerrariaSettings(server);
-    const current = await readServerText(dir, configFile(dir), { missing: '' });
-    await writeServerFile(
+    const { text } = await readConfigText(dir, configFile(dir));
+    await writePlainConfigText(
       dir,
       configFile(dir),
-      writeConfig(current, {
+      writeConfig(text, {
         world: path.join(worldsDir(dir), `${settings.world}.wld`),
         autocreate: String(settings.size),
         worldname: settings.world,

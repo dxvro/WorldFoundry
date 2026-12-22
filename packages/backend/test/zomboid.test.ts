@@ -323,13 +323,18 @@ describe.runIf(linux)('a Project Zomboid server from creation to stop', () => {
     expect(await readFile(path.join(t.dir, 'servers', id, 'data', 'Server', 'servertest_SandboxVars.lua'), 'utf8')).toBe('SandboxVars = { Zombies = 4 }\n');
 
     // the other server holds 16263/16264
-    expect((await put('ini', ini.body.text.replace('UDPPort=16262', 'UDPPort=16264'))).body).toMatchObject({ error: { code: 'PORT_IN_USE' } });
+    expect((await put('ini', ini.body.text.replace('UDPPort=16262', 'UDPPort=16264'))).body).toMatchObject({ error: { code: 'PORT_IN_USE', message: 'Port 16264 is already used by another server.' } });
     expect((await put('ini', ini.body.text.replace('DefaultPort=16261', 'DefaultPort=99'))).body).toMatchObject({ error: { code: 'PORT_INVALID' } });
     expect((await put('ini', ini.body.text.replace('DefaultPort=16261', 'DefaultPort=17000').replace('UDPPort=16262', 'UDPPort=17001'))).status).toBe(200);
     const moved = (await call<{ server: { port: number; gameSettings: string } }>('GET', `/api/servers/${id}`)).body.server;
     expect([moved.port, (JSON.parse(moved.gameSettings) as { udpPort: number }).udpPort]).toEqual([17000, 17001]);
 
+    // the start leaves only the checked ports in the file, however others are spelled
+    const iniPath = path.join(t.dir, 'servers', id, 'data', 'Server', 'servertest.ini');
+    expect((await put('ini', '# mine\nPVP=false\nDefaultPort=17000\nUDPPort=17001\ndefaultport=16263\n UDPPORT = 16264\n')).status).toBe(200);
+
     await call('POST', `/api/servers/${id}/start`);
+    expect(await readFile(iniPath, 'utf8')).toBe('# mine\nPVP=false\nDefaultPort=17000\nUDPPort=17001\n');
     await waitFor(async () => (await call<{ server: { status: { state: string } } }>('GET', `/api/servers/${id}`)).body.server.status.state === 'online' || undefined, 10_000);
     expect((await put('sandbox', 'x')).body).toMatchObject({ error: { code: 'SERVER_RUNNING' } });
     await call('POST', `/api/servers/${id}/stop`);

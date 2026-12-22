@@ -15,6 +15,7 @@ import { installPlan } from './installer.js';
 import { installFromCurseForge, type CfInstallResult } from './curseforge.js';
 import type { CurseForgeApi } from '../curseforge/client.js';
 import { KeyedLock } from '../lib/keyed-lock.js';
+import { allowedImageUrl } from '../lib/images.js';
 import { assertInServer, removeFromServer } from '../lib/server-files.js';
 import { requireLoaderProfile, type LoaderProfile } from './profile.js';
 import { planInstall } from './resolver.js';
@@ -142,7 +143,7 @@ export class ModService {
       categories: hit.categories,
       downloads: hit.downloads,
       follows: hit.follows,
-      iconUrl: hit.icon_url ?? null,
+      iconUrl: allowedImageUrl(hit.icon_url),
       serverSide: hit.server_side ?? null,
       installed: installed.has(hit.project_id),
       modId: installed.get(hit.project_id)?.id ?? null,

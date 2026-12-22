@@ -11,6 +11,7 @@ import { stripColors } from '../../process/lines.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
+import { readConfigText, writePlainConfigText } from '../config-files.js';
 import { portsOf, takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
@@ -141,15 +142,14 @@ export class ZomboidAdapter implements GameAdapter {
   async afterClone(clone: Server, dir: string): Promise<void> {
     const settings = parseZomboidSettings(clone);
     const file = iniFile(dir, settings.profile);
-    const current = await readServerText(dir, file, { missing: '' });
-    const values = readIniValues(current);
-    await writeServerFile(
+    const { text } = await readConfigText(dir, file);
+    await writePlainConfigText(
       dir,
       file,
-      setIniValues(current, {
+      setIniValues(text, {
         DefaultPort: String(clone.port),
         UDPPort: String(settings.udpPort),
-        ...newIds(values),
+        ...newIds(readIniValues(text)),
       }),
     );
   }
@@ -157,9 +157,9 @@ export class ZomboidAdapter implements GameAdapter {
   // The backup made before holds the settings file with the old numbers, so a restored world gets them back
   async afterReset(server: Server, dir: string): Promise<void> {
     const file = iniFile(dir, parseZomboidSettings(server).profile);
-    const current = await readServerText(dir, file, { missing: '' });
-    const ids = newIds(readIniValues(current));
-    if (Object.keys(ids).length > 0) await writeServerFile(dir, file, setIniValues(current, ids));
+    const { text } = await readConfigText(dir, file);
+    const ids = newIds(readIniValues(text));
+    if (Object.keys(ids).length > 0) await writePlainConfigText(dir, file, setIniValues(text, ids));
   }
 
   // Server/ (settings), Saves/ (the world) and db/ (players) belong together; the game has no "pause saving",
@@ -220,7 +220,7 @@ export class ZomboidAdapter implements GameAdapter {
       if (other.id === server.id) continue;
       const used = new Set(portsOf(other));
       for (const candidate of [port, udpPort]) {
-        if (used.has(candidate)) throw new AppError(409, 'PORT_IN_USE', `Port ${candidate} is already used by the server "${other.name}".`, { port: candidate }, { port: candidate });
+        if (used.has(candidate)) throw new AppError(409, 'PORT_IN_USE', `Port ${candidate} is already used by another server.`, { port: candidate }, { port: candidate });
       }
     }
     if (port === server.port && udpPort === settings.udpPort) return {};
@@ -274,15 +274,14 @@ export class ZomboidAdapter implements GameAdapter {
     await requireProgram(ctx.dir, this.startFile(ctx.dir), 'install');
     // the first settings: ports and name; everything else is created by the game on its first start
     const ini = iniFile(ctx.dir, settings.profile);
-    const current = await readServerText(ctx.dir, ini, { missing: '' });
-    const values = readIniValues(current);
-    await writeServerFile(
+    const { text } = await readConfigText(ctx.dir, ini);
+    await writePlainConfigText(
       ctx.dir,
       ini,
-      setIniValues(current, {
+      setIniValues(text, {
         DefaultPort: String(server.port),
         UDPPort: String(settings.udpPort),
-        ...(values.has('PublicName') ? {} : { PublicName: server.name }),
+        ...(readIniValues(text).has('PublicName') ? {} : { PublicName: server.name }),
       }),
     );
     ctx.log(`Settings: ${path.relative(ctx.dir, ini)}`);
@@ -300,6 +299,10 @@ export class ZomboidAdapter implements GameAdapter {
     await requireProgram(dir, start, 'start');
     const cache = path.resolve(dataDir(dir));
     await keepOrMakeServerFolder(dir, cache);
+    // the game listens on the ports in the file: they must be the checked ones of this server, however the file spells them
+    const ini = iniFile(dir, settings.profile);
+    const { text } = await readConfigText(dir, ini);
+    await writePlainConfigText(dir, ini, setIniValues(text, { DefaultPort: String(server.port), UDPPort: String(settings.udpPort) }));
     // without a player database the dedicated server waits for an admin password on the console
     const firstStart = !(await exists(path.join(cache, 'db', `${settings.profile}.db`)));
     const gameArgs = ['-servername', settings.profile, `-cachedir=${cache}`, ...(firstStart ? ['-adminpassword', settings.adminPassword] : [])];

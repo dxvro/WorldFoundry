@@ -5,14 +5,16 @@ import { z } from 'zod';
 import type { BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
-import { assertInServer, assertInstallFolder, copyServerFile, readServerText, removeFromServer, writeServerFile } from '../../lib/server-files.js';
+import { assertInServer, assertInstallFolder, copyServerFile, removeFromServer, } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { CONTROL_CHARS, ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
+import { readConfigText, writeConfigText } from '../config-files.js';
 import { takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
+import { foldKey, newlineOf, splitLines, unreadableConfig } from '../setting-key.js';
 import { allocatePorts, allocateSingle, exists, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
 import type { ConfigFile, CustomMod, CustomModSupport, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
 import { findDirs, findFiles, isDir, moveInto, noWorld } from '../../worldio/game-world.js';
@@ -53,18 +55,147 @@ export const EditPalworldSchema = z.object({ maxPlayers: z.number().int().min(1)
 
 export const parsePalworldSettings = (server: Pick<Server, 'gameSettings'>): PalworldSettings => parseGameSettings(PalworldSettingsSchema, server);
 
-// OptionSettings=(Key=Value,Text="quoted",...) in one line; a key the line lacks is appended inside the brackets
+const SECTION = '[/Script/Pal.PalGameWorldSettings]';
+
+// The entries of "(Key=Value,Text="quoted",List=(A,B),...)". Strict: whatever another reader could split in another way
+// (a quotation mark or a bracket inside a value, a missing one, a key that is no plain name) is refused.
+function parseOptions(text: string): Array<{ key: string; value: string }> {
+  const entries: Array<{ key: string; value: string }> = [];
+  let at = 0;
+  let key = '';
+  const fail = (problem: string): AppError => unreadableConfig('PalWorldSettings.ini', `OptionSettings, ${key === '' ? 'at the start' : `at "${key.slice(0, 40)}"`}: ${problem}`);
+  const skipSpace = (): void => {
+    while (text[at] === ' ' || text[at] === '\t') at++;
+  };
+  const scalar = (): void => {
+    skipSpace();
+    if (text[at] === '"') {
+      const close = text.indexOf('"', at + 1);
+      if (close === -1) throw fail('a closing quotation mark is missing');
+      // some readers take \" as a quotation mark inside the text
+      if (text[close - 1] === '\\') throw fail('a text must not contain \\"');
+      at = close + 1;
+      skipSpace();
+    } else {
+      const start = at;
+      while (at < text.length && !',()"'.includes(text[at] as string)) at++;
+      const value = text.slice(start, at);
+      // Unreal takes "//" for the start of a comment, "|" for the end of the line and joins lines at the others
+      if (/[|{}\\]/.test(value) || value.includes('//')) throw fail('a value with "//", "|", "{", "}" or "\\" needs quotation marks, for example Key="https://example.com"');
+    }
+  };
+  const list = (): void => {
+    do {
+      at++;
+      const start = at;
+      scalar();
+      const item = text.slice(start, at).trim();
+      if (!item.startsWith('"') && item.includes('=')) throw fail('a list must not contain "="');
+    } while (text[at] === ',');
+    if (text[at] !== ')') throw fail('the list is not closed');
+    at++;
+    skipSpace();
+  };
+
+  text = text.trim();
+  if (text === '') return entries;
+  if (text[0] !== '(') throw fail('it must start with "("');
+  if (text.endsWith('\\')) throw fail('all settings must stand in one line');
+  do {
+    at++;
+    const start = at;
+    while (at < text.length && !'=,()"'.includes(text[at] as string)) at++;
+    const name = text.slice(start, at).trim();
+    // nothing between two commas or before the last bracket
+    if (name === '' && (text[at] === ',' || text[at] === ')')) continue;
+    if (name === '' && at === text.length) break;
+    // Unreal also takes "Key[0]" for "Key"
+    if (text[at] === '(') while (at < text.length && !'=,'.includes(text[at] as string)) at++;
+    const raw = text.slice(start, at).trim();
+    const plain = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[\d+\]|\(\d+\))?$/.exec(raw);
+    if (text[at] !== '=' || plain === null) throw fail(`"${raw.slice(0, 40)}" is not followed by "=" or not a plain name`);
+    key = raw;
+    const valueStart = ++at;
+    skipSpace();
+    if (text[at] === '(') list();
+    else scalar();
+    entries.push({ key: raw, value: text.slice(valueStart, at).trim() });
+  } while (text[at] === ',');
+  if (text[at] !== ')') throw fail('a comma or the closing bracket is missing; all settings must stand in one line');
+  if (at !== text.length - 1) throw fail('there is text behind the closing bracket');
+  return entries;
+}
+
+const optionValue = (raw: string | number | boolean): string =>
+  typeof raw === 'string' ? `"${raw.replace(/["\\\u0000-\u001f\u007f]/g, '')}"` : typeof raw === 'boolean' ? (raw ? 'True' : 'False') : String(raw);
+
+const isHeader = (line: string): boolean => foldKey(line).startsWith('[');
+const isOwnHeader = (line: string): boolean => isHeader(line) && `${foldKey(line).split(']')[0] ?? ''}]` === foldKey(SECTION);
+// also "+OptionSettings", ".OptionSettings" and the like, with which Unreal adds to a value, and "OptionSettings[0]"
+const isOptionLine = (line: string): boolean =>
+  line.includes('=') && foldKey(line.slice(0, line.indexOf('='))).replace(/^[-+.!@*^~]+/, '').replace(/[[(].*$/, '') === 'optionsettings';
+// Unreal joins lines behind a "\" at the end and between curly brackets, and starts a new one behind "|", all of this in
+// comments too. So a line would not be what it looks like. ("//" only cuts off the rest of its line, which is harmless.)
+const splitsOrJoins = (line: string): boolean => /[|{}]/.test(line) || line.trimEnd().endsWith('\\');
+
+// OptionSettings=(Key=Value,Text="quoted",...) in one line. Afterwards the file holds one section of the game with one
+// such line, and in it each key of `values` once; a missing one is appended inside the brackets. The line counts from the
+// first section that has one. Everything else stays, only spaces around the entries go.
 export function setOptions(ini: string, values: Record<string, string | number | boolean>): string {
-  const line = /^OptionSettings=\((.*)\)[ \t]*(\r?)$/m.exec(ini);
-  let body = line?.[1] ?? '';
-  for (const [key, raw] of Object.entries(values)) {
-    const value = typeof raw === 'string' ? `"${raw.replace(/["\\\u0000-\u001f\u007f]/g, '')}"` : typeof raw === 'boolean' ? (raw ? 'True' : 'False') : String(raw);
-    const pattern = new RegExp(`(^|,)${key}=("[^"]*"|[^,]*)`);
-    body = pattern.test(body) ? body.replace(pattern, (_match, prefix: string) => `${prefix}${key}=${value}`) : `${body}${body === '' ? '' : ','}${key}=${value}`;
+  const lines = splitLines(ini);
+  const newline = newlineOf(lines);
+
+  const header = lines.findIndex((line) => isOwnHeader(line.text));
+  const options: Array<{ index: number; section: number }> = [];
+  let section = -1;
+  lines.forEach((line, index) => {
+    if (isHeader(line.text)) section = index;
+    if (isOptionLine(line.text)) options.push({ index, section });
+    else if (splitsOrJoins(line.text)) throw unreadableConfig('PalWorldSettings.ini', `line ${index + 1}: "|", "{", "}" and a "\\" at the end of a line are not allowed, also not in a comment`);
+  });
+  const source = options.find((option) => isOwnHeader(lines[option.section]?.text ?? '')) ?? options[0];
+  // the option line to replace; without one in the first section of the game it goes right below the header
+  const place = header === -1 ? undefined : options.find((option) => option.section === header)?.index;
+
+  const pending = new Map(Object.entries(values).map(([key, value]) => [key.toLowerCase(), `${key}=${optionValue(value)}`]));
+  const own = new Set(pending.keys());
+  const entries: string[] = [];
+  const current = source === undefined ? '' : (lines[source.index]?.text ?? '');
+  for (const { key, value } of parseOptions(current.slice(current.indexOf('=') + 1))) {
+    // names in Unreal have no letter case
+    const name = key.replace(/[[(].*$/, '').toLowerCase();
+    if (!own.has(name)) entries.push(`${key}=${value}`);
+    else {
+      const entry = pending.get(name);
+      if (entry !== undefined) entries.push(entry);
+      pending.delete(name);
+    }
   }
-  const next = `OptionSettings=(${body})`;
-  if (line !== null) return `${ini.slice(0, line.index)}${next}${line[2] ?? ''}${ini.slice(line.index + line[0].length)}`;
-  return `${ini.trimEnd()}${ini.trim() === '' ? '' : '\n'}[/Script/Pal.PalGameWorldSettings]\n${next}\n`;
+  const optionLine = `OptionSettings=(${[...entries, ...pending.values()].join(',')})`;
+  const block = `${SECTION}${newline}${optionLine}${newline}`;
+
+  const out: string[] = [];
+  // what a repeated section of the game holds goes to the end of the first one
+  const moved: string[] = [];
+  let firstEnd = -1;
+  let repeated = false;
+  lines.forEach((line, index) => {
+    if (isHeader(line.text)) {
+      repeated = index !== header && isOwnHeader(line.text);
+      if (index === header) out.push(place === undefined ? block : `${SECTION}${line.eol}`);
+      else if (!repeated) {
+        if (header !== -1 && index > header && firstEnd === -1) firstEnd = out.length;
+        out.push(line.text + line.eol);
+      }
+    } else if (index === place) out.push(optionLine + line.eol);
+    else if (!isOptionLine(line.text)) {
+      if (repeated) moved.push(line.text + (line.eol || newline));
+      else out.push(line.text + line.eol);
+    }
+  });
+  if (header === -1) out.push(out.length > 0 && !out.at(-1)?.endsWith('\n') ? newline : '', block);
+  out.splice(firstEnd === -1 ? out.length : firstEnd, 0, moved.join(''));
+  return out.join('');
 }
 
 // ---- the REST API of the dedicated server (Basic auth, user "admin", the admin password) ----
@@ -288,13 +419,13 @@ export class PalworldAdapter implements GameAdapter {
   private async writeSettings(server: Server, dir: string): Promise<void> {
     const settings = parsePalworldSettings(server);
     const file = this.settingsFile(dir);
-    let current = await readServerText(dir, file, { missing: '' });
-    if (current.trim() === '') current = await readServerText(dir, path.join(binaryDir(dir), 'DefaultPalWorldSettings.ini'), { missing: '' });
+    let current = await readConfigText(dir, file);
+    if (current.text.trim() === '') current = await readConfigText(dir, path.join(binaryDir(dir), 'DefaultPalWorldSettings.ini'));
     const serverName = server.name.replace(/["\\\u0000-\u001f\u007f]/g, '').trim() || 'Server';
-    await writeServerFile(
-      dir,
-      file,
-      setOptions(current, {
+    // Unreal writes and reads UTF-16 as soon as a name holds a character outside of ASCII
+    await writeConfigText(dir, file, {
+      ...current,
+      text: setOptions(current.text, {
         ServerName: serverName,
         ServerPassword: settings.password,
         AdminPassword: settings.adminPassword,
@@ -304,7 +435,7 @@ export class PalworldAdapter implements GameAdapter {
         RESTAPIPort: settings.restPort,
         RCONEnabled: false,
       }),
-    );
+    });
   }
 
   async planStart(server: Server, dir: string): Promise<StartPlan> {
@@ -338,9 +469,9 @@ export class PalworldAdapter implements GameAdapter {
     if (await exists(this.settingsFile(dir))) await this.writeSettings(clone, dir);
     if (await isDir(path.join(savedDir(dir), 'SaveGames'))) return;
     const file = this.gameUserSettings(dir);
-    const text = await readServerText(dir, file, { missing: '' });
+    const { text, encoding } = await readConfigText(dir, file);
     const next = text.replace(/^DedicatedServerName=[^\r\n]*/m, () => `DedicatedServerName=${randomBytes(16).toString('hex').toUpperCase()}`);
-    if (next !== text) await writeServerFile(dir, file, next);
+    if (next !== text) await writeConfigText(dir, file, { text: next, encoding });
   }
 
   // after an import: DedicatedServerName points the server at the imported world
@@ -353,10 +484,10 @@ export class PalworldAdapter implements GameAdapter {
     }
     if (worlds.length !== 1 || worlds[0] === undefined) return [];
     const file = this.gameUserSettings(dir);
-    const text = await readServerText(dir, file, { missing: '' });
+    const { text, encoding } = await readConfigText(dir, file);
     const line = `DedicatedServerName=${worlds[0]}`;
     const next = /^DedicatedServerName=[^\r\n]*/m.test(text) ? text.replace(/^DedicatedServerName=[^\r\n]*/m, () => line) : `${text.trimEnd()}${text.trim() === '' ? '[/Script/Pal.PalGameLocalSettings]' : ''}\n${line}\n`;
-    await writeServerFile(dir, file, next);
+    await writeConfigText(dir, file, { text: next, encoding });
     return [];
   }
 

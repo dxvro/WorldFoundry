@@ -161,7 +161,7 @@ export class FakeModrinth {
           categories: ['fabric'],
           downloads: 10,
           follows: 1,
-          icon_url: null,
+          icon_url: p.icon_url ?? null,
           latest_version: null,
           server_side: p.server_side,
           client_side: p.client_side,

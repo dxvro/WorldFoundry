@@ -148,6 +148,14 @@ describe('search', () => {
     expect(env.fake.searchRequests()).toHaveLength(0);
   });
 
+  it('passes on only pictures the interface may load', async () => {
+    const icons: Record<string, string> = { A: 'https://cdn.modrinth.com/data/A/icon.png', B: 'https://tracker.example/icon.png' };
+    for (const [id, url] of Object.entries(icons)) Object.assign(env.fake.projects.get(id) ?? {}, { icon_url: url });
+    const { hits } = (await env.call<{ hits: Array<{ projectId: string; iconUrl: string | null }> }>('GET', '/api/servers/s1/mods/search')).body;
+    expect(hits.find((hit) => hit.projectId === 'A')?.iconUrl).toBe(icons['A']);
+    expect(hits.find((hit) => hit.projectId === 'B')?.iconUrl).toBeNull();
+  });
+
   it('flags installed projects in the hits', async () => {
     env.fake.addVersion({ id: 'a1', projectId: 'A', number: '1', date: '2024-01-01T00:00:00Z' });
     await env.call('POST', '/api/servers/s1/mods', { projectId: 'A' });

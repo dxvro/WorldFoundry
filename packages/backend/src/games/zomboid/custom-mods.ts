@@ -2,10 +2,11 @@ import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { Server } from '../../db/schema.js';
-import { assertInServer, readServerText, removeFromServer, writeServerFile } from '../../lib/server-files.js';
+import { assertInServer, readServerText, removeFromServer } from '../../lib/server-files.js';
 import { findDirs, isDir } from '../../worldio/game-world.js';
 import { folderSize, invalidMod, placeFolder, safeFolderName, type CustomMod, type CustomModSupport } from '../custom-mods.js';
 import { dataDir, iniFile, parseZomboidSettings } from './adapter.js';
+import { readConfigText, writePlainConfigText } from '../config-files.js';
 import { readIniValues, setIniValues } from './ini.js';
 
 // Local mods of a server: <cachedir>/mods/<folder>, each with a mod.info. Build 42 puts mod.info into a version
@@ -48,9 +49,9 @@ const split = (value: string | undefined): string[] =>
 
 async function editMods(server: Server, dir: string, change: (mods: string[]) => string[]): Promise<void> {
   const file = iniFile(dir, parseZomboidSettings(server).profile);
-  const text = await readServerText(dir, file, { missing: '' });
+  const { text } = await readConfigText(dir, file);
   const next = change(split(readIniValues(text).get('Mods')));
-  await writeServerFile(dir, file, setIniValues(text, { Mods: [...new Set(next)].join(';') }));
+  await writePlainConfigText(dir, file, setIniValues(text, { Mods: [...new Set(next)].join(';') }));
 }
 
 async function modEntries(dir: string): Promise<Dirent[]> {
@@ -73,7 +74,7 @@ export const zomboidCustomMods: CustomModSupport = {
   accept: '.zip,.tar.gz,.tgz',
 
   async list(server, dir) {
-    const active = new Set(split(readIniValues(await readServerText(dir, iniFile(dir, parseZomboidSettings(server).profile), { missing: '' })).get('Mods')));
+    const active = new Set(split(readIniValues((await readConfigText(dir, iniFile(dir, parseZomboidSettings(server).profile))).text).get('Mods')));
     const mods: CustomMod[] = [];
     for (const entry of await modEntries(dir)) {
       if (!entry.isDirectory()) continue;

@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { isUtf8 } from 'node:buffer';
 import path from 'node:path';
 import type { Db } from '../db/client.js';
 import { servers, type Server } from '../db/schema.js';
@@ -8,6 +9,7 @@ import type { KeyedLock } from '../lib/keyed-lock.js';
 import { openServerFile, readServerFile, statServerFile, writeServerFile } from '../lib/server-files.js';
 import type { ServerRuntimeGuard } from '../mods/runtime-guard.js';
 import type { GameAdapters } from './adapters.js';
+import { unreadableConfig } from './setting-key.js';
 import type { ConfigFile } from './types.js';
 
 export const MAX_CONFIG_BYTES = 1024 * 1024;
@@ -75,6 +77,35 @@ async function existingEncoding(root: string, file: string): Promise<TextEncodin
     await handle.close();
   }
 }
+
+export interface ConfigText {
+  // without a byte order mark
+  text: string;
+  // to write it back in
+  encoding: TextEncoding;
+}
+
+// A settings file for the code that writes values of WorldFoundry into it; a missing one is empty. Bytes that are no
+// UTF-8 come from an old editor and are read as Windows-1252, but written as UTF-8: the games read a file without a byte
+// order mark as UTF-8, and the values of WorldFoundry must arrive.
+export async function readConfigText(root: string, file: string): Promise<ConfigText> {
+  const bytes = await readServerFile(root, file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return Buffer.alloc(0);
+    throw error;
+  });
+  const encoding = encodingOf(bytes);
+  const content = encoding === 'utf8-bom' ? bytes.subarray(3) : bytes;
+  const old = (encoding === 'utf8' || encoding === 'utf8-bom') && !isUtf8(content);
+  const text = old ? new TextDecoder('windows-1252').decode(content) : decode(bytes);
+  // UTF-16 without its mark, UTF-32 or no text at all
+  if (text.includes('\u0000')) throw unreadableConfig(path.basename(file), 'it is not saved as UTF-8 text');
+  return { text, encoding };
+}
+
+export const writeConfigText = (root: string, file: string, { text, encoding }: ConfigText): Promise<void> => writeServerFile(root, file, encode(text, encoding));
+
+// UTF-8 without a byte order mark, for games that do not need the mark or would take it for a part of the first line (Java)
+export const writePlainConfigText = (root: string, file: string, text: string): Promise<void> => writeServerFile(root, file, text);
 
 // The settings files of a game as plain text. Writing needs the server stopped: the game reads them at start and may
 // write them back while it runs.

@@ -6,9 +6,9 @@ import { servers, type Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { allowedImageUrl } from '../../lib/images.js';
 import type { KeyedLock } from '../../lib/keyed-lock.js';
-import { readServerText, writeServerFile } from '../../lib/server-files.js';
 import type { ServerRuntimeGuard } from '../../mods/runtime-guard.js';
 import { iniFile, parseZomboidSettings } from './adapter.js';
+import { readConfigText, writePlainConfigText } from '../config-files.js';
 import { readIniValues, setIniValues } from './ini.js';
 import { localModIds } from './custom-mods.js';
 
@@ -151,7 +151,7 @@ export class ZomboidWorkshopService {
 
   async get(serverId: string): Promise<WorkshopView> {
     const server = await this.server(serverId);
-    const values = readIniValues(await readServerText(this.dir(server), this.file(server), { missing: '' }));
+    const values = readIniValues((await readConfigText(this.dir(server), this.file(server))).text);
     const ids = split(values.get('WorkshopItems'));
     let items: WorkshopDetails[];
     let detailsError: string | null = null;
@@ -183,7 +183,7 @@ export class ZomboidWorkshopService {
       const file = this.file(server);
       const unique = (list: string[]): string[] => [...new Set(list)];
       const maps = unique(input.maps);
-      const current = await readServerText(this.dir(server), file, { missing: '' });
+      const { text: current } = await readConfigText(this.dir(server), file);
       // uploaded (local) mods that were active stay active: the Workshop list does not know them
       const active = new Set(split(readIniValues(current).get('Mods')));
       const local = (await localModIds(this.dir(server))).filter((id) => active.has(id));
@@ -192,7 +192,7 @@ export class ZomboidWorkshopService {
         Mods: unique([...input.mods, ...local]).join(';'),
         Map: (maps.length === 0 ? [DEFAULT_MAP] : maps).join(';'),
       });
-      await writeServerFile(this.dir(server), file, text);
+      await writePlainConfigText(this.dir(server), file, text);
     });
     return this.get(serverId);
   }

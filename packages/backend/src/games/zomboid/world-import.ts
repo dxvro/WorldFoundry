@@ -2,9 +2,10 @@ import { cp, rename } from 'node:fs/promises';
 import path from 'node:path';
 import type { WorldImportSupport } from '../types.js';
 import { AppError } from '../../http/errors.js';
-import { assertInServer, readServerText, writeServerFile } from '../../lib/server-files.js';
+import { assertInServer } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import { findDirs, isDir, isFile, moveInto, noWorld } from '../../worldio/game-world.js';
+import { readConfigText, writePlainConfigText } from '../config-files.js';
 import { readIniValues, setIniValues } from './ini.js';
 import { iniFile, PROFILE_NAME, parseZomboidSettings } from './adapter.js';
 
@@ -68,11 +69,11 @@ export const zomboidWorldImport: WorldImportSupport = {
   after: async (ctx) => {
     const settings = parseZomboidSettings(ctx.server);
     const file = iniFile(ctx.dir, settings.profile);
-    const current = await readServerText(ctx.dir, file, { missing: '' });
-    if (current === '') return [];
-    const values = readIniValues(current);
+    const { text } = await readConfigText(ctx.dir, file);
+    if (text === '') return [];
+    const values = readIniValues(text);
     if (values.get('DefaultPort')?.trim() === String(ctx.server.port) && values.get('UDPPort')?.trim() === String(settings.udpPort)) return [];
-    await writeServerFile(ctx.dir, file, setIniValues(current, { DefaultPort: String(ctx.server.port), UDPPort: String(settings.udpPort) }));
+    await writePlainConfigText(ctx.dir, file, setIniValues(text, { DefaultPort: String(ctx.server.port), UDPPort: String(settings.udpPort) }));
     return [msg('GAME_IMPORT_PORTS_KEPT')];
   },
 };
