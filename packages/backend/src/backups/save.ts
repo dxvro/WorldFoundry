@@ -2,6 +2,8 @@ import { AppError } from '../http/errors.js';
 import type { ProcessManager } from '../process/manager.js';
 import { classifySaveLine, type SaveEvent } from '../process/patterns.js';
 
+export const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 // 'gone': the server stopped while the backup waited for it
 export type SaveOutcome = 'ok' | 'failed' | 'unsupported' | 'timeout' | 'gone';
 
