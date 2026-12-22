@@ -1,3 +1,4 @@
+import type {} from 'fastify';
 import type { Member } from '../auth/users.js';
 import type { AuthRole } from '../contract.js';
 
@@ -10,6 +11,13 @@ export interface Principal {
   name: string | null;
   // the servers this principal may see and use; null: all
   servers: readonly string[] | null;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    // who sent the request; null: nobody signed in (only public routes get that far)
+    principal: Principal | null;
+  }
 }
 
 export const OWNER: Principal = { role: 'owner', kind: 'owner', userId: null, name: null, servers: null };

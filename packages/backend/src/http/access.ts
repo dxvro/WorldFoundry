@@ -5,7 +5,7 @@ import type { EventBus } from '../events/bus.js';
 import type { Auth, AuthMethod } from './auth.js';
 import { AppError } from './errors.js';
 import { attemptOr429 } from './login-limiter.js';
-import { actorOf, permits, seesServer, type Principal } from './permissions.js';
+import { actorOf, permits, seesServer } from './permissions.js';
 import { dropUpgradeAfterResponse } from './upgrade.js';
 
 // Keys are "METHOD route-pattern" of the matched route, never the requested path, so percent-encoding or
@@ -43,8 +43,6 @@ export function targetsApi(url: string): boolean {
 
 declare module 'fastify' {
   interface FastifyRequest {
-    // who sent the request; null: nobody signed in (only public routes get that far)
-    principal: Principal | null;
     // the id of the session cookie that authenticated the request; null for bearer token, no login or anonymous
     sessionId: string | null;
     // how the request was authenticated; null when anonymous

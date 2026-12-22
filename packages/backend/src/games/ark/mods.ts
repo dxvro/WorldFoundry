@@ -5,8 +5,8 @@ import type { Db } from '../../db/client.js';
 import { servers, type Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import type { KeyedLock } from '../../lib/keyed-lock.js';
-import { readServerText, writeServerFile } from '../../lib/server-files.js';
 import type { ServerRuntimeGuard } from '../../mods/runtime-guard.js';
+import { readConfigText, writeConfigText } from '../config-files.js';
 import { workshopIdOf, type WorkshopApi, type WorkshopDetails } from '../zomboid/workshop.js';
 import { ARK_WORKSHOP_APP, type ArkAdapter } from './adapter.js';
 import { getSectionValue, setSectionValue } from './ini.js';
@@ -61,13 +61,13 @@ export class ArkModsService {
       const server = await this.server(serverId);
       const dir = path.join(this.options.serversDir, server.id);
       const file = this.options.adapter.gameUserSettings(dir);
-      const current = await readServerText(dir, file, { missing: '' });
+      const current = await readConfigText(dir, file);
       // uploaded mods that were active stay active (at the end of the load order)
-      const active = new Set((getSectionValue(current, 'ServerSettings', 'ActiveMods') ?? '').split(',').map((id) => id.trim()));
+      const active = new Set((getSectionValue(current.text, 'ServerSettings', 'ActiveMods') ?? '').split(',').map((id) => id.trim()));
       const custom = (await customArkIds(dir)).filter((id) => active.has(id));
       const unique = [...new Set([...mods, ...custom])];
-      const text = setSectionValue(current, 'ServerSettings', 'ActiveMods', unique.length === 0 ? null : unique.join(','));
-      await writeServerFile(dir, file, text);
+      const text = setSectionValue(current.text, 'ServerSettings', 'ActiveMods', unique.length === 0 ? null : unique.join(','));
+      await writeConfigText(dir, file, { ...current, text });
     });
     return this.get(serverId);
   }

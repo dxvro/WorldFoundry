@@ -88,8 +88,11 @@ describe('autostart at boot', () => {
     await Promise.all([env.waitState('first-2', 'online'), env.waitState('good-4', 'online'), env.waitState('bad-1', 'crashed'), env.waitState('clash-3', 'crashed')]);
     expect(env.services.manager.status('bad-1').message).toContain('start file');
     expect(env.services.manager.status('clash-3').message).toContain('Port');
+    expect(env.services.manager.status('clash-3').message).toContain('another server');
+    expect(JSON.stringify(env.services.manager.status('clash-3'))).not.toContain('first-2');
     const texts = env.services.manager.history('clash-3').map((line) => line.text);
     expect(texts.some((text) => text.startsWith('The server could not be started: Autostart failed'))).toBe(true);
+    expect(JSON.stringify(env.services.manager.history('clash-3'))).not.toContain('first-2');
     // a failed autostart is not "running": the server can be started by hand afterwards
     expect(env.services.manager.isRunning('clash-3')).toBe(false);
   });

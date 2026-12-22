@@ -495,6 +495,49 @@ describe('accounts', () => {
       error: { code: 'GUEST_PASSWORD_SAME' },
     });
   });
+
+  it('hides the holding server on PORT_IN_USE from users without access to it', async () => {
+    env = await ServerEnv.create({ authToken: TOKEN });
+    const secret = await env.addServer({ name: 'Secret Base' });
+    const shared = await env.addServer({ name: 'Public Hub', port: secret.port });
+    expect((await env.call('POST', `/api/servers/${secret.id}/start`, undefined, owner)).status).toBe(200);
+    await env.waitState(secret.id, 'online');
+
+    await env.call<AccountView>('POST', '/api/auth/users', { name: 'Ann', password: 'ann-password-1', role: 'operator', servers: [shared.id] }, owner);
+    await env.call<AccountView>('POST', '/api/auth/users', { name: 'Bea', password: 'bea-password-1', role: 'operator', servers: [shared.id, secret.id] }, owner);
+    await env.call<AccountView>('POST', '/api/auth/users', { name: 'Gus', password: 'gus-password-1', role: 'guest', servers: [shared.id] }, owner);
+    const ann = await login('Ann', 'ann-password-1');
+    const bea = await login('Bea', 'bea-password-1');
+    const gus = await login('Gus', 'gus-password-1');
+
+    // an operator or guest without access to the holding server gets neither its name nor its id anywhere in the response
+    for (const [label, method, url, headers] of [
+      ['operator start', 'POST', `/api/servers/${shared.id}/start`, ann],
+      ['operator restart', 'POST', `/api/servers/${shared.id}/restart`, ann],
+      ['guest start', 'POST', `/api/servers/${shared.id}/start`, gus],
+    ] as const) {
+      const res = await env.call<{ error: { code: string; message: string; details?: Record<string, unknown> } }>(method, url, undefined, headers);
+      expect(res.status, label).toBe(409);
+      expect(res.body.error.code, label).toBe('PORT_IN_USE');
+      expect(res.body.error.message, label).toContain(`Port ${secret.port} is already used by another server.`);
+      expect(res.body.error.details, label).toEqual({ port: secret.port });
+      const raw = JSON.stringify(res.body);
+      expect(raw, label).not.toContain(secret.name);
+      expect(raw, label).not.toContain(secret.id);
+    }
+
+    // the owner and an operator with access to the holding server still see its name and id
+    for (const [label, headers] of [
+      ['owner', owner],
+      ['operator with access', bea],
+    ] as const) {
+      const res = await env.call<{ error: { code: string; message: string; details?: Record<string, unknown> } }>('POST', `/api/servers/${shared.id}/start`, undefined, headers);
+      expect(res.status, label).toBe(409);
+      expect(res.body.error.code, label).toBe('PORT_IN_USE');
+      expect(res.body.error.message, label).toContain(secret.name);
+      expect(res.body.error.details, label).toMatchObject({ port: secret.port, serverId: secret.id, serverName: secret.name });
+    }
+  });
 });
 
 describe('activity paging and write serialization', () => {

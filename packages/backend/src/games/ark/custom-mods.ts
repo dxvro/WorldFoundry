@@ -1,7 +1,8 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { assertInServer, copyServerFile, readServerText, removeFromServer, writeServerFile } from '../../lib/server-files.js';
+import { assertInServer, copyServerFile, removeFromServer, writeServerFile } from '../../lib/server-files.js';
 import { findDirs, isDir, isFile } from '../../worldio/game-world.js';
+import { readConfigText, writeConfigText } from '../config-files.js';
 import { folderSize, invalidMod, placeFolder, type CustomMod, type CustomModSupport } from '../custom-mods.js';
 import { getSectionValue, setSectionValue } from './ini.js';
 import { binaryDir } from './adapter.js';
@@ -13,13 +14,13 @@ const MARKER = '.worldfoundry-custom';
 const MOD_FILE = /^(\d{1,20})\.mod$/;
 
 async function editActive(dir: string, file: string, change: (ids: string[]) => string[]): Promise<void> {
-  const text = await readServerText(dir, file, { missing: '' });
-  const current = (getSectionValue(text, 'ServerSettings', 'ActiveMods') ?? '')
+  const config = await readConfigText(dir, file);
+  const current = (getSectionValue(config.text, 'ServerSettings', 'ActiveMods') ?? '')
     .split(',')
     .map((id) => id.trim())
     .filter((id) => id !== '');
   const next = [...new Set(change(current))];
-  await writeServerFile(dir, file, setSectionValue(text, 'ServerSettings', 'ActiveMods', next.length === 0 ? null : next.join(',')));
+  await writeConfigText(dir, file, { ...config, text: setSectionValue(config.text, 'ServerSettings', 'ActiveMods', next.length === 0 ? null : next.join(',')) });
 }
 
 // ids of the uploaded mods: they stay in ActiveMods when the Workshop list is saved and are never downloaded
@@ -37,7 +38,7 @@ export const arkCustomMods = (settingsFile: (dir: string) => string): CustomModS
   accept: '.zip,.tar.gz,.tgz',
 
   async list(_server, dir) {
-    const text = await readServerText(dir, settingsFile(dir), { missing: '' });
+    const { text } = await readConfigText(dir, settingsFile(dir));
     const active = new Set((getSectionValue(text, 'ServerSettings', 'ActiveMods') ?? '').split(',').map((id) => id.trim()));
     const mods: CustomMod[] = [];
     for (const id of await customArkIds(dir)) {

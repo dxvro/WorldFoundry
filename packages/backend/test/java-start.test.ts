@@ -201,7 +201,9 @@ describe('start with a missing Java runtime', () => {
     expect((await start(clash.id)).body.status.state).toBe('preparing');
     const status = await env.waitState(clash.id, 'crashed', 15_000);
     expect(status.message).toContain('Port');
-    expect(status.message).toContain('First');
+    expect(status.message).toContain(String(first.port));
+    expect(status.message).toContain('another server');
+    expect(status.message).not.toContain('First');
     expect(env.services.manager.isRunning(clash.id)).toBe(false);
   });
 

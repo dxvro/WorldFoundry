@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { writeZip } from '../src/archive/zip-writer.js';
 import { servers } from '../src/db/schema.js';
 import { listedPlayers, parseListPlayers } from '../src/games/ark/adapter.js';
 import { getSectionValue, setSectionValue } from '../src/games/ark/ini.js';
@@ -83,7 +84,7 @@ describe.runIf(process.platform === 'linux')('an ARK server', () => {
     await t.cleanup();
   });
 
-  const call = async <T = Record<string, unknown>>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, body?: unknown) => {
+  const call = async <T = Record<string, unknown>>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body?: unknown) => {
     const res = await app.inject({ method, url, ...(body === undefined ? {} : { payload: body as object }) });
     return { status: res.statusCode, body: res.json<T>() };
   };
@@ -173,6 +174,68 @@ describe.runIf(process.platform === 'linux')('an ARK server', () => {
     // a new file is plain UTF-8
     expect((await call('PUT', `/api/servers/${id}/config-files/game`, { text: '; für alle\n' })).status).toBe(200);
     expect(await readFile(path.join(folder, 'Game.ini'))).toEqual(Buffer.from('; für alle\n'));
+  }, 60_000);
+
+  it('keeps UTF-16LE encoding, byte order mark and umlauts when saving Workshop mods and adding or removing an uploaded mod', async () => {
+    const created = await call<{ server: { id: string } }>('POST', '/api/servers', { game: 'ark', name: 'Dino Land' });
+    expect(created.status).toBe(201);
+    const id = created.body.server.id;
+    await waitFor(async () => (await call<{ server: { installState: string } }>('GET', `/api/servers/${id}`)).body.server.installState === 'installed' || undefined, 15_000);
+
+    const folder = path.join(t.dir, 'servers', id, 'server', 'ShooterGame', 'Saved', 'Config', 'LinuxServer');
+    await mkdir(folder, { recursive: true });
+    const file = path.join(folder, 'GameUserSettings.ini');
+    const le = (text: string): Buffer => Buffer.from(`\ufeff${text}`, 'utf16le');
+    const initial = '[SessionSettings]\nSessionName=Dinohöhle\n\n[ServerSettings]\nServerPVE=True\n';
+    await writeFile(file, le(initial));
+
+    const readUtf16Le = async (): Promise<string> => {
+      const raw = await readFile(file);
+      expect(raw[0]).toBe(0xff);
+      expect(raw[1]).toBe(0xfe);
+      const text = new TextDecoder('utf-16le').decode(raw);
+      expect(raw.equals(le(text))).toBe(true);
+      expect(text).toContain('SessionName=Dinohöhle');
+      expect(text).toContain('ServerPVE=True');
+      return text;
+    };
+
+    // saving Workshop mods preserves UTF-16LE and sets ActiveMods
+    const saved = await call<{ mods: Array<{ id: string }> }>('PUT', `/api/servers/${id}/ark-mods`, { mods: ['731604991', '1404697612'] });
+    expect(saved.status).toBe(200);
+    expect(saved.body.mods.map((mod) => mod.id)).toEqual(['731604991', '1404697612']);
+    expect(getSectionValue(await readUtf16Le(), 'ServerSettings', 'ActiveMods')).toBe('731604991,1404697612');
+    expect((await call<{ mods: Array<{ id: string }> }>('GET', `/api/servers/${id}/ark-mods`)).body.mods.map((mod) => mod.id)).toEqual(['731604991', '1404697612']);
+
+    // uploading a custom mod adds it to ActiveMods and lists it as active
+    const zipPath = path.join(t.dir, 'ark-mod.zip');
+    const now = Date.now();
+    await writeZip(zipPath, [
+      { kind: 'dir', name: 'Mods', mtimeMs: now, mode: 0o755 },
+      { kind: 'bytes', name: 'Mods/123456.mod', data: Buffer.from('mod'), mtimeMs: now, mode: 0o644 },
+      { kind: 'dir', name: 'Mods/123456', mtimeMs: now, mode: 0o755 },
+      { kind: 'bytes', name: 'Mods/123456/Thing.uasset', data: Buffer.from('asset'), mtimeMs: now, mode: 0o644 },
+    ]);
+    const uploadRes = await app.inject({
+      method: 'POST',
+      url: `/api/servers/${id}/custom-mods?fileName=ark-mod.zip`,
+      headers: { 'content-type': 'application/octet-stream' },
+      payload: await readFile(zipPath),
+    });
+    expect(uploadRes.statusCode, uploadRes.body).toBe(200);
+    expect(getSectionValue(await readUtf16Le(), 'ServerSettings', 'ActiveMods')).toBe('731604991,1404697612,123456');
+    const listed = await call<{ mods: Array<{ id: string; active: boolean | null }> }>('GET', `/api/servers/${id}/custom-mods`);
+    expect(listed.body.mods).toMatchObject([{ id: '123456', active: true }]);
+
+    // saving Workshop mods again keeps the uploaded custom mod active
+    expect((await call('PUT', `/api/servers/${id}/ark-mods`, { mods: ['731604991'] })).status).toBe(200);
+    expect(getSectionValue(await readUtf16Le(), 'ServerSettings', 'ActiveMods')).toBe('731604991,123456');
+
+    // removing the uploaded custom mod removes it from ActiveMods while keeping encoding and umlauts
+    const removed = await call<{ mods: Array<{ id: string }> }>('DELETE', `/api/servers/${id}/custom-mods/123456`);
+    expect(removed.status).toBe(200);
+    expect(removed.body.mods).toEqual([]);
+    expect(getSectionValue(await readUtf16Le(), 'ServerSettings', 'ActiveMods')).toBe('731604991');
   }, 60_000);
 
   it('refuses names that would break the command line and taken ports', async () => {

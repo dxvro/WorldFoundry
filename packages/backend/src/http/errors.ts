@@ -2,6 +2,7 @@ import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import type { ErrorBody } from '../contract.js';
 import type { MessageParams, MessageRef, Msg } from '../messages.js';
+import { seesServer, type Principal } from './permissions.js';
 
 export type { ErrorBody };
 
@@ -25,13 +26,33 @@ export class AppError extends Error {
   readonly details?: unknown;
 }
 
+// Strips the holding server's id and name from a PORT_IN_USE error when the reader may not see that server
+// (or when no single user is behind the call, such as autostart, crash-restart or a backup restart).
+export function redactPortInUse(error: AppError, principal: Principal | null = null): AppError {
+  if (error.code !== 'PORT_IN_USE' || typeof error.details !== 'object' || error.details === null) return error;
+  const details = error.details as Record<string, unknown>;
+  const serverId = details['serverId'];
+  if (typeof serverId !== 'string') return error;
+  if (principal != null && seesServer(principal, serverId)) return error;
+  const port = typeof details['port'] === 'number' ? details['port'] : undefined;
+  const message =
+    port === undefined
+      ? 'The port is already used by another server. Please set a different port in the server properties.'
+      : `Port ${port} is already used by another server. Please set a different port in the server properties.`;
+  return new AppError(error.statusCode, error.code, message, port === undefined ? undefined : { port });
+}
+
 // The reference of an error: its code is the key, its params the dynamic parts
 export const errorRef = (error: AppError): MessageRef =>
   error.ref ?? (error.params === undefined ? { key: error.code } : { key: error.code, params: error.params });
 
-// The message of a failure for a status or job field: the error itself for an AppError, otherwise the fallback
-export const errorMsg = (error: unknown, fallback: Msg): Msg =>
-  error instanceof AppError ? { text: error.message, ref: errorRef(error) } : fallback;
+// The message of a failure for a status, console or job field: the error itself for an AppError, otherwise the fallback.
+// Never names another server on PORT_IN_USE, because these fields have no single reader and operators of the server read them.
+export const errorMsg = (error: unknown, fallback: Msg): Msg => {
+  if (!(error instanceof AppError)) return fallback;
+  const safe = redactPortInUse(error);
+  return { text: safe.message, ref: errorRef(safe) };
+};
 
 function body(code: string, message: string, details?: unknown, params?: MessageParams): ErrorBody {
   return { error: { code, message, ...(details === undefined ? {} : { details }), ...(params === undefined ? {} : { params }) } };
@@ -39,7 +60,8 @@ function body(code: string, message: string, details?: unknown, params?: Message
 
 export function errorHandler(error: unknown, request: FastifyRequest, reply: FastifyReply): void {
   if (error instanceof AppError) {
-    void reply.status(error.statusCode).send(body(error.code, error.message, error.details, error.params));
+    const safe = redactPortInUse(error, request.principal);
+    void reply.status(safe.statusCode).send(body(safe.code, safe.message, safe.details, safe.params));
     return;
   }
   if (error instanceof ZodError) {

@@ -187,7 +187,7 @@ export const errors = {
       num(opt(details, 'port')) === undefined
         ? 'The port is already in use or may not be used. Please set another port in the server properties.'
         : text(opt(details, 'serverName')) === undefined
-          ? `Port ${details.port} is already in use by another program or may not be used. Please stop that program or set another port in the server properties.`
+          ? `Port ${details.port} is already in use by another server or program or may not be used. Please stop it or set another port in the server properties.`
           : `Port ${details.port} is already used by the running server "${details.serverName}". Please set another port in the server properties.`,
     JAVA_INVALID: 'The Java path must point to a file named java or java.exe.',
     JAVA_INSTALL_ABORTED: 'The Java installation was cancelled.',

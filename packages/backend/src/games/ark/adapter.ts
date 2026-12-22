@@ -7,11 +7,12 @@ import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import { rconCommand } from '../../lib/rcon.js';
 import { removeTree } from '../../lib/remove-tree.js';
-import { assertInstallFolder, inServerFolder, readServerText } from '../../lib/server-files.js';
+import { assertInstallFolder, inServerFolder } from '../../lib/server-files.js';
 import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
+import { readConfigText } from '../config-files.js';
 import { takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
@@ -197,7 +198,7 @@ export class ArkAdapter implements GameAdapter {
   }
 
   async activeMods(dir: string): Promise<string[]> {
-    const text = await readServerText(dir, this.gameUserSettings(dir), { missing: '' });
+    const { text } = await readConfigText(dir, this.gameUserSettings(dir));
     return (getSectionValue(text, 'ServerSettings', 'ActiveMods') ?? '')
       .split(',')
       .map((id) => id.trim())
