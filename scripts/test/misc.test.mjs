@@ -8,7 +8,7 @@ import { assertAllowedUrl } from '../lib/download.mjs';
 import { collectFrontendPackages, formatNotices } from '../lib/notices.mjs';
 import { machineMatches, readMachine } from '../lib/native.mjs';
 import { WINSW } from '../lib/pins.mjs';
-import { findNonAsciiPaths, isPrunableDirName, lockEntry, npmPlatformFlags, pruneNodeModules } from '../lib/stage.mjs';
+import { findNonAsciiPaths, isPrunableDirName, lockEntry, npmPlatformFlags, pruneNodeModules, unhoistedPackages } from '../lib/stage.mjs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { getTarget, TARGET_NAMES, unitForTarget } from '../lib/targets.mjs';
@@ -221,4 +221,11 @@ test('install.sh: installs lib32gcc-s1 and libvulkan1 for SteamCMD and Proton on
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('every runtime dependency of the backend is hoisted, so the package contains it', async () => {
+  const lock = JSON.parse(await readFile(new URL('../../package-lock.json', import.meta.url), 'utf8'));
+  assert.deepEqual(unhoistedPackages(lock), []);
+  const nested = 'packages/backend/node_modules/@fastify/static';
+  assert.deepEqual(unhoistedPackages({ packages: { [nested]: {}, 'packages/backend/node_modules/typescript': { dev: true }, 'node_modules/fastify': {} } }), [nested]);
 });

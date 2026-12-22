@@ -97,6 +97,13 @@ async function installFromLock({ lock, packageName, nodeModules }) {
   }
 }
 
+// The package only takes the node_modules folder at the root. npm can put a dependency of the backend into its workspace
+// folder instead (after an update of a major version), and the packaged app would then not start.
+export const unhoistedPackages = (lock) =>
+  Object.entries(lock?.packages ?? {})
+    .filter(([key, entry]) => key.startsWith('packages/backend/node_modules/') && entry.dev !== true)
+    .map(([key]) => key);
+
 export async function stageProduction({ root, stagingDir, target, log }) {
   await rm(stagingDir, { recursive: true, force: true });
   await mkdir(path.join(stagingDir, 'packages', 'backend'), { recursive: true });
@@ -104,6 +111,8 @@ export async function stageProduction({ root, stagingDir, target, log }) {
   for (const file of ['package.json', 'package-lock.json', 'packages/backend/package.json', 'packages/frontend/package.json']) {
     await cp(path.join(root, file), path.join(stagingDir, file));
   }
+  const unhoisted = unhoistedPackages(JSON.parse(await readFile(path.join(root, 'package-lock.json'), 'utf8')));
+  if (unhoisted.length > 0) throw new Error('These packages are not in the node_modules folder at the root and would be missing in the package: ' + unhoisted.join(', '));
   log(`npm ci --omit=dev for ${target.name} ...`);
   runNpm(
     ['ci', '--omit=dev', '--workspace', '@worldfoundry/backend', '--include-workspace-root=false', '--ignore-scripts', '--no-audit', '--no-fund', ...npmPlatformFlags(target)],

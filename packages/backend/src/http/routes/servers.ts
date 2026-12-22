@@ -27,7 +27,7 @@ export function registerServerRoutes(app: FastifyInstance, { services, config }:
 
   // an account limited to some servers sees only those
   const visibleTo = <T extends { id: string }>(request: FastifyRequest, list: T[]): T[] =>
-    request.principal === null ? list : list.filter((server) => seesServer(request.principal as Principal, server.id));
+    request.principal === null ? list : list.filter((server) => seesServer(request.principal, server.id));
   app.get('/api/servers', async (request) => ({ servers: visibleTo(request, await servers.list()) }));
 
   // what guests see: name, game, port and state, nothing from the settings (passwords, paths)
