@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release receives security fixes. Please update to the latest version from the [Releases page](https://github.com/dxvro/WorldFoundry/releases) before reporting, and check that the problem still exists there.
+Only the latest release receives security fixes. Only the latest release and the one before it can be downloaded; the files of older releases are removed once a newer version is published. Please update to the latest version from the [Releases page](https://github.com/dxvro/WorldFoundry/releases) before reporting, and check that the problem still exists there.
 
 ## Reporting a vulnerability
 
