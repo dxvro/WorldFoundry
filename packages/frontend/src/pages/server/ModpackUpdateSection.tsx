@@ -128,7 +128,7 @@ export function ModpackUpdateSection({
   return (
     <Section title={m.title} description={m.description}>
       <div className="space-y-4">
-        <div className="flex items-center gap-3 rounded-lg border border-line bg-canvas p-3">
+        <div className="flex items-center gap-3 well p-3">
           <ProjectIcon url={modpack.iconUrl} title={modpack.title} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -221,7 +221,7 @@ function ModChangeList({ title, items }: { title: string; items: readonly Modpac
   return (
     <div className="space-y-1.5">
       <h3 className="text-sm font-medium">{title}</h3>
-      <ul className="divide-y divide-line rounded-lg border border-line" aria-label={title}>
+      <ul className="divide-y divide-line well" aria-label={title}>
         {items.map((mod) => (
           <li key={`${mod.fileName}-${mod.oldFileName ?? ''}`} className="flex flex-wrap items-baseline justify-between gap-x-4 px-3 py-1.5 text-sm">
             <span className="font-medium">
@@ -247,7 +247,7 @@ function PreviewDetails({ preview }: { preview: ModpackUpdatePreview }): ReactNo
   const hasFileChanges = preview.filesToAdd + preview.filesToReplace + preview.filesToRemove + preview.keptUserFiles.length > 0;
 
   return (
-    <div className="space-y-3 rounded-lg border border-line-strong bg-canvas p-4">
+    <div className="space-y-3 well p-4">
       <p className="text-sm font-medium">
         {preview.loaderChanged ? m.loaderChange(fromRuntime, toRuntime) : m.loaderUnchanged(fromRuntime)}
       </p>
@@ -271,7 +271,7 @@ function PreviewDetails({ preview }: { preview: ModpackUpdatePreview }): ReactNo
           {preview.keptUserFiles.length === 0 ? null : (
             <div className="space-y-1.5">
               <h3 className="text-sm font-medium">{m.keptUserFiles(preview.keptUserFiles.length)}</h3>
-              <ul className="divide-y divide-line rounded-lg border border-line" aria-label={m.keptUserFiles(preview.keptUserFiles.length)}>
+              <ul className="divide-y divide-line well" aria-label={m.keptUserFiles(preview.keptUserFiles.length)}>
                 {preview.keptUserFiles.map((file) => (
                   <li key={file.path} className="flex flex-wrap items-baseline justify-between gap-x-4 px-3 py-1.5 text-sm">
                     <code className="num">{file.path}</code>

@@ -144,7 +144,7 @@ export function WorkshopTab({ server, status }: { server: ServerView; status: Ru
               {items.map((item, index) => {
                 const name = item.title ?? w.unknown(item.id);
                 return (
-                  <li key={item.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-line p-3">
+                  <li key={item.id} className="flex flex-wrap items-center gap-3 well p-3">
                     {item.previewUrl === null ? null : <img src={item.previewUrl} alt="" className="size-12 shrink-0 rounded-md object-cover" loading="lazy" referrerPolicy="no-referrer" />}
                     <div className="min-w-0 flex-1">
                       <p className="font-medium">{name}</p>

@@ -113,12 +113,12 @@ export function UploadBox({ upload, disabled = false }: { upload: ImportUpload; 
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
         className={cx(
-          'flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed p-6 text-center has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent',
-          dragging ? 'border-accent bg-accent/8' : 'border-line-strong bg-canvas hover:border-faint',
+          'flex well well-choice flex-col items-center gap-2 border-dashed p-6 text-center',
+          dragging ? 'border-accent bg-hover' : 'border-line-strong',
           (busy || disabled) && 'pointer-events-none opacity-60',
         )}
       >
-        <Upload aria-hidden className="size-7 text-accent" />
+        <Upload aria-hidden className="size-7 text-dim" />
         <span className="font-medium">{t.import.dropHere}</span>
         <span className="hint">{t.import.uploadHint(maxText)}</span>
         <input

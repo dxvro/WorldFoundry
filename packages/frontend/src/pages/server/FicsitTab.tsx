@@ -63,7 +63,7 @@ export function FicsitTab({ server, status }: { server: ServerView; status: Runt
         ) : (
           <ul className="space-y-2" aria-label={f.installed}>
             {list.data.mods.map((mod) => (
-              <li key={mod.reference} className="flex flex-wrap items-center gap-3 rounded-lg border border-line p-3">
+              <li key={mod.reference} className="flex flex-wrap items-center gap-3 well p-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">{mod.name}</p>
                   <p className="num hint">
@@ -101,7 +101,7 @@ export function FicsitTab({ server, status }: { server: ServerView; status: Runt
             <>
               <ul className="space-y-2" aria-label={f.search}>
                 {results.data.hits.map((hit) => (
-                  <li key={hit.reference} className="flex flex-wrap items-center gap-3 rounded-lg border border-line p-3">
+                  <li key={hit.reference} className="flex flex-wrap items-center gap-3 well p-3">
                     {hit.logo === null ? null : <img src={hit.logo} alt="" className="size-12 shrink-0 rounded-md object-cover" loading="lazy" referrerPolicy="no-referrer" />}
                     <div className="min-w-0 flex-1">
                       <p className="font-medium">{hit.name}</p>
@@ -117,7 +117,6 @@ export function FicsitTab({ server, status }: { server: ServerView; status: Runt
                     ) : (
                       <Button
                         size="sm"
-                        variant="primary"
                         icon={Download}
                         aria-label={f.installLabel(hit.name)}
                         loading={busy === hit.reference}

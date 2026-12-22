@@ -1,4 +1,4 @@
-import { ArrowRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Notice } from '../../components/ui';
 import { useGames } from '../../games/GamesProvider';
@@ -116,8 +116,9 @@ export function OverviewTab({ server, status, modsTab }: { server: ServerView; s
           <h2 id="recent-lines" className="text-base">
             {s.recent}
           </h2>
-          <Link to={serverPath(server.id, 'console')} {...preloadOnHover(() => preloadServerTab('console', server.game))} className="text-sm no-underline">
+          <Link to={serverPath(server.id, 'console')} {...preloadOnHover(() => preloadServerTab('console', server.game))} className="link-btn gap-0.5 text-sm no-underline">
             {s.openConsole}
+            <ChevronRight aria-hidden className="size-4 text-faint" />
           </Link>
         </div>
         {(lines.data?.lines ?? []).length === 0 ? (
@@ -145,7 +146,7 @@ export function OverviewTab({ server, status, modsTab }: { server: ServerView; s
             .map(([label, tab]) => (
             <Link key={label} to={serverPath(server.id, tab)} {...preloadOnHover(() => preloadServerTab(tab, server.game))} className="btn no-underline">
               {label}
-              <ArrowRight aria-hidden className="size-4" />
+              <ChevronRight aria-hidden className="size-4" />
             </Link>
           ))}
         </div>

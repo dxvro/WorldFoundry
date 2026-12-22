@@ -21,7 +21,7 @@ export function Meter({ value, max, label }: { value: number; max: number; label
   const clamped = max <= 0 ? 0 : Math.min(max, Math.max(0, value));
   const percent = max <= 0 ? 0 : (clamped / max) * 100;
   return (
-    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={clamped} className="h-2 overflow-hidden rounded-full bg-track">
+    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={clamped} className="h-1.5 overflow-hidden rounded-full bg-track">
       <div className={cx('h-full rounded-full', percent >= HIGH ? 'bg-warn' : 'bg-accent')} style={{ width: `${percent}%` }} />
     </div>
   );
@@ -40,17 +40,17 @@ export function ShareBar({ title, total, parts }: { title?: string; total: numbe
   return (
     <div className="space-y-2">
       {title === undefined ? null : <p className="label">{title}</p>}
-      <div className="flex h-3 gap-0.5 overflow-hidden rounded-full" role="img" aria-label={label}>
+      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full" role="img" aria-label={label}>
         {total <= 0
           ? null
           : parts.map((part) =>
-              part.bytes <= 0 ? null : <div key={part.key} className={cx('h-full first:rounded-l-full last:rounded-r-full', part.className)} style={{ width: `${(part.bytes / total) * 100}%` }} />,
+              part.bytes <= 0 ? null : <div key={part.key} className={cx('share-part h-full first:rounded-l-full last:rounded-r-full', part.className)} style={{ width: `${(part.bytes / total) * 100}%` }} />,
             )}
       </div>
       <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
         {parts.map((part) => (
           <li key={part.key} className="flex items-center gap-2">
-            <span aria-hidden className={cx('size-2.5 rounded-full', part.className)} />
+            <span aria-hidden className={cx('share-part size-2.5 rounded-full', part.className)} />
             <span className="text-dim">{part.label}</span>
             <span className="num font-semibold">{formatBytes(part.bytes)}</span>
           </li>

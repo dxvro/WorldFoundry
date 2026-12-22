@@ -93,7 +93,7 @@ export function ArkModsTab({ server, status }: { server: ServerView; status: Run
               {mods.map((mod, index) => {
                 const name = mod.title ?? w.unknown(mod.id);
                 return (
-                  <li key={mod.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-line p-3">
+                  <li key={mod.id} className="flex flex-wrap items-center gap-3 well p-3">
                     {mod.previewUrl === null ? null : <img src={mod.previewUrl} alt="" className="size-12 shrink-0 rounded-md object-cover" loading="lazy" referrerPolicy="no-referrer" />}
                     <div className="min-w-0 flex-1">
                       <p className="font-medium">{name}</p>

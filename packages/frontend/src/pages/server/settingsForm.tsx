@@ -56,7 +56,7 @@ export function SettingRow({ name, text, control, value, dirty, notes, warning, 
       {warning === undefined ? null : <span className="block text-warn">{warning}</span>}
     </>
   );
-  const rowClass = cx('px-4 py-3', dirty && 'bg-accent/5');
+  const rowClass = cx('px-4 py-3', dirty && 'bg-hover');
   const below = action === undefined ? null : <div className="mt-2">{action}</div>;
 
   if (control.kind === 'boolean') {
@@ -176,7 +176,7 @@ export function RemovedRow({ name, disabled = false, onUndo }: { name: string; d
 export function SettingsCategory({ title, description, children }: { title: string; description: string; children: ReactNode }): ReactNode {
   return (
     <Section title={title} description={description}>
-      <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">{children}</ul>
+      <ul className="divide-y divide-line overflow-hidden well">{children}</ul>
     </Section>
   );
 }
@@ -290,7 +290,7 @@ interface SaveBarProps {
 export function SaveBar({ summary, hasErrors, canSave, canDiscard, saving, onSave, onDiscard, children }: SaveBarProps): ReactNode {
   const { t } = useI18n();
   return (
-    <div className="glass-bar glass-bar-over sticky bottom-2 z-10 space-y-3 rounded-2xl p-3">
+    <div className="glass-bar save-bar sticky bottom-2 z-10 space-y-3 rounded-2xl p-3 pl-5">
       {children}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">

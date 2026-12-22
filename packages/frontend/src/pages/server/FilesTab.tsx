@@ -1,7 +1,7 @@
 import { RotateCcw, Save } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Dialog } from '../../components/Dialog';
-import { Button, ErrorNotice, LoadingBlock, Notice, Section, cx } from '../../components/ui';
+import { Button, ErrorNotice, LoadingBlock, Notice, Section } from '../../components/ui';
 import { arkCatalog } from '../../games/arkSettings';
 import { useI18n } from '../../i18n';
 import { configFilesApi } from '../../lib/endpoints';
@@ -75,7 +75,7 @@ export function FilesTab({ server, status }: { server: ServerView; status: Runti
     catalog === null ? null : (
       <div className="flex gap-2" role="group" aria-label={t.arkSettings.view.label}>
         {(['form', 'text'] as const).map((name) => (
-          <button key={name} type="button" aria-pressed={view === name} className={cx('btn btn-sm', view === name && 'btn-primary')} onClick={() => setView(name)}>
+          <button key={name} type="button" aria-pressed={view === name} className="btn btn-sm" onClick={() => setView(name)}>
             {t.arkSettings.view[name]}
           </button>
         ))}
@@ -92,7 +92,7 @@ export function FilesTab({ server, status }: { server: ServerView; status: Runti
             type="button"
             role="tab"
             aria-selected={file.key === current}
-            className={cx('btn btn-sm', file.key === current && 'btn-primary')}
+            className="btn btn-sm"
             onClick={() => {
               if (file.key === current) return;
               if (dirty) setLeaving({ go: () => setKey(file.key) });

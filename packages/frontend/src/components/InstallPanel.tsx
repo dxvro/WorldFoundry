@@ -20,7 +20,7 @@ function InstallLog({ entries, loading }: { entries: readonly InstallLogEntry[];
       tabIndex={0}
       role="log"
       aria-label={t.overview.install.log}
-      className="console-body max-h-64 min-h-24 overflow-auto whitespace-pre-wrap rounded-lg border border-line log-ground p-3"
+      className="console-body max-h-64 min-h-24 overflow-auto whitespace-pre-wrap rounded-xl log-ground p-3"
     >
       {entries.length === 0 ? (loading ? t.overview.install.logLoading : t.overview.install.logEmpty) : entries.map((entry) => entry.text).join('\n')}
     </pre>
@@ -108,7 +108,7 @@ export function InstallPanel({ server, onDone }: InstallPanelProps): ReactNode {
         >
           <p>{t.overview.install.doneText}</p>
         </Notice>
-        <details className="rounded-lg border border-line p-3">
+        <details className="well p-3">
           <summary className="cursor-pointer text-dim">{t.overview.install.showLog}</summary>
           <div className="mt-2">{log}</div>
         </details>
@@ -122,7 +122,7 @@ export function InstallPanel({ server, onDone }: InstallPanelProps): ReactNode {
         <Notice tone="error" title={t.overview.install.failedTitle}>
           <p>{t.overview.install.failedDetail}</p>
         </Notice>
-        <pre tabIndex={0} aria-label={t.overview.install.errorLabel} className="console-body max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-bad/40 log-ground p-3 text-bad">
+        <pre tabIndex={0} aria-label={t.overview.install.errorLabel} className="console-body max-h-64 overflow-auto whitespace-pre-wrap rounded-xl log-ground p-3 text-bad">
           {renderOptionalRef(server.installErrorRef, t, server.installError) ?? t.overview.install.noErrorSaved}
         </pre>
         {log}
@@ -141,7 +141,7 @@ export function InstallPanel({ server, onDone }: InstallPanelProps): ReactNode {
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        {pending ? <Download aria-hidden className="size-4 text-accent" /> : <Spinner className="text-accent" />}
+        {pending ? <Download aria-hidden className="size-4 text-ink" /> : <Spinner className="text-ink" />}
         <p className="font-medium" aria-live="polite">
           {phase}
           {progress?.percent == null ? '' : ` (${Math.round(progress.percent)} %)`}

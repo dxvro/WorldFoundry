@@ -94,9 +94,10 @@ describe('mods tab with switches', () => {
     expect(within(beta).getByText('Disabled')).toBeInTheDocument();
     expect(within(beta).getByRole('switch', { name: 'Enable Beta' })).toHaveAttribute('aria-checked', 'false');
     expect(within(await row('Alpha')).getByRole('switch', { name: 'Disable Alpha' })).toHaveAttribute('aria-checked', 'true');
-    // the text block of a disabled mod is dimmed
-    expect(beta.querySelector('.opacity-60')).not.toBeNull();
-    expect((await row('Alpha')).querySelector('.opacity-60')).toBeNull();
+    // name and version of a disabled mod are dimmed, but stay readable
+    expect(within(beta).getByText('Beta')).toHaveClass('opacity-80');
+    expect(within(beta).getByText(/^Version/)).toHaveClass('opacity-80');
+    expect((await row('Alpha')).querySelector('.opacity-80')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: /^Disabled\s*1$/ }));
     expect(screen.queryByText('Alpha')).not.toBeInTheDocument();

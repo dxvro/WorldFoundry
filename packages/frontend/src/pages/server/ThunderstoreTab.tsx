@@ -72,7 +72,7 @@ export function ThunderstoreTab({ server, status }: { server: ServerView; status
         ) : (
           <ul className="space-y-2" aria-label={ts.installed}>
             {list.data.mods.map((mod) => (
-              <li key={mod.fullName} className="flex flex-wrap items-center gap-3 rounded-lg border border-line p-3">
+              <li key={mod.fullName} className="flex flex-wrap items-center gap-3 well p-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">{mod.name}</p>
                   <p className="num hint">
@@ -135,7 +135,7 @@ export function ThunderstoreTab({ server, status }: { server: ServerView; status
             <>
               <ul className="space-y-2" aria-label={ts.search}>
                 {results.data.hits.map((hit) => (
-                  <li key={hit.fullName} className="flex flex-wrap items-center gap-3 rounded-lg border border-line p-3">
+                  <li key={hit.fullName} className="flex flex-wrap items-center gap-3 well p-3">
                     <ProjectIcon url={hit.icon} title={hit.name} />
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <p className="flex flex-wrap items-baseline gap-x-2">
@@ -159,7 +159,6 @@ export function ThunderstoreTab({ server, status }: { server: ServerView; status
                     ) : (
                       <Button
                         size="sm"
-                        variant="primary"
                         icon={Download}
                         aria-label={ts.installLabel(hit.name)}
                         loading={busy === hit.fullName}

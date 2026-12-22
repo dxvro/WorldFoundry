@@ -8,7 +8,7 @@ import { useDebounced } from '../lib/useDebounced';
 import { useQuery } from '../lib/useQuery';
 import type { SelectedPack, SelectedPackVersion } from '../lib/wizard';
 import { ProjectIcon } from './ProjectIcon';
-import { ErrorNotice, Field, LoadingBlock, cx } from './ui';
+import { ErrorNotice, Field, LoadingBlock } from './ui';
 
 const LOADER_NAMES: Record<string, string> = { fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' };
 const loaderNames = (loaders: readonly string[]): string => loaders.map((loader) => LOADER_NAMES[loader] ?? loader).join(', ');
@@ -81,10 +81,8 @@ export function ModpackPicker({
               return (
                 <label
                   key={hit.projectId}
-                  className={cx(
-                    'relative flex cursor-pointer gap-3 rounded-lg border p-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent',
-                    selected ? 'border-accent bg-accent/8' : 'border-line-strong bg-canvas hover:border-faint',
-                  )}
+                  data-chosen={selected}
+                  className="well well-choice relative flex gap-3 p-3"
                 >
                   <input
                     type="radio"

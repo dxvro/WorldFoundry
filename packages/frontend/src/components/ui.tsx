@@ -44,10 +44,10 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, loading
 }
 
 const TONES = {
-  info: { icon: Info, box: 'border-accent/40 bg-accent/8', tint: 'text-accent' },
-  success: { icon: CheckCircle2, box: 'border-ok/40 bg-ok/8', tint: 'text-ok' },
-  warn: { icon: AlertTriangle, box: 'border-warn/40 bg-warn/8', tint: 'text-warn' },
-  error: { icon: OctagonAlert, box: 'border-bad/50 bg-bad/10', tint: 'text-bad' },
+  info: { icon: Info, box: 'bg-hover', tint: 'text-dim' },
+  success: { icon: CheckCircle2, box: 'bg-hover', tint: 'text-ok' },
+  warn: { icon: AlertTriangle, box: 'tint-warn', tint: 'text-warn' },
+  error: { icon: OctagonAlert, box: 'tint-bad', tint: 'text-bad' },
 } as const;
 
 export type Tone = keyof typeof TONES;
@@ -63,7 +63,7 @@ interface NoticeProps {
 export function Notice({ tone = 'info', title, children, action, className }: NoticeProps): ReactNode {
   const { icon: Icon, box, tint } = TONES[tone];
   return (
-    <div role={tone === 'error' ? 'alert' : 'status'} className={cx('flex gap-3 rounded-lg border p-3', box, className)}>
+    <div role={tone === 'error' ? 'alert' : 'status'} className={cx('flex gap-3 rounded-lg p-3.5', box, className)}>
       <Icon aria-hidden className={cx('mt-0.5 size-4 shrink-0', tint)} />
       <div className="min-w-0 flex-1 space-y-1">
         {title === undefined ? null : <p className="font-medium text-ink">{title}</p>}
@@ -126,7 +126,7 @@ interface EmptyStateProps {
 export function EmptyState({ icon: Icon, title, children, action }: EmptyStateProps): ReactNode {
   return (
     <div className="panel flex flex-col items-center gap-3 px-6 py-12 text-center">
-      <span className="grid size-12 place-items-center rounded-xl border border-line bg-raised text-accent">
+      <span className="glass-tile grid size-14 place-items-center rounded-xl">
         <Icon aria-hidden className="size-6" />
       </span>
       <h2 className="text-lg">{title}</h2>
@@ -213,12 +213,12 @@ export function Switch({ checked, onChange, labelledBy, label, disabled = false,
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cx(
-        'relative h-8 w-14 shrink-0 cursor-pointer rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-        checked ? 'border-accent bg-accent' : 'border-line-strong bg-raised',
+        'relative h-8 w-14 shrink-0 cursor-pointer rounded-full border transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50',
+        checked ? 'border-accent bg-accent' : 'border-line-strong bg-(--glass-well)',
         className,
       )}
     >
-      <span aria-hidden className={cx('absolute top-0.5 left-0.5 size-6.5 rounded-full transition-transform', checked ? 'translate-x-6 bg-on-accent' : 'translate-x-0 bg-dim')} />
+      <span aria-hidden className={cx('absolute top-0.5 left-0.5 size-6.5 rounded-full transition-transform duration-200 ease-(--ease)', checked ? 'translate-x-6 bg-on-accent' : 'translate-x-0 bg-line-strong')} />
     </button>
   );
 }
@@ -229,7 +229,7 @@ export function Section({ title, description, children, action }: { title: strin
     <section aria-labelledby={id} className="panel p-4 sm:p-5">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id={id} className="text-base">
+          <h2 id={id} className="text-lg">
             {title}
           </h2>
           {description === undefined ? null : <p className="hint mt-0.5">{description}</p>}
@@ -249,7 +249,7 @@ export function ProgressBar({ percent, label }: { percent: number | null; label:
       aria-valuemin={0}
       aria-valuemax={100}
       {...(percent === null ? {} : { 'aria-valuenow': Math.round(percent) })}
-      className="relative h-2 overflow-hidden rounded-full bg-track"
+      className="relative h-1.5 overflow-hidden rounded-full bg-track"
     >
       {percent === null ? (
         <span className="absolute inset-y-0 left-0 w-1/3 animate-slide rounded-full bg-accent" />

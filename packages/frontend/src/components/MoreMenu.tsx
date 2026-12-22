@@ -72,7 +72,7 @@ export function MoreMenu({ label, items }: { label: string; items: MoreMenuItem[
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={toggle}
-        className="grid size-9 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-dim hover:bg-hover hover:text-ink aria-expanded:bg-hover aria-expanded:text-ink"
+        className="grid size-9 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-dim hover:bg-hover hover:text-ink aria-expanded:bg-hover aria-expanded:text-ink"
       >
         <MoreHorizontal aria-hidden className="size-4" />
       </button>
@@ -90,8 +90,8 @@ export function MoreMenu({ label, items }: { label: string; items: MoreMenuItem[
                     item.onSelect();
                   }}
                   className={cx(
-                    'inline-flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-3 text-left text-sm font-bold transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50',
-                    item.danger ? 'text-bad' : 'text-dim hover:text-ink',
+                    'inline-flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-md border-0 px-3 text-left text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                    item.danger ? 'menu-danger text-bad' : 'bg-transparent text-ink hover:bg-hover',
                   )}
                 >
                   {item.icon === undefined ? null : <item.icon aria-hidden className="size-4 shrink-0" />}

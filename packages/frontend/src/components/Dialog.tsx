@@ -39,16 +39,16 @@ export function Dialog({ open, title, onClose, children, footer }: DialogProps):
     >
       {open ? (
         <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
-          <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
-            <h2 id={titleId} className="py-1.5 text-base">
+          <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-2">
+            <h2 id={titleId} className="py-1 text-lg">
               {title}
             </h2>
             <Button variant="ghost" size="sm" iconOnly icon={X} onClick={onClose}>
               {t.common.close}
             </Button>
           </div>
-          <div className="space-y-4 overflow-y-auto px-5 py-4">{children}</div>
-          {footer === undefined ? null : <div className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">{footer}</div>}
+          <div className="space-y-4 overflow-y-auto px-6 pt-2 pb-5">{children}</div>
+          {footer === undefined ? null : <div className="flex flex-wrap justify-end gap-2 px-6 pt-1 pb-6">{footer}</div>}
         </div>
       ) : null}
     </dialog>

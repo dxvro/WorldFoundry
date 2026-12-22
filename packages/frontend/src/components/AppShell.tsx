@@ -87,7 +87,7 @@ interface Attention {
   to: string;
   // the server it is about, to fetch its page early
   server?: ServerView;
-  tone: 'bad' | 'accent';
+  tone: 'bad' | 'news';
 }
 
 // What the bell lists: servers that crashed or failed to install, and a new version of WorldFoundry
@@ -106,11 +106,11 @@ function useAttention(): { items: Attention[]; servers: number } {
     for (const server of state.servers ?? []) {
       const live = state.modUpdates[server.id];
       const count = live?.ok === true ? live.count : (server.modUpdates?.count ?? 0);
-      if (count > 0) items.push({ key: `mods-${server.id}`, text: t.shell.noticeModUpdates(server.name, count), to: serverPath(server.id, 'mods'), server, tone: 'accent' });
+      if (count > 0) items.push({ key: `mods-${server.id}`, text: t.shell.noticeModUpdates(server.name, count), to: serverPath(server.id, 'mods'), server, tone: 'news' });
     }
     const latest = state.update?.latest;
     if (isOwner && bannerKind(state.update) === 'available' && latest !== null && latest !== undefined) {
-      items.push({ key: 'update', text: t.shell.noticeUpdate(latest.version), to: '/system', tone: 'accent' });
+      items.push({ key: 'update', text: t.shell.noticeUpdate(latest.version), to: '/system', tone: 'news' });
     }
     return { items, servers };
   }, [state.servers, state.update, state.modUpdates, statusFor, t, isOwner]);
@@ -207,9 +207,9 @@ function ShellSearch({ open, onOpen, onClose }: { open: boolean; onOpen: () => v
   };
 
   return (
-    <div className={cx(open ? 'absolute inset-0 z-10 flex bg-panel px-3' : 'hidden', 'items-center gap-2 md:static md:z-auto md:flex md:min-w-0 md:max-w-sm md:flex-1 md:bg-transparent md:px-0')}>
+    <div className={cx(open ? 'absolute inset-0 z-10 flex rounded-full bg-panel px-3' : 'hidden', 'items-center gap-2 md:static md:z-auto md:flex md:min-w-0 md:max-w-sm md:flex-1 md:bg-transparent md:px-0')}>
       <div className="relative min-w-0 flex-1">
-        <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
+        <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
         <input
           ref={input}
           type="search"
@@ -229,12 +229,12 @@ function ShellSearch({ open, onOpen, onClose }: { open: boolean; onOpen: () => v
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onKeyDown={onKeyDown}
-          className="input py-2 pr-2.5 pl-[34px] lg:pr-16"
+          className="input py-2 pr-2.5 pl-10 lg:pr-16"
         />
         {query === '' ? (
           <kbd
             aria-hidden
-            className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 items-center rounded-sm border border-line bg-panel px-1.5 py-0.5 font-mono text-[11px] leading-none text-faint lg:inline-flex"
+            className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 items-center rounded-sm bg-hover px-1.5 py-0.5 font-mono text-[11px] leading-none text-faint lg:inline-flex"
           >
             {shortcutHint}
           </kbd>
@@ -315,7 +315,7 @@ function NotificationBell({ items }: { items: Attention[] }): ReactNode {
                     })}
                     className="flex items-start gap-2 rounded-md p-2 text-sm font-medium text-dim no-underline hover:bg-hover hover:text-ink"
                   >
-                    <span aria-hidden className={cx('led mt-1.5', item.tone === 'bad' ? 'text-bad' : 'text-accent')} />
+                    <span aria-hidden className={cx('led mt-1.5', item.tone === 'bad' ? 'text-bad' : 'text-ink')} data-shape={item.tone === 'bad' ? 'diamond' : undefined} />
                     <span className="min-w-0">{item.text}</span>
                   </Link>
                 </li>
@@ -333,7 +333,7 @@ function ConnectionBanner(): ReactNode {
   const { t } = useI18n();
   if (state.connection === 'open') return null;
   return (
-    <div role="alert" className="flex items-center gap-2 border-b border-warn/40 bg-warn/10 px-4 py-2 text-warn">
+    <div role="alert" className="flex items-center gap-2 mx-3 mt-2 rounded-2xl tint-warn px-4 py-2 text-warn">
       <WifiOff aria-hidden className="size-4 shrink-0" />
       <p className="text-sm">{state.connection === 'connecting' ? t.shell.connecting : t.shell.connectionLost}</p>
     </div>
@@ -382,7 +382,7 @@ function StorageBlock(): ReactNode {
         <span className="num text-sm font-semibold">{t.shell.spaceOf(formatBytes(disk.freeBytes), formatBytes(disk.totalBytes))}</span>
       </p>
       <ProgressBar percent={used} label={t.shell.diskUsed} />
-      <button type="button" className="min-h-6 cursor-pointer self-start rounded-sm text-xs font-semibold text-accent underline-offset-3 hover:underline" onClick={() => setOpen(true)}>
+      <button type="button" className="min-h-6 cursor-pointer self-start rounded-sm text-xs font-medium text-ink underline underline-offset-3" onClick={() => setOpen(true)}>
         {t.shell.freeUpSpace}
       </button>
       <Dialog open={open} title={t.shell.freeUpSpace} onClose={() => setOpen(false)}>
@@ -543,7 +543,7 @@ function Sidebar({ attention }: { attention: number }): ReactNode {
               <ChevronDown aria-hidden className={cx('size-4 transition-transform', serversOpen && 'rotate-180')} />
             </span>
           </button>
-          <div id={subId} hidden={!serversOpen} className="ml-[18px] border-l border-line py-1 pl-2">
+          <div id={subId} hidden={!serversOpen} className="py-1 pl-3">
             <ServerList />
           </div>
         </nav>
@@ -607,7 +607,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
 
   return (
     <div className="relative h-dvh overflow-hidden">
-      <header className="glass-bar glass-bar-top absolute inset-x-0 top-0 z-30 flex h-16 items-center gap-1 px-2 sm:gap-3 sm:px-5">
+      <header className="glass-bar absolute inset-x-2 top-2 z-30 flex h-14 items-center rounded-full px-1 sm:gap-3 sm:px-3">
         <button type="button" className="icon-btn" aria-label={t.shell.toggleMenu} aria-expanded={sidebarShown} aria-controls={SIDEBAR_ID} onClick={toggleSidebar}>
           <Menu aria-hidden className="size-5" />
         </button>
@@ -618,7 +618,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
             <Search aria-hidden className="size-4" />
           </button>
           {isOwner ? (
-            <Link to="/new" className="btn-nav" aria-label={t.shell.newServer}>
+            <Link to="/new" className="btn btn-sm" aria-label={t.shell.newServer}>
               <Plus aria-hidden className="size-3.5 shrink-0" />
               <span className="hidden sm:inline">{t.shell.newServer}</span>
             </Link>
@@ -631,11 +631,11 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
           </div>
           {authRequired ? (
             <>
-              <span role="img" aria-label={name === null ? t.shell.signedIn : t.shell.signedInAs(name)} title={name ?? undefined} className="hidden size-7 shrink-0 place-items-center rounded-full border border-line-strong bg-raised text-dim sm:grid">
+              <span role="img" aria-label={name === null ? t.shell.signedIn : t.shell.signedInAs(name)} title={name ?? undefined} className="hidden size-7 shrink-0 place-items-center glass-tile rounded-full sm:grid">
                 <User aria-hidden className="size-4" />
               </span>
               {name === null ? null : <span className="hidden max-w-32 truncate text-sm text-dim md:inline">{name}</span>}
-              <button type="button" className="hidden min-h-6 cursor-pointer rounded-sm border-0 bg-transparent p-0 text-sm whitespace-nowrap font-medium text-dim hover:text-ink hover:underline sm:inline" onClick={() => void logout()}>
+              <button type="button" className="btn btn-sm btn-ghost hidden sm:inline-flex" onClick={() => void logout()}>
                 {t.shell.logout}
               </button>
               <button type="button" className="icon-btn sm:hidden" aria-label={t.shell.logout} onClick={() => void logout()}>
@@ -647,14 +647,14 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
       </header>
 
       <div className="flex h-full min-w-0">
-        {!isDesktop && mobileOpen ? <button type="button" aria-label={t.shell.closeMenu} className="fixed inset-0 top-16 z-10 cursor-default border-0 bg-(--glass-scrim)" onClick={() => setMobileOpen(false)} /> : null}
+        {!isDesktop && mobileOpen ? <button type="button" aria-label={t.shell.closeMenu} className="fixed inset-0 z-10 cursor-default border-0 bg-(--glass-scrim)" onClick={() => setMobileOpen(false)} /> : null}
         <aside
           id={SIDEBAR_ID}
           inert={!sidebarShown}
           className={cx(
             'glass-bar w-64 flex-col rounded-2xl',
             isDesktop
-              ? cx('z-10 mt-19 mb-3 ml-3 shrink-0', collapsed ? 'hidden' : 'flex')
+              ? cx('z-10 mt-18 mb-2 ml-2 shrink-0', collapsed ? 'hidden' : 'flex')
               : cx('glass-bar-over fixed bottom-2 left-2 top-18 z-20 flex max-w-[85vw] transition-transform duration-200 motion-reduce:transition-none', mobileOpen ? 'translate-x-0' : '-translate-x-[110%]'),
           )}
         >

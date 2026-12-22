@@ -36,7 +36,7 @@ export function CrashPanel({ serverId, status, lastLines, restart }: CrashPanelP
     }
   };
   return (
-    <section aria-label={t.console.crash.label} className="space-y-2 rounded-lg border border-bad/50 bg-bad/10 p-3">
+    <section aria-label={t.console.crash.label} className="space-y-2 rounded-2xl tint-bad p-4">
       <h3 className="flex items-center gap-2 text-base text-bad">
         <Skull aria-hidden className="size-4" />
         {status.exitCode === null ? t.console.crash.notStarted : t.console.crash.crashed}

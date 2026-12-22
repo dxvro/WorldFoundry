@@ -42,7 +42,7 @@ function UrlList({ urls }: { urls: string[] }): ReactNode {
     <ul className="space-y-1">
       {urls.map((url) => (
         <li key={url}>
-          <a href={url} className="num break-all font-mono text-base text-accent">
+          <a href={url} className="num break-all font-mono text-base">
             {url}
           </a>
         </li>
@@ -304,7 +304,7 @@ export function NetworkSection(): ReactNode {
 
         <div className="space-y-2">
           <h3 className="flex items-center gap-2 text-sm font-semibold">
-            <Network aria-hidden className="size-4 text-accent" />
+            <Network aria-hidden className="size-4 text-dim" />
             {t.network.reachableNow}
           </h3>
           {state.active.host === LOOPBACK ? (

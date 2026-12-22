@@ -100,7 +100,7 @@ export function StoreTab({ server, status }: { server: ServerView; status: Runti
       </Notice>
       <div role="group" aria-label={t.curseforge.store.sourceLabel} className="flex flex-wrap gap-2">
         {(['modrinth', 'curseforge'] as const).map((entry) => (
-          <Button key={entry} size="sm" variant={source === entry ? 'primary' : 'secondary'} aria-pressed={source === entry} onClick={() => setSource(entry)}>
+          <Button key={entry} size="sm" aria-pressed={source === entry} onClick={() => setSource(entry)}>
             {entry === 'modrinth' ? 'Modrinth' : 'CurseForge'}
           </Button>
         ))}
@@ -253,7 +253,6 @@ export function StoreTab({ server, status }: { server: ServerView; status: Runti
                         </span>
                       ) : (
                         <Button
-                          variant="primary"
                           size="sm"
                           icon={Download}
                           className="w-full sm:w-auto"

@@ -61,7 +61,7 @@ function GuestServer({ server, host, onChanged }: { server: GuestServerView; hos
                 </Button>
               </>
             ) : (
-              <Button size="sm" variant="primary" icon={Play} loading={busy} disabled={server.state === 'stopping'} onClick={() => void act(serversApi.start)}>
+              <Button size="sm" icon={Play} loading={busy} disabled={server.state === 'stopping'} onClick={() => void act(serversApi.start)}>
                 {g.start}
               </Button>
             )}

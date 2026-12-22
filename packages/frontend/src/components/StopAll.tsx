@@ -58,7 +58,7 @@ export function StopAll({ servers, filtered }: { servers: readonly ServerView[];
   return (
     <>
       {running.length === 0 && progress === null ? null : (
-        <Button icon={Square} className="bg-transparent" loading={progress !== null} onClick={() => setOpen(true)}>
+        <Button icon={Square} loading={progress !== null} onClick={() => setOpen(true)}>
           {progress === null ? s.button : s.progress(progress.done, progress.total)}
         </Button>
       )}

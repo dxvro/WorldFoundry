@@ -70,7 +70,7 @@ export function GamePlayersTab({ server, status }: { server: ServerView; status:
         ) : (
           <ul className="space-y-2" aria-label={p.online}>
             {data.online.map((player) => (
-              <li key={player} className="flex flex-wrap items-center gap-2 rounded-lg border border-line p-3">
+              <li key={player} className="flex flex-wrap items-center gap-2 well p-3">
                 <span className="flex-1 font-medium">{player}</span>
                 {data.actions.map((action) => (
                   <Button key={action.id} size="sm" variant={action.confirm ? 'danger' : 'secondary'} aria-label={p.actionLabel(action.label, player)} disabled={!online || busy} onClick={() => ask(action, player)}>

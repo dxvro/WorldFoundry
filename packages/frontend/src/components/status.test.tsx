@@ -8,12 +8,12 @@ const lookOf = (state: ServerState) => displayState(installed, { state }).look;
 const installLook = (installState: InstallState) => displayState({ installState }, { state: 'offline' }).look;
 
 describe('the look of a server state', () => {
-  it('keeps the green of a running server to itself', () => {
+  it('keeps the bright dot of a running server to itself', () => {
     const online = lookOf('online');
     expect(online).toMatchObject({ chip: 'chip-ok', led: 'text-ok', shape: 'online' });
     const others = [...(['offline', 'preparing', 'starting', 'stopping', 'crashed'] as const).map(lookOf), ...(['pending', 'installing', 'failed'] as const).map(installLook)];
     for (const look of others) {
-      // text-accent is the same green as text-ok
+      // text-accent is the same tone as text-ok
       expect(['text-ok', 'text-accent']).not.toContain(look.led);
       expect(['chip-ok', 'chip-accent']).not.toContain(look.chip);
       expect(look.shape).not.toBe(online.shape);

@@ -423,7 +423,7 @@ function GeneralSection({ server, onSaved }: { server: ServerView; onSaved: () =
             />
           )}
         </Field>
-        <div className="space-y-2 rounded-lg border border-line-strong bg-canvas p-3">
+        <div className="space-y-2 well p-3">
           <p className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{g.eula}</span>
             <span className={server.eulaAccepted ? 'chip chip-ok' : 'chip chip-warn'}>{server.eulaAccepted ? g.accepted : g.notAccepted}</span>

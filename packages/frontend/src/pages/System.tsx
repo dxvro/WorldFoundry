@@ -175,7 +175,7 @@ export function SystemPage({ tab }: { tab: SystemTab }): ReactNode {
               )}
 
               {isRunning(update) ? (
-                <div className="rounded-lg border border-line p-3">
+                <div className="well p-3">
                   <UpdateProgress state={update} actions={actions} />
                 </div>
               ) : latest === null ? (
@@ -207,7 +207,7 @@ export function SystemPage({ tab }: { tab: SystemTab }): ReactNode {
                         )}
                       </div>
                       {update.canApply || update.canApplyReason === null ? null : <p className="hint">{renderOptionalRef(update.canApplyReasonRef, t, update.canApplyReason)}</p>}
-                      <div className="rounded-lg border border-line p-3">
+                      <div className="well p-3">
                         <h3 className="mb-2 text-sm font-semibold">{t.system.updates.releaseNotes}</h3>
                         <SafeMarkdown source={latest.notes} />
                       </div>

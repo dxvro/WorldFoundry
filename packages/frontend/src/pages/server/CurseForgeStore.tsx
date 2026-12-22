@@ -167,7 +167,6 @@ export function CurseForgeStore({ server, locked }: { server: ServerView; locked
                         </span>
                       ) : (
                         <Button
-                          variant="primary"
                           size="sm"
                           icon={Download}
                           className="w-full sm:w-auto"

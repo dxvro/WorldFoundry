@@ -61,7 +61,7 @@ export function CopyButton({ value, label, className }: CopyButtonProps): ReactN
         aria-label={accessibleName}
         title={title}
         onClick={(event) => void onClick(event)}
-        className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-dim transition-colors hover:bg-hover hover:text-ink"
+        className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-dim transition-colors hover:bg-hover hover:text-ink"
       >
         {status === 'copied' ? <Check aria-hidden className="size-3.5 text-ok" /> : <Copy aria-hidden className="size-3.5" />}
       </button>

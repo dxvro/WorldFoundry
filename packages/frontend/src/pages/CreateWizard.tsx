@@ -5,7 +5,7 @@ import { InstallPanel } from '../components/InstallPanel';
 import { MemoryPair } from '../components/MemoryRange';
 import { ModpackPicker } from '../components/ModpackPicker';
 import { LOADER_LABEL } from '../components/status';
-import { Button, ErrorNotice, Field, LoadingBlock, Notice, Toggle, cx } from '../components/ui';
+import { Button, ErrorNotice, Field, LoadingBlock, Notice, Toggle } from '../components/ui';
 import { useI18n } from '../i18n';
 import { useLive } from '../live/LiveProvider';
 import { EULA_URL } from '../lib/constants';
@@ -27,7 +27,7 @@ function StepIndicator({ steps, current, reached }: { steps: readonly WizardStep
         const done = index < reached && !active;
         return (
           <li key={step} aria-current={active ? 'step' : undefined} data-done={done} className="step">
-            <span className="num grid size-5 place-items-center rounded-sm border border-current text-xs">{done ? <Check aria-hidden className="size-3" /> : index + 1}</span>
+            <span className="num grid size-5 place-items-center rounded-full border border-current text-xs">{done ? <Check aria-hidden className="size-3" /> : index + 1}</span>
             {t.wizard.steps[step]}
           </li>
         );
@@ -45,7 +45,7 @@ function LoaderChoice({ loaders, value, onChange, error }: { loaders: LoaderInfo
         {loaders.map((loader) => {
           const selected = value === loader.id;
           return (
-            <label key={loader.id} className={cx('relative flex cursor-pointer gap-3 rounded-lg border p-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent', selected ? 'border-accent bg-accent/8' : 'border-line-strong bg-canvas hover:border-faint')}>
+            <label key={loader.id} data-chosen={selected} className="well well-choice relative flex gap-3 p-3">
               <input type="radio" name="loader" value={loader.id} checked={selected} onChange={() => onChange(loader.id)} className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]" />
               <span className="min-w-0">
                 <span className="block font-medium">{LOADER_LABEL[loader.id]}</span>
@@ -78,7 +78,7 @@ function SourceChoice({ value, onChange }: { value: WizardSource; onChange: (sou
         {options.map(({ id, icon: Icon }) => {
           const selected = value === id;
           return (
-            <label key={id} className={cx('relative flex cursor-pointer gap-3 rounded-lg border p-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent', selected ? 'border-accent bg-accent/8' : 'border-line-strong bg-canvas hover:border-faint')}>
+            <label key={id} data-chosen={selected} className="well well-choice relative flex gap-3 p-3">
               <input type="radio" name="source" value={id} checked={selected} onChange={() => onChange(id)} className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]" />
               <span className="min-w-0">
                 <span className="flex items-center gap-1.5 font-medium">
@@ -438,7 +438,7 @@ export function CreateWizard(): ReactNode {
                 <dt className="text-dim">{t.wizard.fields.memory}</dt>
                 <dd className="num">{t.wizard.memoryRange(formatMb(draft.minRamMb), formatMb(draft.maxRamMb))}</dd>
               </dl>
-              <div className="rounded-lg border border-line-strong bg-canvas p-3">
+              <div className="well p-3">
                 <label className="flex cursor-pointer items-start gap-3">
                   <input type="checkbox" checked={draft.eulaAccepted} onChange={(event) => update({ eulaAccepted: event.target.checked })} className="mt-1 size-5 shrink-0 accent-[var(--color-accent)]" />
                   <span>

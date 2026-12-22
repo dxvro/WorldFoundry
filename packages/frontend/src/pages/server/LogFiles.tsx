@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp, Download, FileText, RefreshCw, Skull } from 'lucide-react';
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice, cx } from '../../components/ui';
+import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice } from '../../components/ui';
 import { useI18n } from '../../i18n';
 import { logsApi } from '../../lib/endpoints';
 import { formatBytes, formatDateTime } from '../../lib/format';
@@ -100,7 +100,7 @@ function LogViewer({ serverId, info }: { serverId: string; info: LogFileInfo }):
               )}
             </div>
           ) : null}
-          <pre ref={view} tabIndex={0} aria-label={l.text(info.name)} className="console-body h-[55dvh] min-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line log-ground p-3 text-dim [&_[data-current]]:bg-accent [&_[data-current]]:text-on-accent">
+          <pre ref={view} tabIndex={0} aria-label={l.text(info.name)} className="console-body h-[55dvh] min-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl log-ground p-3 text-dim [&_[data-current]]:bg-accent [&_[data-current]]:text-on-accent">
             {text === '' ? <span className="text-faint">{l.emptyFile}</span> : <LogText text={text} matches={matches} />}
           </pre>
           <p className="hint">{l.masked}</p>
@@ -132,7 +132,7 @@ export function LogFiles({ serverId, initial }: { serverId: string; initial: str
         <div className="flex flex-wrap items-center gap-1.5">
           <div role="group" aria-label={l.filter} className="flex flex-wrap gap-1.5">
             {KINDS.map((entry) => (
-              <button key={entry} type="button" aria-pressed={kind === entry} onClick={() => setKind(entry)} className={cx('btn btn-sm', kind === entry ? 'border-accent/60 text-accent' : 'text-faint')}>
+              <button key={entry} type="button" aria-pressed={kind === entry} onClick={() => setKind(entry)} className="btn btn-sm">
                 {l.kinds[entry]}
               </button>
             ))}
@@ -148,7 +148,7 @@ export function LogFiles({ serverId, initial }: { serverId: string; initial: str
                 type="button"
                 aria-current={file.id === selected ? 'true' : undefined}
                 onClick={() => setSelected(file.id)}
-                className={cx('w-full cursor-pointer rounded-md border px-3 py-2 text-left text-sm', file.id === selected ? 'border-accent/60 bg-hover' : 'border-line bg-transparent hover:bg-hover')}
+                className="nav-link block text-sm"
               >
                 <span className="num flex items-start gap-1.5 break-all text-ink">
                   {file.kind === 'crash' ? <Skull aria-hidden className="mt-0.5 size-4 shrink-0 text-bad" /> : null}

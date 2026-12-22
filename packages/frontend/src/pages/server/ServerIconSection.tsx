@@ -61,7 +61,7 @@ export function ServerIconSection({ server, onSaved }: { server: ServerView; onS
   return (
     <Section title={c.title} description={c.description(ICON_SIZE)}>
       <div className="flex flex-wrap items-center gap-4">
-        <div className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-lg border border-line-strong bg-canvas">
+        <div className="grid size-20 shrink-0 place-items-center overflow-hidden well">
           {present === false ? (
             <span className="hint px-2 text-center text-xs">{c.none}</span>
           ) : (

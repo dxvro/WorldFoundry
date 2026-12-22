@@ -88,7 +88,7 @@ export function ResetWorldSection({ server, status, onReset }: { server: ServerV
           {gameNote === undefined ? null : <p className="mt-2">{gameNote}</p>}
         </Notice>
         <p className="text-dim">{r.stays}</p>
-        <fieldset className="space-y-2 rounded-lg border border-line-strong bg-canvas p-3" disabled={working}>
+        <fieldset className="space-y-2 well p-3" disabled={working}>
           <legend className="px-1 font-medium">{r.question}</legend>
           <label className="flex cursor-pointer items-start gap-3">
             <input type="radio" name="reset-backup" checked={backup} onChange={() => setBackup(true)} className="mt-1 size-5 shrink-0 accent-[var(--color-accent)]" />

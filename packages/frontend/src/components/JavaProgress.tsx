@@ -25,7 +25,7 @@ export function JavaProgress({ major, fallback }: { major: number; fallback?: Ja
   return (
     <div className="space-y-1.5" aria-live="polite">
       <p className="flex items-center gap-2">
-        <Spinner className="text-accent" />
+        <Spinner className="text-ink" />
         <span className="font-medium">{message ?? t.overview.javaProgress.installing(major)}</span>
         {percent === null ? null : <span className="num text-dim">{Math.round(percent)} %</span>}
       </p>

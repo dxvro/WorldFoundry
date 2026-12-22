@@ -51,7 +51,7 @@ function ServerCopies({ copies, jobs, heading, start }: { copies: RemoteServerCo
           )}
         </Field>
       )}
-      <ul className="divide-y divide-line rounded-lg border border-line">
+      <ul className="divide-y divide-line well">
         {copies.archives.map((archive) => {
           const when = formatDateTime(archive.createdAt);
           const job = jobs.findLast((entry) => entry.folder === copies.id && entry.name === archive.name);
@@ -143,7 +143,7 @@ function Copies({ server, onFetched }: { server?: ServerView | undefined; onFetc
         <section className="space-y-2">
           <h3 className="text-sm font-medium">{c.databases}</h3>
           <p className="hint">{c.databaseHint}</p>
-          <ul className="divide-y divide-line rounded-lg border border-line">
+          <ul className="divide-y divide-line well">
             {data.databases.map((copy) => {
               const when = formatDateTime(copy.createdAt);
               const job = jobs.findLast((entry) => entry.serverId === null && entry.name === copy.name);

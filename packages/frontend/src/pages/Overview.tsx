@@ -1,12 +1,12 @@
 import type { GameId } from '@worldfoundry/backend/contract';
-import { Plus, RefreshCw, Server, Upload } from 'lucide-react';
+import { ChevronRight, Plus, RefreshCw, Server, Upload } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { CopyButton } from '../components/CopyButton';
 import { ActionBar, ActionFeedback, useServerActions } from '../components/ServerActions';
 import { StatusChip } from '../components/status';
 import { StopAll } from '../components/StopAll';
-import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice, cx } from '../components/ui';
+import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice } from '../components/ui';
 import { useGames } from '../games/GamesProvider';
 import { GameTile } from '../games/GameTile';
 import { GAME_ORDER } from '../games/look';
@@ -32,8 +32,8 @@ const playerCount = (status: RuntimeStatus): number => (status.players.length > 
 function Metric({ label, value, delay }: { label: string; value: number; delay: number }): ReactNode {
   return (
     <div className="panel flex min-w-24 flex-1 flex-col gap-1 px-4 py-3 sm:min-w-40 sm:px-5 sm:py-4" style={{ animationDelay: `${delay}ms` }}>
-      <dt className="text-sm font-semibold text-dim">{label}</dt>
-      <dd className="num m-0 text-3xl leading-tight font-extrabold text-ink">{formatInt(value)}</dd>
+      <dt className="text-sm text-dim">{label}</dt>
+      <dd className="num m-0 text-3xl leading-tight font-semibold text-ink">{formatInt(value)}</dd>
     </div>
   );
 }
@@ -122,20 +122,21 @@ function ServerCard({ server, status, install, crash, host, delay }: RowProps & 
   const online = status.state === 'online';
   const subtitle = GAME_UI[server.game].cardTitle?.(server, t) ?? nameOf(server.game);
   return (
-    <li data-testid="server-card" className={cx('panel server-card flex min-w-0 flex-col gap-4 p-5', online && 'server-card-online')} style={{ animationDelay: `${delay}ms` }}>
+    <li data-testid="server-card" className="panel server-card flex min-w-0 flex-col gap-4 p-5" style={{ animationDelay: `${delay}ms` }}>
       <Link
         to={serverPath(server.id)}
         {...preloadOnHover(() => preloadServer('overview', server.game))}
-        className="flex min-w-0 items-center gap-3 rounded-lg text-ink no-underline hover:text-accent"
+        className="flex min-w-0 items-center gap-3 rounded-lg text-ink no-underline"
       >
         <GameTile game={server.game} />
         <span className="min-w-0 flex-1">
           {/* the whole width of the card belongs to the name; the state has a line of its own below */}
-          <span data-testid="server-card-name" title={server.name} className="line-clamp-2 text-base leading-snug font-extrabold">
+          <span data-testid="server-card-name" title={server.name} className="line-clamp-2 text-base leading-snug font-semibold">
             {server.name}
           </span>
           <span className="block truncate text-sm text-faint">{subtitle}</span>
         </span>
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-faint" />
       </Link>
       <div data-testid="server-card-status" className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <StatusChip server={server} status={status} />
@@ -143,11 +144,11 @@ function ServerCard({ server, status, install, crash, host, delay }: RowProps & 
       </div>
       <dl className="m-0 mt-auto grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
         <dt className="text-dim">{t.overview.columns.players}</dt>
-        <dd className="num m-0 text-right font-bold" title={status.players.length > 0 ? status.players.join(', ') : undefined}>
+        <dd className="num m-0 text-right font-semibold" title={status.players.length > 0 ? status.players.join(', ') : undefined}>
           {online ? players : <span className="text-faint">{t.overview.noPlayers}</span>}
         </dd>
         <dt className="self-center text-dim">{t.overview.columns.join}</dt>
-        <dd className="num m-0 flex min-w-0 flex-wrap items-center justify-end gap-1 text-right font-bold">
+        <dd className="num m-0 flex min-w-0 flex-wrap items-center justify-end gap-1 text-right font-semibold">
           {address === null ? (
             <span>{t.overview.portLabel(port)}</span>
           ) : (
@@ -210,7 +211,27 @@ export function Overview(): ReactNode {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="text-2xl">{t.overview.title}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl">{t.overview.title}</h1>
+        {servers === null || servers.length === 0 ? null : (
+          <div className="flex flex-wrap gap-2">
+            <StopAll servers={servers} filtered={filter !== 'all' || game !== 'all'} />
+            <Button icon={RefreshCw} onClick={() => void refresh()}>
+              {t.overview.refresh}
+            </Button>
+            {isOwner ? (
+              <>
+                <Button icon={Upload} onClick={() => navigate('/new/world')}>
+                  {t.overview.importWorld}
+                </Button>
+                <Button variant="primary" icon={Plus} onClick={() => navigate('/new')}>
+                  {t.shell.newServer}
+                </Button>
+              </>
+            ) : null}
+          </div>
+        )}
+      </div>
 
       {listError !== null && servers === null ? (
         <ErrorNotice error={new Error(listError)} title={t.overview.listLoadFailed} action={<Button size="sm" onClick={() => void refresh()}>{t.common.retry}</Button>} />
@@ -250,7 +271,7 @@ export function Overview(): ReactNode {
             </div>
             <label className="flex items-center gap-2 text-sm text-dim">
               {t.overview.sort.label}
-              <select className="input w-auto py-0" value={sort} onChange={(event) => choose({ sort: event.target.value as SortKey })}>
+              <select className="input w-auto rounded-full py-0" value={sort} onChange={(event) => choose({ sort: event.target.value as SortKey })}>
                 {SORT_KEYS.map((key) => (
                   <option key={key} value={key}>
                     {t.overview.sort[key]}
@@ -258,22 +279,6 @@ export function Overview(): ReactNode {
                 ))}
               </select>
             </label>
-            <div className="ml-auto flex flex-wrap gap-2">
-              <StopAll servers={servers} filtered={filter !== 'all' || game !== 'all'} />
-              <Button icon={RefreshCw} className="bg-transparent" onClick={() => void refresh()}>
-                {t.overview.refresh}
-              </Button>
-              {isOwner ? (
-                <>
-                  <Button icon={Upload} className="bg-transparent" onClick={() => navigate('/new/world')}>
-                    {t.overview.importWorld}
-                  </Button>
-                  <Button variant="primary" icon={Plus} onClick={() => navigate('/new')}>
-                    {t.shell.newServer}
-                  </Button>
-                </>
-              ) : null}
-            </div>
           </div>
 
           {games.length < 2 ? null : (
@@ -288,7 +293,7 @@ export function Overview(): ReactNode {
           )}
 
           {shown.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-line-strong p-8 text-center text-dim">
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-line p-8 text-center text-dim">
               <p>{t.overview.noMatch}</p>
               <Button size="sm" onClick={() => choose({ filter: 'all', game: 'all' })}>
                 {t.overview.showAll}

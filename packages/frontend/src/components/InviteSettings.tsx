@@ -48,7 +48,7 @@ function InviteLink({ created, addresses, onClose }: { created: InviteCreated; a
   const link = `${address.url}${invitePath(created.token)}`;
   const { name, expiresAt } = created.invite;
   return (
-    <div className="space-y-4 rounded-lg border border-accent p-4">
+    <div className="space-y-4 rounded-lg bg-hover p-4">
       <div>
         <p className="font-medium">{i.linkFor(name)}</p>
         <p className="hint">{i.linkHint(formatDateTime(expiresAt))}</p>

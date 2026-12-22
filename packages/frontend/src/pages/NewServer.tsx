@@ -55,7 +55,7 @@ function GameChoice({ game }: { game: GameDefinition }): ReactNode {
   return (
     <li>
       {available ? (
-        <Link to={`/new/${game.id}`} className="panel flex h-full flex-col gap-3 p-4 no-underline hover:border-line-strong hover:bg-raised">
+        <Link to={`/new/${game.id}`} className="panel flex h-full flex-col gap-3 p-4 server-card no-underline">
           {body}
         </Link>
       ) : (

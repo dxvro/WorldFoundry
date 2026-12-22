@@ -149,7 +149,7 @@ function PlainVersionChangeSection({ server, status }: { server: ServerView; sta
             <>
               <ModList preview={preview} />
               {isOwner ? (
-                <fieldset className="space-y-2 rounded-lg border border-line-strong bg-canvas p-3">
+                <fieldset className="space-y-2 well p-3">
                   <legend className="px-1 font-medium">{v.modeLegend}</legend>
                   <label className="flex cursor-pointer items-start gap-3">
                     <input type="radio" name="version-mode" checked={effectiveMode === 'in-place'} disabled={sameVersion} onChange={() => setMode('in-place')} className="mt-1 size-5 shrink-0 accent-[var(--color-accent)]" />
@@ -232,7 +232,7 @@ function ModList({ preview }: { preview: VersionChangePreview }): ReactNode {
     <div className="space-y-2">
       <h3 className="font-medium">{v.modsTitle}</h3>
       {preview.modrinthAvailable ? null : <Notice tone="warn">{v.modrinthDown}</Notice>}
-      <ul className="divide-y divide-line rounded-lg border border-line" aria-label={v.modsTitle}>
+      <ul className="divide-y divide-line well" aria-label={v.modsTitle}>
         {preview.mods.map((mod) => (
           <li key={mod.modId} className="flex flex-wrap items-baseline justify-between gap-x-4 px-3 py-2 text-sm">
             <span className="font-medium">{mod.name}</span>

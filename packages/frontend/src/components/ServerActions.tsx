@@ -90,7 +90,7 @@ export function ActionBar({ server, status, actions, compact = false, menu = fal
   return (
     <div className="flex flex-wrap items-center gap-2">
       {active ? null : (
-        <Button variant="primary" size={size} icon={Play} loading={busy === 'start'} disabled={!installed || busy !== null} onClick={() => void run('start')}>
+        <Button variant={compact ? 'secondary' : 'primary'} size={size} icon={Play} loading={busy === 'start'} disabled={!installed || busy !== null} onClick={() => void run('start')}>
           {labels.start}
         </Button>
       )}

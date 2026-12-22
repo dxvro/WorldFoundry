@@ -79,7 +79,7 @@ function ListRow({ children, actions, testId }: { children: ReactNode; actions: 
   );
 }
 
-const List = ({ children }: { children: ReactNode }): ReactNode => <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">{children}</ul>;
+const List = ({ children }: { children: ReactNode }): ReactNode => <ul className="divide-y divide-line overflow-hidden well">{children}</ul>;
 
 function CorruptNotice({ list }: { list: PlayerListKey }): ReactNode {
   const { t } = useI18n();

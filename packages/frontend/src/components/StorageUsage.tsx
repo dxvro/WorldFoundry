@@ -39,7 +39,7 @@ function DiskSummary({ data }: { data: StorageResponse }): ReactNode {
 
   const parts: SharePart[] = [
     { key: 'files', label: u.storageFiles, bytes: filesPart, className: 'bg-accent' },
-    ...(data.backupsOnSameDisk ? [{ key: 'backups', label: u.storageBackups, bytes: backupsPart, className: 'bg-accent-strong' }] : []),
+    ...(data.backupsOnSameDisk ? [{ key: 'backups', label: u.storageBackups, bytes: backupsPart, className: 'share-striped' }] : []),
     { key: 'other', label: u.shareOther, bytes: otherPart, className: 'bg-faint' },
     { key: 'free', label: u.shareFree, bytes: free, className: 'bg-track' },
   ];
@@ -48,7 +48,7 @@ function DiskSummary({ data }: { data: StorageResponse }): ReactNode {
     <div className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <p className="num text-2xl font-bold leading-tight">{formatPercent(diskPercent)}</p>
+          <p className="num text-2xl font-semibold leading-tight">{formatPercent(diskPercent)}</p>
           <p className="hint">{u.storageDiskDetail(formatBytes(used), formatBytes(total))}</p>
         </div>
         {diskPercent >= HIGH ? <HighBadge /> : null}

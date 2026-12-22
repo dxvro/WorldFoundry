@@ -1,6 +1,6 @@
 import { useGames } from '../games/GamesProvider';
 import { GameDisclaimer } from '../games/GameDisclaimer';
-import { ArrowLeft, RotateCcw, ServerOff, Users } from 'lucide-react';
+import { ChevronLeft, RotateCcw, ServerOff, Users } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { CopyButton } from '../components/CopyButton';
 import { LazyBoundary } from '../components/ErrorBoundary';
@@ -122,8 +122,8 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
 
   return (
     <div className="space-y-4">
-      <Link to="/" className="link-btn gap-1.5 text-dim no-underline hover:text-ink">
-        <ArrowLeft aria-hidden className="size-4" />
+      <Link to="/" className="link-btn gap-1 text-dim no-underline hover:text-ink">
+        <ChevronLeft aria-hidden className="size-4" />
         {t.server.back}
       </Link>
 
@@ -176,7 +176,7 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
         </section>
       )}
 
-      <nav aria-label={t.server.sectionsLabel} className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+      <nav aria-label={t.server.sectionsLabel} className="tabs-bar -mx-4 overflow-x-auto px-4 [scrollbar-width:none]">
         <ul className="tabs min-w-max">
           {groups.map((group) => {
             const active = group.id === activeGroup;

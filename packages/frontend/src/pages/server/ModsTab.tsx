@@ -64,17 +64,17 @@ function ModRow({ mod, locked, update, busy, onDelete, onToggle, names }: RowPro
         disabled={locked || busy}
         title={locked ? r.lockedOnlyStopped : mod.enabled ? r.disableTitle(names.singular) : r.enableTitle(names.singular)}
       />
-      <div className={cx('min-w-0 flex-1 basis-44', !mod.enabled && 'opacity-60')}>
+      <div className="min-w-0 flex-1 basis-44">
         <p className="flex flex-wrap items-center gap-2 font-medium">
-          <span className="min-w-0 break-words">{mod.name}</span>
+          <span className={cx('min-w-0 break-words', !mod.enabled && 'opacity-80')}>{mod.name}</span>
           {mod.enabled ? null : <span className="chip chip-warn">{r.disabledChip}</span>}
           {update ? <span className="chip chip-accent">{r.updateAvailable}</span> : null}
         </p>
-        <p className="num text-sm text-dim">
+        <p className={cx('num text-sm text-dim', !mod.enabled && 'opacity-80')}>
           {mod.versionNumber === null ? r.versionUnknown : r.version(mod.versionNumber)} · <span className="font-mono text-xs">{mod.fileName}</span>
         </p>
       </div>
-      <div className={cx('flex flex-wrap items-center gap-2', !mod.enabled && 'opacity-60')}>
+      <div className="flex flex-wrap items-center gap-2">
         <span className={cx('chip', mod.source === 'modrinth' ? 'chip-accent' : '')}>{mod.source === 'modrinth' ? r.sourceModrinth : r.sourceManual}</span>
         <span className="num hint">{formatBytes(mod.sizeBytes)}</span>
         <Button size="sm" variant="danger" icon={Trash2} disabled={locked} title={locked ? r.removeLocked : r.removeTitle(names.singular)} onClick={onDelete}>
@@ -398,7 +398,7 @@ export function ModsTab({ server, status }: { server: ServerView; status: Runtim
             />
             <div role="group" aria-label={t.mods.list.filterLabel(names.plural)} className="flex flex-wrap gap-1.5">
               {FILTER_KEYS.map((key) => (
-                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className="chip min-h-9 cursor-pointer px-3 aria-pressed:border-accent aria-pressed:text-ink">
+                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className="chip min-h-9 cursor-pointer px-3">
                   {t.mods.filter[key]}
                   <span className="num text-dim">{key === 'all' ? mods.length : key === 'enabled' ? mods.length - disabledCount : disabledCount}</span>
                 </button>

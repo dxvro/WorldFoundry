@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, ExternalLink, Rocket } from 'lucide-react';
+import { ChevronLeft, Check, ExternalLink, Rocket } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { InstallPanel } from '../components/InstallPanel';
 import { LOADER_LABEL } from '../components/status';
@@ -48,7 +48,7 @@ function StepIndicator({ current }: { current: Step }): ReactNode {
         const done = position < index;
         return (
           <li key={step.id} aria-current={active ? 'step' : undefined} data-done={done} className="step">
-            <span className="num grid size-5 place-items-center rounded-sm border border-current text-xs">{done ? <Check aria-hidden className="size-3" /> : position + 1}</span>
+            <span className="num grid size-5 place-items-center rounded-full border border-current text-xs">{done ? <Check aria-hidden className="size-3" /> : position + 1}</span>
             {step.label}
           </li>
         );
@@ -340,8 +340,8 @@ export function ImportWizard(): ReactNode {
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
-      <Link to="/new" className="link-btn gap-1.5 text-dim no-underline hover:text-ink">
-        <ArrowLeft aria-hidden className="size-4" />
+      <Link to="/new" className="link-btn gap-1 text-dim no-underline hover:text-ink">
+        <ChevronLeft aria-hidden className="size-4" />
         {t.import.backToWizard}
       </Link>
       <div className="space-y-3">
@@ -464,7 +464,7 @@ export function ImportWizard(): ReactNode {
               ) : (
                 <>
                   {review?.modrinthAvailable === false ? <Notice tone="warn">{t.import.modrinthUnreachable}</Notice> : null}
-                  <ul className="divide-y divide-line rounded-lg border border-line">
+                  <ul className="divide-y divide-line well">
                     {(review?.matches ?? []).map((match) => {
                       const mod = modByKey.get(match.key);
                       if (mod === undefined) return null;
@@ -496,7 +496,7 @@ export function ImportWizard(): ReactNode {
             />
           </section>
 
-          <div className="rounded-lg border border-line-strong bg-canvas p-3">
+          <div className="well p-3">
             <label className="flex cursor-pointer items-start gap-3">
               <input type="checkbox" checked={eula} onChange={(event) => setEula(event.target.checked)} className="mt-1 size-5 shrink-0 accent-[var(--color-accent)]" />
               <span>

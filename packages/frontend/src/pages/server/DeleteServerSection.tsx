@@ -93,7 +93,7 @@ function DeleteServerPanel({ server, status }: { server: ServerView; status: Run
           <p className="mt-2">{d.backupFirst}</p>
         </Notice>
         {archives === null || archives.count === 0 ? null : (
-          <fieldset className="space-y-2 rounded-lg border border-line-strong bg-canvas p-3">
+          <fieldset className="space-y-2 well p-3">
             <legend className="px-1 font-medium">{d.backupsQuestion(archives.count, formatBytes(archives.sizeBytes))}</legend>
             <label className="flex cursor-pointer items-start gap-3">
               <input type="radio" name="backups" checked={choice === 'delete'} onChange={() => setChoice('delete')} className="mt-1 size-5 shrink-0 accent-[var(--color-accent)]" />

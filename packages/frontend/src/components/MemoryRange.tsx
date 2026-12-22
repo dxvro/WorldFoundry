@@ -92,8 +92,8 @@ function MemoryField({
       </label>
       <div
         className={cx(
-          'flex h-12 items-center gap-1.5 rounded-lg border bg-(--glass-well) px-3.5 transition-[border-color,box-shadow] focus-within:border-accent focus-within:shadow-[0_0_0_4px_color-mix(in_srgb,var(--color-accent)_18%,transparent)]',
-          invalid ? 'border-bad' : 'border-line-strong hover:border-accent-strong',
+          'flex h-12 items-center gap-1.5 rounded-lg border bg-(--glass-field) px-3.5 transition-[border-color,box-shadow] focus-within:border-accent focus-within:shadow-[0_0_0_4px_color-mix(in_srgb,var(--color-accent)_18%,transparent)]',
+          invalid ? 'border-bad' : 'border-line-strong hover:border-faint',
           disabled && 'opacity-55',
         )}
       >
@@ -103,7 +103,7 @@ function MemoryField({
           inputMode="decimal"
           autoComplete="off"
           aria-invalid={invalid ? true : undefined}
-          className="num w-full min-w-0 bg-transparent text-lg font-bold outline-none disabled:cursor-not-allowed"
+          className="num w-full min-w-0 bg-transparent text-lg font-semibold outline-none disabled:cursor-not-allowed"
           value={text}
           disabled={disabled}
           onFocus={() => setEditing(true)}
@@ -154,7 +154,7 @@ function Scale({ limits, warnAt }: { limits: Limits; warnAt: number | null }): R
         </span>
       ))}
       {warnAt === null ? null : (
-        <span className="absolute -translate-x-1/2 font-bold text-warn" style={{ left: `${percentOf(warnAt, limits)}%` }}>
+        <span className="absolute -translate-x-1/2 font-semibold text-warn" style={{ left: `${percentOf(warnAt, limits)}%` }}>
           {t.common.memory.tightMark}
         </span>
       )}
@@ -201,9 +201,9 @@ export function MemoryPair({ minLabel, maxLabel, minRamMb, maxRamMb, limits, tot
         <MemoryField label={minLabel} hint="-Xms" value={minRamMb} unit={unit} limits={limits} onChange={onMin} onError={setMinTyped} invalid={(minTyped ?? errors.minRamMb) !== undefined} disabled={disabled} />
         <div className="order-3 col-span-2 space-y-2 pb-1 sm:order-none sm:col-span-1">
           <div className="dual-range relative h-7">
-            <div aria-hidden className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-track" />
-            <div aria-hidden className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-accent" style={{ left: `${low}%`, width: `${Math.max(0, high - low)}%` }} />
-            {showWarn ? <div aria-hidden className="absolute top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-warn" style={{ left: `${percentOf(warnAt, limits)}%` }} /> : null}
+            <div aria-hidden className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-track range-track" />
+            <div aria-hidden className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-accent range-fill" style={{ left: `${low}%`, width: `${Math.max(0, high - low)}%` }} />
+            {showWarn ? <div aria-hidden className="absolute top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-warn range-mark" style={{ left: `${percentOf(warnAt, limits)}%` }} /> : null}
             <input
               type="range"
               aria-label={minLabel}
@@ -274,8 +274,8 @@ export function MemoryRange({ label, value, min, max, step, onChange, error, dis
         <UnitSwitch unit={unit} onChange={setUnit} label={m.unit(label)} disabled={disabled} />
       </div>
       <div className="dual-range relative h-7">
-        <div aria-hidden className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-track" />
-        <div aria-hidden className="absolute top-1/2 left-0 h-1.5 -translate-y-1/2 rounded-full bg-accent" style={{ width: `${percentOf(value, limits)}%` }} />
+        <div aria-hidden className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-track range-track" />
+        <div aria-hidden className="absolute top-1/2 left-0 h-1.5 -translate-y-1/2 rounded-full bg-accent range-fill" style={{ width: `${percentOf(value, limits)}%` }} />
         <input
           type="range"
           aria-label={label}

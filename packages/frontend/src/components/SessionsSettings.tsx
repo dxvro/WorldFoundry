@@ -49,7 +49,7 @@ export function SessionsSection(): ReactNode {
           {sessions.length === 0 ? (
             <p className="hint">{s.empty}</p>
           ) : (
-            <ul className="divide-y divide-line rounded-lg border border-line" aria-label={s.title}>
+            <ul className="divide-y divide-line well" aria-label={s.title}>
               {sessions.map((session) => (
                 <li key={session.id} className="flex flex-wrap items-center gap-3 p-3">
                   <Monitor aria-hidden className="size-4 shrink-0 text-faint" />

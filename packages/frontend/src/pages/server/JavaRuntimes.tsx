@@ -80,7 +80,7 @@ export function JavaRuntimes({ server, system, serverNames, onChanged }: Props):
             {system.javaAutoInstall ? j.noneFoundAuto : j.noneFoundManual}
           </Notice>
         ) : (
-          <ul className="divide-y divide-line rounded-lg border border-line" aria-label={j.listLabel}>
+          <ul className="divide-y divide-line well" aria-label={j.listLabel}>
             {system.javaRuntimes.map((runtime) => {
               const entry = managed.get(runtime.path);
               const users = entry?.inUseBy.map((id) => serverNames.get(id) ?? id) ?? [];

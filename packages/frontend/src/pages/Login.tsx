@@ -74,10 +74,10 @@ export function Login(): ReactNode {
             {t.login.nameLabel}
           </label>
           <div className="relative">
-            <UserRound aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
+            <UserRound aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
             <input
               id={nameId}
-              className="input pl-[34px]"
+              className="input pl-10"
               type="text"
               name="username"
               autoComplete="username"
@@ -100,10 +100,10 @@ export function Login(): ReactNode {
             </span>
           </div>
           <div className="relative">
-            <FieldIcon aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
+            <FieldIcon aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
             <input
               id={fieldId}
-              className="input pl-[34px]"
+              className="input pl-10"
               type="password"
               name="token"
               autoComplete="current-password"
@@ -124,10 +124,10 @@ export function Login(): ReactNode {
               {t.login.codeLabel}
             </label>
             <div className="relative">
-              <ShieldCheck aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
+              <ShieldCheck aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
               <input
                 id={codeId}
-                className="input pl-[34px] font-mono tracking-widest"
+                className="input pl-10 font-mono tracking-widest"
                 type="text"
                 name="one-time-code"
                 inputMode="numeric"

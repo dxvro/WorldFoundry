@@ -29,7 +29,7 @@ function Tile({ icon: Icon, title, value, detail, high, children }: { icon: type
         {high ? <HighBadge /> : null}
       </div>
       <div>
-        <p className="num text-3xl font-bold leading-tight">{value}</p>
+        <p className="num text-3xl font-semibold leading-tight">{value}</p>
         <p className="hint">{detail}</p>
       </div>
       {children}

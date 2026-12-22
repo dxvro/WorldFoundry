@@ -23,7 +23,7 @@ const STREAM_MARK: Record<ConsoleStream | 'gap', string> = { stdout: ' ', stderr
 const STREAM_TEXT: Record<ConsoleStream | 'gap', string> = {
   stdout: 'text-dim',
   stderr: 'text-warn',
-  input: 'text-accent',
+  input: 'text-ink font-semibold',
   system: 'text-faint italic',
   gap: 'text-faint italic',
 };
@@ -84,7 +84,7 @@ export function ConsoleTab({ server, status }: { server: ServerView; status: Run
     <div className="space-y-3">
       <div role="group" aria-label={t.console.views.label} className="flex flex-wrap gap-1.5">
         {[false, true].map((value) => (
-          <button key={String(value)} type="button" aria-pressed={files === value} onClick={() => setFiles(value)} className={cx('btn btn-sm', files === value ? 'border-accent/60 text-accent' : 'text-faint')}>
+          <button key={String(value)} type="button" aria-pressed={files === value} onClick={() => setFiles(value)} className="btn btn-sm">
             {value ? t.console.views.files : t.console.views.live}
           </button>
         ))}
@@ -264,7 +264,7 @@ function LiveConsole({ server, status, visible }: { server: ServerView; status: 
               type="button"
               aria-pressed={streams.has(stream)}
               onClick={() => toggleStream(stream)}
-              className={cx('btn btn-sm', streams.has(stream) ? 'border-accent/60 text-accent' : 'text-faint')}
+              className="btn btn-sm"
             >
               {t.console.stream[stream]}
             </button>
@@ -291,7 +291,7 @@ function LiveConsole({ server, status, visible }: { server: ServerView; status: 
           role="log"
           aria-label={t.console.log.label(server.name)}
           tabIndex={0}
-          className="console-body relative h-[55dvh] min-h-72 overflow-y-auto rounded-lg border border-line log-ground py-2"
+          className="console-body relative h-[55dvh] min-h-72 overflow-y-auto rounded-xl log-ground py-2"
         >
           {model.rows.length === 0 ? (
             <p className="px-3 text-faint">{connection === 'open' ? t.console.log.empty : t.console.log.waiting}</p>
@@ -302,7 +302,7 @@ function LiveConsole({ server, status, visible }: { server: ServerView; status: 
           )}
         </div>
         {following ? null : (
-          <Button size="sm" icon={ArrowDownToLine} onClick={jumpToNewest} className="absolute right-4 bottom-4 border-accent bg-raised">
+          <Button size="sm" icon={ArrowDownToLine} onClick={jumpToNewest} className="absolute right-4 bottom-4 bg-raised shadow-lg">
             {unseen > 0 ? t.console.log.newLines(unseen) : t.console.log.jumpToNewest}
           </Button>
         )}
