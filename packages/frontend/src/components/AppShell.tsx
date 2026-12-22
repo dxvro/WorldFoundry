@@ -1,5 +1,5 @@
-import { Activity, Bell, BookOpen, ChevronDown, Gamepad2, LayoutGrid, LifeBuoy, LogOut, Menu, Moon, Plus, Search, Server, Scale, Settings, Sun, User, WifiOff, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { Activity, Bell, BookOpen, ChevronDown, Gamepad2, LayoutGrid, LifeBuoy, LogOut, Menu, Moon, Plus, Search, Server, Scale, Settings, Sun, User, WifiOff } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useGames } from '../games/GamesProvider';
 import { GameTile } from '../games/GameTile';
@@ -7,20 +7,20 @@ import { GAME_LOOK, GAME_ORDER } from '../games/look';
 import { useI18n } from '../i18n';
 import { systemApi } from '../lib/endpoints';
 import { formatBytes } from '../lib/format';
-import { Link, SCROLL_ID, parseRoute, SYSTEM_TABS, serverPath, systemPath, useRouter } from '../lib/router';
+import { Link, SCROLL_ID, parseRoute, serverPath, useRouter } from '../lib/router';
 import { leaving, useGlide } from '../lib/motion';
 import { readFlag, writeFlag } from '../lib/storage';
 import { useTheme } from '../lib/theme';
-import type { DiskInfo } from '../lib/types';
+import type { DiskInfo, ServerView } from '../lib/types';
 import { bannerKind } from '../lib/update';
 import { useVisibleInterval } from '../lib/useVisibleInterval';
-import type { ServerView } from '../lib/types';
 import { useLive } from '../live/LiveProvider';
 import { preloadOnHover, preloadServer } from '../pages/preload';
 import { BrandMark } from './Brand';
 import { Dialog } from './Dialog';
 import { Disclaimer } from './Disclaimer';
 import { IconSwap } from './motion';
+import { SearchActionDialogs, SearchActionNotice, ShellSearch, useSearchActions } from './SearchActions';
 import { StatusLed, displayState } from './status';
 import { UpdateBanner } from './UpdateBanner';
 import { ProgressBar, cx } from './ui';
@@ -68,12 +68,6 @@ function useDismiss(open: boolean, root: RefObject<HTMLElement | null>, close: (
   }, [open, root, close]);
 }
 
-function hasOpenModal(): boolean {
-  return document.querySelector('dialog[open], [aria-modal="true"]') !== null;
-}
-
-const isApplePlatform = (): boolean => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
-
 function Brand(): ReactNode {
   return (
     <Link to="/" className="flex min-h-9 shrink-0 items-center gap-2.5 rounded-md whitespace-nowrap text-ink no-underline">
@@ -116,161 +110,6 @@ function useAttention(): { items: Attention[]; servers: number } {
     }
     return { items, servers };
   }, [state.servers, state.update, state.modUpdates, statusFor, t, isOwner]);
-}
-
-interface SearchEntry {
-  key: string;
-  label: string;
-  detail: string;
-  to: string;
-}
-
-// Finds servers and pages by name. On narrow screens it covers the navbar while `open`.
-function ShellSearch({ open, onOpen, onClose }: { open: boolean; onOpen: () => void; onClose: () => void }): ReactNode {
-  const { t } = useI18n();
-  const { state } = useLive();
-  const { nameOf } = useGames();
-  const { navigate } = useRouter();
-  const [query, setQuery] = useState('');
-  const [focused, setFocused] = useState(false);
-  const [active, setActive] = useState(0);
-  const input = useRef<HTMLInputElement | null>(null);
-  const listId = useId();
-  const shortcutHint = isApplePlatform() ? t.shell.searchShortcutMac : t.shell.searchShortcut;
-
-  useEffect(() => {
-    if (open) {
-      input.current?.focus();
-      input.current?.select();
-    }
-  }, [open]);
-
-  // Ctrl+K / Cmd+K opens and focuses global search unless a modal dialog is open
-  useEffect(() => {
-    const onGlobalKey = (event: globalThis.KeyboardEvent): void => {
-      if (event.defaultPrevented) return;
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
-      if (event.key.toLowerCase() !== 'k') return;
-      if (hasOpenModal()) return;
-      event.preventDefault();
-      if (!open) onOpen();
-      input.current?.focus();
-      input.current?.select();
-    };
-    document.addEventListener('keydown', onGlobalKey);
-    return () => document.removeEventListener('keydown', onGlobalKey);
-  }, [open, onOpen]);
-
-  const { isOwner, servers: scope } = useAuth();
-  const entries = useMemo<SearchEntry[]>(() => {
-    const pages: SearchEntry[] = [
-      { key: 'overview', label: t.shell.overview, detail: '', to: '/' },
-      ...(isOwner ? [{ key: 'new', label: t.shell.newServer, detail: '', to: '/new' }] : []),
-      { key: 'games', label: t.games.nav, detail: '', to: '/games' },
-      ...(scope === null ? [{ key: 'usage', label: t.usage.nav, detail: '', to: '/usage' }] : []),
-      { key: 'system', label: isOwner ? t.shell.system : t.accounts.page.nav, detail: '', to: '/system' },
-      // the first one is the System page itself
-      ...(isOwner ? SYSTEM_TABS.slice(1).map((tab) => ({ key: `system-${tab}`, label: t.system.tabs[tab], detail: t.shell.system, to: systemPath(tab) })) : []),
-    ];
-    const servers = (state.servers ?? []).map((server) => ({ key: server.id, label: server.name, detail: nameOf(server.game), to: serverPath(server.id) }));
-    return [...servers, ...pages];
-  }, [state.servers, nameOf, t, isOwner, scope]);
-
-  const needle = query.trim().toLowerCase();
-  const results = needle === '' ? [] : entries.filter((entry) => `${entry.label} ${entry.detail}`.toLowerCase().includes(needle)).slice(0, 8);
-  const showResults = focused && needle !== '';
-  const current = Math.min(active, Math.max(0, results.length - 1));
-
-  const go = (entry: SearchEntry): void => {
-    setQuery('');
-    setActive(0);
-    onClose();
-    input.current?.blur();
-    navigate(entry.to);
-  };
-
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key === 'ArrowDown' && results.length > 0) {
-      event.preventDefault();
-      setActive((current + 1) % results.length);
-    } else if (event.key === 'ArrowUp' && results.length > 0) {
-      event.preventDefault();
-      setActive((current - 1 + results.length) % results.length);
-    } else if (event.key === 'Enter') {
-      const entry = results[current];
-      if (entry !== undefined) {
-        event.preventDefault();
-        go(entry);
-      }
-    } else if (event.key === 'Escape') {
-      if (query !== '') setQuery('');
-      else onClose();
-    }
-  };
-
-  return (
-    <div className={cx(open ? 'absolute inset-0 z-10 flex rounded-full bg-panel px-3' : 'hidden', 'items-center gap-2 md:static md:z-auto md:flex md:min-w-0 md:max-w-sm md:flex-1 md:bg-transparent md:px-0')}>
-      <div className="relative min-w-0 flex-1">
-        <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
-        <input
-          ref={input}
-          type="search"
-          role="combobox"
-          aria-label={t.shell.search}
-          aria-keyshortcuts="Control+K Meta+K"
-          aria-expanded={showResults}
-          aria-controls={listId}
-          aria-autocomplete="list"
-          aria-activedescendant={showResults && results[current] !== undefined ? `${listId}-${current}` : undefined}
-          placeholder={t.shell.searchPlaceholder}
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setActive(0);
-          }}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          onKeyDown={onKeyDown}
-          className="input py-2 pr-2.5 pl-10 lg:pr-16"
-        />
-        {query === '' ? (
-          <kbd
-            aria-hidden
-            className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 items-center rounded-sm bg-hover px-1.5 py-0.5 font-mono text-[11px] leading-none text-faint lg:inline-flex"
-          >
-            {shortcutHint}
-          </kbd>
-        ) : null}
-        {showResults ? (
-          <ul ref={leaving} id={listId} role="listbox" aria-label={t.shell.searchResults} className="menu-pop glass-float absolute inset-x-0 top-full z-40 mt-2 max-h-80 overflow-y-auto rounded-xl p-1.5">
-            {results.length === 0 ? (
-              <li className="p-2 text-sm text-faint">{t.shell.searchNoResults}</li>
-            ) : (
-              results.map((entry, index) => (
-                <li
-                  key={entry.key}
-                  id={`${listId}-${index}`}
-                  role="option"
-                  aria-selected={index === current}
-                  // keeps the focus in the field, so the list is still there when the click arrives
-                  onMouseDown={(event) => event.preventDefault()}
-                  onMouseEnter={() => setActive(index)}
-                  onClick={() => go(entry)}
-                  className={cx('flex cursor-pointer items-baseline justify-between gap-3 rounded-md p-2 text-sm', index === current ? 'bg-hover text-ink' : 'text-dim')}
-                >
-                  <span className="truncate font-medium">{entry.label}</span>
-                  {entry.detail === '' ? null : <span className="shrink-0 text-xs text-faint">{entry.detail}</span>}
-                </li>
-              ))
-            )}
-          </ul>
-        ) : null}
-      </div>
-      <button type="button" className="icon-btn md:hidden" aria-label={t.shell.closeSearch} onClick={onClose}>
-        <X aria-hidden className="size-4" />
-      </button>
-    </div>
-  );
 }
 
 function NotificationBell({ items }: { items: Attention[] }): ReactNode {
@@ -582,6 +421,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
   const { authRequired, logout, isOwner, name } = useAuth();
   const { t } = useI18n();
   const { theme, toggle: toggleTheme } = useTheme();
+  const searchActions = useSearchActions({ theme, onToggleTheme: toggleTheme });
   const attention = useAttention();
   const isDesktop = useIsDesktop();
   const [collapsed, setCollapsed] = useState(() => readFlag(KEY_COLLAPSED, false));
@@ -616,7 +456,14 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
           <Menu aria-hidden className="size-5" />
         </button>
         <Brand />
-        <ShellSearch open={searchOpen} onOpen={openSearch} onClose={closeSearch} />
+        <ShellSearch
+          open={searchOpen}
+          onOpen={openSearch}
+          onClose={closeSearch}
+          theme={theme}
+          onRun={searchActions.run}
+          onStateChanged={searchActions.announceStateChanged}
+        />
         <div className="ml-auto flex shrink-0 items-center sm:gap-2">
           <button type="button" className="icon-btn md:hidden" aria-label={t.shell.openSearch} onClick={openSearch}>
             <Search aria-hidden className="size-4" />
@@ -671,6 +518,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
         <div id={SCROLL_ID} className="app-scroll isolate flex min-w-0 flex-1 flex-col overflow-y-auto">
           <ConnectionBanner />
           {isOwner ? <UpdateBanner /> : null}
+          <SearchActionNotice controller={searchActions} />
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 lg:pb-8">{children}</main>
           {/* the sidebar carries the disclaimer; where it is not on screen, the foot of the page does */}
           {sidebarShown && isDesktop ? null : (
@@ -680,6 +528,7 @@ export function AppShell({ children }: { children: ReactNode }): ReactNode {
           )}
         </div>
       </div>
+      <SearchActionDialogs controller={searchActions} />
     </div>
   );
 }

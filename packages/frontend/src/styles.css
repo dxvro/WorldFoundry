@@ -1093,7 +1093,8 @@
     font-weight: 600;
   }
   @media (pointer: coarse) {
-    .nav-link {
+    .nav-link,
+    .search-option {
       min-height: 2.75rem;
     }
   }

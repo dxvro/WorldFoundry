@@ -32,6 +32,25 @@ export interface ActionState {
   clear: () => void;
 }
 
+export interface ServerActionResult {
+  status: RuntimeStatus;
+  warnings: ActionWarning[];
+}
+
+export async function executeServerAction(
+  serverId: string,
+  action: ServerAction,
+  awaitStatus: (serverId: string) => (status: RuntimeStatus) => void,
+): Promise<ServerActionResult> {
+  const settle = awaitStatus(serverId);
+  const result: Awaited<ReturnType<(typeof serversApi)[ServerAction]>> = await serversApi[action](serverId);
+  settle(result.status);
+  if (!('warnings' in result)) return { status: result.status, warnings: [] };
+  const refs = 'warningRefs' in result ? (result.warningRefs as Array<MessageRef | null>) : [];
+  const warnings = (result.warnings as string[]).map((text, index) => ({ text, ref: refs[index] ?? null }));
+  return { status: result.status, warnings };
+}
+
 export function useServerActions(serverId: string): ActionState {
   const { awaitStatus } = useLive();
   const [busy, setBusy] = useState<ServerAction | null>(null);
@@ -43,16 +62,9 @@ export function useServerActions(serverId: string): ActionState {
       setBusy(action);
       setError(null);
       setWarnings([]);
-      const settle = awaitStatus(serverId);
       try {
-        const result: Awaited<ReturnType<(typeof serversApi)[ServerAction]>> = await serversApi[action](serverId);
-        settle(result.status);
-        if (!('warnings' in result)) {
-          setWarnings([]);
-        } else {
-          const refs = 'warningRefs' in result ? (result.warningRefs as Array<MessageRef | null>) : [];
-          setWarnings((result.warnings as string[]).map((text, index) => ({ text, ref: refs[index] ?? null })));
-        }
+        const result = await executeServerAction(serverId, action, awaitStatus);
+        setWarnings(result.warnings);
       } catch (cause) {
         setError(cause);
       } finally {

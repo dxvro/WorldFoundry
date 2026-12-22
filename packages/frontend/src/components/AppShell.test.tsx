@@ -103,8 +103,15 @@ describe('AppShell', () => {
     await screen.findByRole('link', { name: 'Creative' });
     const search = screen.getByRole('combobox', { name: 'Search' });
     await user.type(search, 'crea');
-    const options = within(screen.getByRole('listbox', { name: 'Search results' })).getAllByRole('option');
-    expect(options.map((option) => option.textContent)).toEqual(['CreativeMinecraft: Java Edition']);
+    const listbox = screen.getByRole('listbox', { name: 'Search results' });
+    const options = within(listbox).getAllByRole('option');
+    expect(options[0]?.textContent).toBe('CreativeMinecraft: Java Edition');
+    expect(options.slice(1).map((option) => option.textContent)).toEqual([
+      'Start: Creative',
+      'Back up now: Creative',
+      'Open console: Creative',
+      'New server',
+    ]);
 
     await user.keyboard('{Enter}');
     await waitFor(() => expect(window.location.pathname).toBe('/servers/srv-2'));
