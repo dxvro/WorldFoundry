@@ -187,7 +187,7 @@ interface Placement {
 
 // BepInEx/config/...: a file that already exists there is kept (the user may have changed it), and none is ever removed
 const isConfig = (target: string): boolean => {
-  const [first, second] = target.split(path.sep);
+  const [first, second] = target.split(/[\\/]/);
   return first?.toLowerCase() === 'bepinex' && second?.toLowerCase() === 'config';
 };
 

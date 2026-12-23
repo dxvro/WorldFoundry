@@ -40,11 +40,12 @@ export function ThunderstoreTab({ server, status }: { server: ServerView; status
     setNotice(null);
     try {
       setNotice(await action());
-      list.reload();
-      results.reload();
     } catch (caught) {
       setError(caught);
     } finally {
+      // also after a failure: it can have changed the list
+      list.reload();
+      results.reload();
       setBusy(null);
     }
   };

@@ -156,10 +156,10 @@ describe('Thunderstore: what an installation leaves in the server folder', () =>
     expect(await read('BepInEx', 'Config', 'Pack.cfg')).toBe('edited');
     expect(await read('BepInEx', 'config_default.ini')).toBe('1.0.0');
 
-    // a list from before named the settings as well
+    // a list from before named the settings as well, one from Windows with its own separator
     const manifest = root('.worldfoundry-thunderstore.json');
     const list = JSON.parse(await readFile(manifest, 'utf8')) as { mods: Array<{ paths: string[] }> };
-    list.mods[0]?.paths.push(path.join('BepInEx', 'Config', 'Pack.cfg'));
+    list.mods[0]?.paths.push(path.join('BepInEx', 'Config', 'Pack.cfg'), 'BepInEx\\Config\\Pack.cfg');
     await writeFile(manifest, JSON.stringify(list));
     await service.remove('v', LOADER);
     expect(await readdir(root('BepInEx'))).not.toContain('config_default.ini');

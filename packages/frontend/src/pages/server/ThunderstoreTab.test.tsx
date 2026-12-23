@@ -91,4 +91,25 @@ describe('Thunderstore tab', () => {
     await user.click(screen.getByRole('button', { name: 'Install KindredCommands' }));
     expect(await screen.findByText('"denikson-BepInExPack_Valheim" is the BepInEx pack of another game, so this mod does not work on this server.')).toBeInTheDocument();
   });
+
+  it('shows the list of mods again after an installation failed', async () => {
+    let failed = false;
+    api = mockApi({
+      ...baseRoutes(valheimServer()),
+      'GET /api/servers/srv-1/thunderstore/mods': () => ({ body: { mods: failed ? [{ ...epicLoot, incomplete: true }] : [], bepinex: false } }),
+      'GET /api/servers/srv-1/thunderstore/search': () => ({
+        body: { hits: [{ fullName: 'RandyKnapp-EpicLoot', name: 'EpicLoot', owner: 'RandyKnapp', summary: 'Loot', icon: null, downloads: 1, serverSide: true, clientSide: true, installed: false }], total: 1, offset: 0, limit: 20 },
+      }),
+      'POST /api/servers/srv-1/thunderstore/mods': () => {
+        failed = true;
+        return { status: 422, body: { error: { code: 'THUNDERSTORE_TOO_MANY', message: 'x' } } };
+      },
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByText('No mods installed yet.')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Install EpicLoot' }));
+    expect(await screen.findByText('Not completely installed. Install it again or remove it.')).toBeInTheDocument();
+    expect(screen.getByText('The mod needs too many dependencies to install them at once.')).toBeInTheDocument();
+  });
 });
