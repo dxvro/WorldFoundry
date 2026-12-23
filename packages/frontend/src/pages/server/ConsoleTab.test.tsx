@@ -17,6 +17,9 @@ const consoleSocket = (): FakeSocket => {
   return socket;
 };
 
+// the console connects a moment after it is shown
+const consoleConnected = (): Promise<FakeSocket> => waitFor(consoleSocket);
+
 // jsdom's Blob has neither text() nor stream()
 const readBlob = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -103,6 +106,7 @@ describe('ConsoleTab copy and download', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     render(<App />);
     await screen.findByRole('log', { name: /Console of/ });
+    await consoleConnected();
 
     expect(screen.getByRole('button', { name: 'Copy' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
@@ -153,6 +157,7 @@ describe('ConsoleTab copy and download', () => {
     const user = userEvent.setup();
     const { unmount } = render(<App />);
     await screen.findByRole('log', { name: /Console of/ });
+    await consoleConnected();
 
     act(() => {
       const sock = consoleSocket();
