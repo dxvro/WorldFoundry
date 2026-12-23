@@ -26,6 +26,8 @@ describe('the table of games', () => {
     expect(describeServer(server('sevendays', 26900, { world: 'RWG' }))).toEqual([['World RWG'], 'Ports 26900 to 26902']);
     expect(describeServer(server('palworld', 8211, { queryPort: 27015 }))).toEqual([[], 'Port 8211 (UDP), query 27015']);
     expect(describeServer(server('terraria', 7777, { world: 'Corruption' }))).toEqual([['World Corruption'], 'Port 7777']);
+    expect(describeServer(server('terraria', 7777, { world: 'Corruption', program: 'vanilla' }))[0]).toEqual(['World Corruption']);
+    expect(describeServer(server('terraria', 7777, { world: 'Corruption', program: 'tmodloader' }))[0]).toEqual(['World Corruption', 'tModLoader']);
     expect(describeServer(server('vrising', 9876, { saveName: 'world1', queryPort: 9877 }))).toEqual([['World world1'], 'Port 9876 (UDP), query 9877']);
   });
 

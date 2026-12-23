@@ -92,7 +92,7 @@ import { OffsiteService, type OffsiteOptions } from './backups/offsite.js';
 import { UserStore } from './auth/users.js';
 import { SevenDaysAdapter, type Telnet } from './games/sevendays/adapter.js';
 import { PalworldAdapter, type PalRest } from './games/palworld/adapter.js';
-import { TerrariaAdapter } from './games/terraria/adapter.js';
+import { TerrariaAdapter, type TerrariaAdapterOptions } from './games/terraria/adapter.js';
 
 export interface ServiceOptions {
   db: Db;
@@ -122,6 +122,8 @@ export interface ServiceOptions {
   notifyFetch?: typeof fetch;
   // a fake Discord for the bot (tests)
   discord?: Pick<DiscordBotOptions, 'fetch' | 'connect' | 'timings' | 'now' | 'random'>;
+  // the processor and the ICU folders tModLoader is checked against (tests)
+  terrariaHost?: Pick<TerrariaAdapterOptions, 'arch' | 'icuDirs'>;
   readinessIntervalMs?: number;
   logger?: Logger;
   // tests: replaces the process manager as the "is the server running" guard of the mod and config services
@@ -329,7 +331,7 @@ export function createServices(options: ServiceOptions): Services {
   const valheim = new ValheimAdapter({ steam, ...plat, ...(options.valheimPlayers === undefined ? {} : { playerCount: options.valheimPlayers }) });
   const sevendays = new SevenDaysAdapter({ steam, ...plat, ...(options.telnet === undefined ? {} : { telnet: options.telnet }) });
   const palworld = new PalworldAdapter({ steam, ...plat, ...(options.palRest === undefined ? {} : { rest: options.palRest }) });
-  const terraria = new TerrariaAdapter({ tmpDir: path.join(config.dataDir, 'tmp', 'terraria'), ...plat, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) });
+  const terraria = new TerrariaAdapter({ tmpDir: path.join(config.dataDir, 'tmp', 'terraria'), ...plat, ...options.terrariaHost, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) });
   const vrising = new VRisingAdapter({
     steam,
     protonRoot: path.join(config.dataDir, 'runtimes', 'proton'),

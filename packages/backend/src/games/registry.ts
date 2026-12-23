@@ -216,7 +216,7 @@ export const GAMES: readonly GameDefinition[] = [
   {
     id: 'terraria',
     name: 'Terraria',
-    summary: '2D sandbox of digging, building and boss fights, with the dedicated server from terraria.org.',
+    summary: '2D sandbox of digging, building and boss fights, with the dedicated server from terraria.org or tModLoader.',
     diskGb: 1,
     ramGb: 2,
     hasHeapLimit: false,
@@ -236,7 +236,7 @@ export const GAMES: readonly GameDefinition[] = [
         url: 'https://www.tmodloader.net',
         requiresKey: false,
         inProgress: true,
-        note: 'In progress. The official server runs without mods; modded servers need tModLoader, which WorldFoundry does not set up yet.',
+        note: 'In progress. WorldFoundry installs and runs tModLoader as the server program; choosing mods from the Steam Workshop is not possible yet. tModLoader is an independent open-source project.',
       },
     ],
   },

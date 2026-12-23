@@ -70,6 +70,12 @@ export const errors = {
           ? 'The webhook timed out.'
           : 'The webhook address could not be reached.',
     PROTON_VULKAN_MISSING: 'Proton needs the Vulkan loader (libvulkan.so.1). On Debian or Ubuntu install it with: sudo apt install libvulkan1',
+    TMODLOADER_PLATFORM_UNSUPPORTED: 'WorldFoundry can run tModLoader only on 64-bit Windows and Linux computers with an Intel or AMD processor (x64).',
+    TMODLOADER_ICU_MISSING: 'tModLoader needs the system library ICU (libicu). On Debian or Ubuntu install it with: sudo apt install libicu-dev',
+    TERRARIA_OTHER_PROGRAM: (p: Details) =>
+      text(p.found) === undefined || text(p.current) === undefined
+        ? 'These worlds belong to the other server program of Terraria. Choose it in the settings of the server first.'
+        : `These worlds belong to the server program ${p.found}, but this server runs ${p.current}. Choose ${p.found} in the settings of the server first.`,
     PROTON_STEAMCLIENT_MISSING: 'The server needs steamclient.so from SteamCMD. Please start the installation again.',
     PROTON_PREFIX_FAILED: 'Wine could not prepare the Windows environment of the server. Please try the start again.',
     BATTLEYE_WINDOWS_ONLY: 'BattlEye works only when WorldFoundry runs on Windows.',

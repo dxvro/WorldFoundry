@@ -21,6 +21,10 @@ export const messages: MessageTexts = {
   SERVER_KILLING: 'Killing the server immediately ...',
   SERVER_STOPPING_APP_SHUTDOWN: 'The application is shutting down, stopping the server ...',
   SERVER_STARTING: (p) => `Starting the server (Java ${p.major}, port ${p.port}) ...`,
+  TMODLOADER_MOD_DISABLED: (p) =>
+    `Warning: tModLoader could not load ${p.mod} and has switched it off. The server starts without this mod; the lines before this one and server.log (Console > Log files) say why.`,
+  TERRARIA_WORLD_NOT_OPENED:
+    'Warning: the server could not open its world and waits in its menu. The world is damaged, or it comes from a newer Terraria than this server program has (tModLoader has an older one). The world was not changed. Stop the server and choose another world in its settings.',
   START_NOTE: (p) => `Note: ${p.note}`,
   START_FAILED_REASON: (p) => `The server could not be started: ${p.reason}`,
   JAVA_AUTO_INSTALL_NOTICE: (p) =>

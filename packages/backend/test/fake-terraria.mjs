@@ -1,6 +1,6 @@
-// Stand-in for TerrariaServer: reads -config, prints the ready line, a join and a leave, and saves on "exit".
+// Stand-in for TerrariaServer and, with -tmlsavedirectory, for tModLoader (started by a fake .NET with tModLoader.dll first): reads -config, prints the ready line, a join and a leave, and saves on "exit".
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 
@@ -8,6 +8,17 @@ const args = process.argv.slice(2);
 writeFileSync('fake-terraria-args.json', JSON.stringify(args));
 const config = Object.fromEntries(readFileSync(args[args.indexOf('-config') + 1], 'utf8').split('\n').filter((line) => line.includes('=')).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
 writeFileSync('fake-terraria-config.json', JSON.stringify(config));
+const saveDirectory = args.includes('-tmlsavedirectory') ? args[args.indexOf('-tmlsavedirectory') + 1] : null;
+if (saveDirectory !== null) {
+  writeFileSync('fake-terraria-env.json', JSON.stringify({ DOTNET_ROOT: process.env.DOTNET_ROOT, helpers: process.env.MONOMOD_HelperDropPath }));
+  // it finds its libraries only from its own folder
+  if (!existsSync('tModLoader.dll') || !existsSync(saveDirectory) || !existsSync(process.env.MONOMOD_HelperDropPath)) process.exit(134);
+  if (existsSync(path.join(saveDirectory, 'broken-mod'))) {
+    console.log('Missing mod: SerousCommonLib required by MagicStorage');
+    console.log('An error occurred while loading MagicStorage v0.7.0.11');
+  }
+  if (!existsSync(config.world)) for (let step = 0; step < 3000; step++) console.log(`${(step / 30).toFixed(1)}% - Generating hills - ${((step % 1000) / 10).toFixed(1)}%`);
+}
 console.log('Terraria Server v1.4.5.8');
 setTimeout(() => {
   console.log('Server started');
@@ -47,7 +58,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   }
   if (line.trim() === 'exit') {
     mkdirSync(path.dirname(config.world), { recursive: true });
-    writeFileSync(config.world, 'world');
+    writeFileSync(config.world, saveDirectory === null ? 'world' : 'modded world');
+    if (saveDirectory !== null) writeFileSync(config.world.replace(/\.wld$/, '.twld'), 'mod data');
     console.log('Saving world data: 100%');
     process.exit(0);
   }

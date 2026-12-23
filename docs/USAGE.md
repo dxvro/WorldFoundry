@@ -50,6 +50,20 @@ For ARK: Survival Ascended, the game settings (Configuration) have a switch for 
 
 Valheim and V Rising have a Mods tab for Thunderstore: search, install with all dependencies and the BepInEx mod loader, and remove, while the server is stopped. Settings of mods in `server/BepInEx/config` stay on install, update and removal, and the log of BepInEx is among the log files of the server. For Valheim, players need the same mods. Most V Rising mods run on the server only; players need just the ones marked "Players". On the first start with mods, and the first one after a game update, BepInEx prepares V Rising for them: this takes several minutes, needs an internet connection (`unity.bepinex.dev`), and uses much CPU and memory. The server stays on "starting" meanwhile and is not stopped.
 
+Terraria has two server programs, chosen in the create wizard or later, while the server is stopped, in the game settings (Configuration):
+
+- **Terraria (official server)**, the default, from terraria.org.
+- **tModLoader**, for mods, from its releases on GitHub. WorldFoundry installs and runs it; the choice of mods from the Steam Workshop is still in progress. It runs on x64 Windows and Linux only. On Linux it needs the library ICU (`sudo apt install libicu-dev` on Debian or Ubuntu).
+
+What to know about tModLoader:
+
+- Every player needs tModLoader too. It is free on Steam for owners of Terraria.
+- It has an older version of Terraria than the official server, so it cannot open the worlds of that one. Each program therefore has worlds of its own: `worlds` and `worlds-tmodloader`. A change of the program never touches those of the other. Backups, exports and the reset cover the worlds of the chosen program; to restore a backup of the other one, change the program first.
+- After a change the server has to be installed again before it starts. Until that has worked the old program stays, and you can go back to it without an installation.
+- It needs .NET 8, which Microsoft has not supported since 2026-11-10: there are no security updates for it any more. WorldFoundry installs the last version from Microsoft into the program folder of the server (`server/dotnet`), only for this server. [Isolating the game servers](CONFIGURATION.md#isolating-game-servers) limits what a mod or a flaw can reach.
+- If a mod fails to load, tModLoader switches it off and starts without it. The console then shows a warning; the reason is in `server.log` (Console > Log files).
+- Settings, mods and tModLoader's own copies of the worlds are in `tmodloader`. The settings of mods are not part of a backup yet.
+
 SteamCMD is downloaded from Valve on first use and always logs in anonymously. On 64-bit Linux it needs 32-bit libraries (`sudo apt install lib32gcc-s1` on Debian or Ubuntu). The sections below describe Minecraft in detail.
 
 ## Creating, installing and starting servers
@@ -68,7 +82,7 @@ When a game gets a patch, players update through Steam and can often no longer j
 - Worlds, settings files, ports, passwords and mods stay. They lie outside the program folder `server/` or under names that Steam does not know; SteamCMD only replaces files of the game itself. A file of the game that you changed by hand (for example a start script in `server/`) is replaced. Settings files the interface offers are compared after the update and written back if anything changed them.
 - If the backup fails, the update does not start. If the update fails before it changed the program (Steam not reachable, for instance), the server can still be started; if it stopped halfway, **Start the installation again** repairs the installation in the same folder.
 - Mods and mod frameworks (BepInEx, SML, ArkApi) stay installed, but may need a version for the new game build.
-- The page shows the installed Steam build and when it was updated. WorldFoundry does not ask Steam for news in the background; an update without anything new only checks the files. For Terraria, **Check for an update** compares with terraria.org.
+- The page shows the installed Steam build and when it was updated. WorldFoundry does not ask Steam for news in the background; an update without anything new only checks the files. For Terraria, **Check for an update** compares with terraria.org, or with the releases on GitHub for tModLoader.
 
 ### Cloning a server
 
@@ -89,7 +103,7 @@ Backups > **Reset world** removes the world of a stopped server, and the game cr
 - Project Zomboid: the accounts of the players, the whitelist, admin rights and bans lie in the player database and go with the world. The administrator is created again. The server also gets a new `ResetID` and `ServerPlayerID`, so the game clients do not take the new world for the old one.
 - Satisfactory: the server stays claimed, but create a new game in the Server Manager. On Windows this is not available, because all Satisfactory servers of one account share the folder with the save games.
 - Palworld: the new world keeps the id of the old one, so backups of both can be restored. The players therefore still see the parts of the map they explored before.
-- Valheim and Terraria: the characters lie on the computers of the players and stay.
+- Valheim and Terraria: the characters lie on the computers of the players and stay. The copies of worlds that tModLoader makes itself (`tmodloader/Worlds/Backups`) stay as well.
 - A world behind a link to another folder is not reset, also when the server folder itself is the link.
 
 ### Supported loaders

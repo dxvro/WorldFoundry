@@ -292,6 +292,7 @@ export class ServerService {
           .set({
             ...(patch.gameSettings === undefined ? {} : { gameSettings: patch.gameSettings }),
             ...(patch.port === undefined ? {} : { port: patch.port }),
+            ...(patch.installState === undefined ? {} : { installState: patch.installState, installError: null, installErrorRef: null }),
             ...(clearIdleStop ? { idleStopMinutes: null } : {}),
             updatedAt: new Date(),
           })

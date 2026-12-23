@@ -56,7 +56,7 @@ Palworld is a trademark of Pocketpair, Inc. The dedicated server is downloaded w
 
 **Not an official Terraria product. Not approved by or associated with Re-Logic.**
 
-Terraria is a trademark of Re-Logic. The dedicated server is downloaded from terraria.org on your machine.
+Terraria is a trademark of Re-Logic. The dedicated server is downloaded from terraria.org on your machine. A server can run tModLoader instead, an independent open-source project (<https://github.com/tModLoader/tModLoader>) that is not affiliated with WorldFoundry and does not endorse it. It is downloaded from its GitHub releases, and the .NET runtime it needs from Microsoft (<https://dotnet.microsoft.com>). .NET is a trademark of Microsoft, which is not affiliated with WorldFoundry either.
 
 ## V Rising
 

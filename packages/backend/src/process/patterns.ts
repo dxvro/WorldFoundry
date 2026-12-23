@@ -1,3 +1,4 @@
+import type { Msg } from '../messages.js';
 import { stripColors } from './lines.js';
 
 // Server log lines look like
@@ -22,7 +23,14 @@ const DONE = new RegExp(String.raw`^${PREFIX}Done \(\d+(?:[.,]\d+)?s\)! For help
 const JOINED = new RegExp(String.raw`^${PREFIX}${SYSTEM}(${NAME}) joined the game$`);
 const LEFT = new RegExp(String.raw`^${PREFIX}${SYSTEM}(${NAME}) left the game$`);
 
-export type LineEvent = { type: 'done' } | { type: 'join'; name: string } | { type: 'leave'; name: string };
+export type LineEvent =
+  | { type: 'done' }
+  | { type: 'join'; name: string }
+  | { type: 'leave'; name: string }
+  // one of very many lines that only say how far a task is: not shown, it would push everything else out of the console
+  | { type: 'progress' }
+  // the line is explained in the console
+  | { type: 'warning'; text: Msg };
 
 export function classifyLine(line: string): LineEvent | null {
   if (line.length > 400) return null;

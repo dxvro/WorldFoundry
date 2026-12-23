@@ -17,6 +17,7 @@ A Linux machine or VM with enough room for the games under test. Rough sizes (se
 | 7 Days to Die | 15 GB | 8–12 GB | SteamCMD |
 | Palworld | 5 GB | 8–16 GB | SteamCMD |
 | Terraria | 0.1 GB | 1–2 GB | download from terraria.org |
+| Terraria with tModLoader | 0.3 GB | 2–4 GB | download from GitHub and Microsoft; Linux needs libicu |
 | V Rising | 3 GB | 4–8 GB | Windows server through Proton |
 
 Run the big games one after another, not side by side. `scripts/deploy-vm.sh` installs the current build on a VM over SSH.
@@ -40,6 +41,13 @@ Tick each step, and note the WorldFoundry version and the game build.
 13. **Reboot:** with autostart on, reboot the machine. The server is online again afterwards.
 14. **Resources:** note memory and CPU while one player is online (usage page) and the size of one backup.
 
+For Terraria, run the list once with each server program, and in between:
+
+- Switch the installed vanilla server to tModLoader and back. It does not start before the new installation, and each program finds its own world as it was left.
+- With tModLoader, join with a tModLoader client of the same version. Check it with isolated servers switched on as well.
+- Put a mod with a missing dependency into `tmodloader/Mods` and its name into `enabled.json`: the console warns that the mod was switched off.
+- Once on Windows: install, start, stop and update tModLoader.
+
 Anything that fails goes into the issue tracker with the console lines and the install log.
 
 ## Results
@@ -55,4 +63,5 @@ Anything that fails goes into the issue tracker with the console lines and the i
 | 7 Days to Die | | | |
 | Palworld | | | |
 | Terraria | | | |
+| Terraria with tModLoader | | | |
 | V Rising | | | |

@@ -60,6 +60,7 @@ The computer needs HTTPS access to these hosts, depending on what you use:
 - **Java download:** `api.adoptium.net`, `github.com`, `release-assets.githubusercontent.com`
 - **Minecraft and loader downloads:** `piston-data.mojang.com`, `launcher.mojang.com`, `meta.fabricmc.net`, `fill-data.papermc.io`, `maven.neoforged.net`, `maven.minecraftforge.net`
 - **Mods:** `cdn.modrinth.com` and the Modrinth API
+- **Terraria:** `terraria.org`; with tModLoader `api.github.com`, `github.com`, `release-assets.githubusercontent.com` and `builds.dotnet.microsoft.com`
 - **Update check (optional):** `api.github.com`, `github.com` and the GitHub download hosts
 
 ### 1.4 Browser

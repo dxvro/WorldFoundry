@@ -181,7 +181,7 @@ export const GAME_UI: Record<GameId, GameUi> = {
   terraria: {
     tabs: { overview, console, players, backups, config: hostedConfig('terraria'), files },
     Wizard: hostedWizard('terraria'),
-    facts: worldFact('world'),
+    facts: (server, t) => [...worldFact('world')(server, t), ...(setting(server, 'program') === 'tmodloader' ? [t.hosted.options.terrariaProgram['tmodloader'] ?? 'tModLoader'] : [])],
     ports: portOf,
     worldFiles: '.wld,.zip,.tar.gz,.tgz',
   },

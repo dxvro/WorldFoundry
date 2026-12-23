@@ -13,7 +13,7 @@ export interface HostedField {
   kind: 'text' | 'password' | 'number' | 'select' | 'toggle';
   // select: the values in order; the labels come from hosted.options[optionsKey]
   options?: readonly (string | number)[];
-  optionsKey?: 'size' | 'difficulty' | 'sevendaysWorld' | 'worldSize' | 'asaMap' | 'vrisingMode' | 'vrisingDifficulty';
+  optionsKey?: 'size' | 'difficulty' | 'sevendaysWorld' | 'worldSize' | 'asaMap' | 'vrisingMode' | 'vrisingDifficulty' | 'terrariaProgram';
   min?: number;
   max?: number;
   default: FieldValue;
@@ -52,6 +52,7 @@ export const HOSTED_FIELDS: Record<HostedGame, readonly HostedField[]> = {
   ],
   palworld: [players(16, 32), password(), { key: 'public', kind: 'toggle', default: false, create: true, edit: true }],
   terraria: [
+    { key: 'program', kind: 'select', options: ['vanilla', 'tmodloader'], optionsKey: 'terrariaProgram', default: 'vanilla', create: true, edit: true },
     { key: 'world', kind: 'text', default: 'World', create: true, edit: true },
     { key: 'size', kind: 'select', options: [1, 2, 3], optionsKey: 'size', default: 2, create: true, edit: true },
     { key: 'difficulty', kind: 'select', options: [0, 1, 2, 3], optionsKey: 'difficulty', default: 0, create: true, edit: true },

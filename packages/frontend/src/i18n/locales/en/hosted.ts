@@ -33,6 +33,7 @@ export const hosted = {
   creating: 'Creating …',
   save: 'Save settings',
   saved: 'Saved. The change applies on the next start.',
+  savedInstall: 'Saved. The server program has changed: start the installation at the top of this page, then the server can start again.',
   stopToEdit: 'Stop the server to change these settings.',
   settingsTitle: 'Game settings',
   settingsIntro: 'Set when the server was created; the change applies on the next start. Everything else is in the settings files.',
@@ -115,9 +116,13 @@ export const hosted = {
   terraria: {
     title: 'New Terraria server',
     documentTitle: 'New Terraria server · WorldFoundry',
-    intro: 'WorldFoundry downloads the newest dedicated server from terraria.org. The world is created on the first start.',
+    intro: 'WorldFoundry downloads the newest dedicated server from terraria.org, or tModLoader from GitHub (with the .NET runtime from Microsoft). The world is created on the first start.',
     fields: {
       name,
+      program: {
+        label: 'Server program',
+        hint: 'tModLoader can run mods; installing them in WorldFoundry is still in progress. Players need tModLoader too (free on Steam for owners of Terraria). It has an older Terraria, so each program keeps worlds of its own. After a change the server has to be installed again.',
+      },
       world: { label: 'World name', hint: 'An existing world of this name is loaded, otherwise a new one is created.' },
       size: { label: 'World size', hint: 'Only for a new world.' },
       difficulty: { label: 'Difficulty', hint: 'Only for a new world.' },
@@ -143,6 +148,7 @@ export const hosted = {
   options: {
     size: { 1: 'Small', 2: 'Medium', 3: 'Large' } as Record<number, string>,
     difficulty: { 0: 'Classic', 1: 'Expert', 2: 'Master', 3: 'Journey' } as Record<number, string>,
+    terrariaProgram: { vanilla: 'Terraria (official server)', tmodloader: 'tModLoader' } as Record<string, string>,
     sevendaysWorld: { Navezgane: 'Navezgane (hand-made map)', RWG: 'Random world (RWG)' } as Record<string, string>,
     worldSize: { 6144: '6 km', 8192: '8 km', 10240: '10 km' } as Record<number, string>,
     vrisingMode: { StandardPvP: 'PvP (standard)', StandardPvE: 'PvE (standard)', custom: 'Custom (ServerGameSettings.json)' } as Record<string, string>,

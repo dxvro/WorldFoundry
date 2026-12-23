@@ -25,7 +25,7 @@ export function HostedSettingsTab({ server, status, game }: { server: ServerView
   const [values, setValues] = useState<Record<string, FieldValue>>(() => Object.fromEntries(fields.map((field) => [field.key, (current[field.key] as FieldValue | undefined) ?? field.default])));
   const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<'start' | 'install' | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [autoStart, setAutoStart] = useState(server.autoStart);
   const system = useQuery((signal) => systemApi.system(false, signal), [], fields.some((field) => field.windowsOnly));
@@ -38,14 +38,14 @@ export function HostedSettingsTab({ server, status, game }: { server: ServerView
 
   const save = async (): Promise<void> => {
     setBusy(true);
-    setSaved(false);
+    setSaved(null);
     setError(null);
     try {
       const changed = Object.fromEntries(fields.filter((field) => noteOf(field) === '' && values[field.key] !== (current[field.key] ?? field.default)).map((field) => [field.key, values[field.key]]));
-      if (Object.keys(changed).length > 0) await serversApi.updateGameSettings(server.id, changed);
+      const after = Object.keys(changed).length > 0 ? await serversApi.updateGameSettings(server.id, changed) : server;
       if (autoStart !== server.autoStart) await serversApi.update(server.id, { autoStart });
       await refresh();
-      setSaved(true);
+      setSaved(server.installState === 'installed' && after.installState === 'pending' ? 'install' : 'start');
     } catch (cause) {
       setError(cause);
     } finally {
@@ -77,7 +77,7 @@ export function HostedSettingsTab({ server, status, game }: { server: ServerView
           )}
           <Toggle checked={autoStart} onChange={setAutoStart} label={t.ark.settings.autostart} description={t.ark.settings.autostartHint} />
           {error === null ? null : <ErrorNotice error={error} />}
-          {saved ? <Notice tone="success">{t.hosted.saved}</Notice> : null}
+          {saved === null ? null : <Notice tone="success">{saved === 'install' ? t.hosted.savedInstall : t.hosted.saved}</Notice>}
           <Button variant="primary" icon={Save} loading={busy} disabled={!stopped} onClick={() => void save()}>
             {t.hosted.save}
           </Button>

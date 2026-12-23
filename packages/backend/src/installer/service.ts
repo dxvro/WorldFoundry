@@ -186,7 +186,7 @@ export class InstallService {
     const support = this.options.games.forServer(server).programUpdate;
     if (support === undefined) return { supported: false, version: null, updatedAt: null, canCheck: false, latest: null };
     const installed = await support.installed(server, this.serverDir(serverId));
-    const latest = check && support.latest !== undefined ? await support.latest(AbortSignal.any([this.abort.signal, AbortSignal.timeout(CHECK_TIMEOUT_MS)])) : null;
+    const latest = check && support.latest !== undefined ? await support.latest(AbortSignal.any([this.abort.signal, AbortSignal.timeout(CHECK_TIMEOUT_MS)]), server) : null;
     return { supported: true, version: installed.version, updatedAt: installed.updatedAt?.toISOString() ?? null, canCheck: support.latest !== undefined, latest };
   }
 
@@ -270,7 +270,7 @@ export class InstallService {
       await this.restoreFiles(files, serverId, log);
       // With a complete program the server stays installed and can be started; the error is shown next to the update.
       // Otherwise the state is "failed", and the normal "try again" runs the installation over the same folder.
-      const usable = server.installState === 'installed' && (untouched || (await support.usable(dir).catch(() => false)));
+      const usable = server.installState === 'installed' && (untouched || (await support.usable(dir, server).catch(() => false)));
       await this.setState(serverId, usable ? 'installed' : server.installState === 'installed' ? 'failed' : server.installState, failure).catch((stateError: unknown) =>
         this.logger.error({ err: stateError, serverId }, 'The failure status could not be saved'),
       );

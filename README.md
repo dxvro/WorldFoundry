@@ -18,7 +18,7 @@ WorldFoundry runs dedicated game servers on one of your own computers and is ope
 | Valheim | New: install, start, clean stop (SIGINT), world, password and visibility as settings, admin lists, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Thunderstore: mods with dependencies and the BepInEx loader |
 | 7 Days to Die | New: install, telnet console, players with kick/ban, clean stop, serverconfig.xml, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Own mods (Mods folder) |
 | Palworld | New: install, REST API for readiness, players, kick/ban and clean stop, PalWorldSettings.ini, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Own mods (.pak) |
-| Terraria | New: install, console, players, clean stop with exit, serverconfig.txt, backups (also while running). Not yet tested against a real server | Download from terraria.org | In progress (tModLoader) |
+| Terraria | New: install, console, players, clean stop with exit, serverconfig.txt, backups (also while running), tModLoader as the server program. Not yet tested against a real server | Download from terraria.org; tModLoader from GitHub, its .NET runtime from Microsoft | In progress (tModLoader runs, mods from the Steam Workshop follow) |
 | V Rising | New: install (Windows files; on Linux through GE-Proton), RCON console, game mode, difficulty, password and visibility as settings, admin and ban lists, save import, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Thunderstore: mods with dependencies and the BepInEx loader |
 
 - **Minecraft:** NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
@@ -30,7 +30,7 @@ WorldFoundry runs dedicated game servers on one of your own computers and is ope
 - **7 Days to Die:** Not an official 7 Days to Die product. Not approved by or associated with The Fun Pimps.
 - **Palworld:** Not an official Palworld product. Not approved by or associated with Pocketpair.
 - **V Rising:** Not an official V Rising product. Not approved by or associated with Stunlock Studios.
-- **Terraria:** Not an official Terraria product. Not approved by or associated with Re-Logic.
+- **Terraria:** Not an official Terraria product. Not approved by or associated with Re-Logic. tModLoader is an independent open-source project and not affiliated with WorldFoundry.
 
 WorldFoundry ships no game files, logos or artwork. Every server is downloaded on your machine at installation, and you accept the license of each game yourself. WorldFoundry never accepts one for you.
 

@@ -43,6 +43,10 @@ const TEMPLATES = {
   SERVER_STOPPING_APP_SHUTDOWN: () => 'The application is shutting down, stopping the server ...',
   SERVER_STARTING: (p: { major: number; port: number }) => `Starting the server (Java ${p.major}, port ${p.port}) ...`,
   SERVER_STARTING_GAME: (p: { game: string; port: number }) => `Starting the ${p.game} server (port ${p.port}) ...`,
+  TMODLOADER_MOD_DISABLED: (p: { mod: string }) =>
+    `Warning: tModLoader could not load ${p.mod} and has switched it off. The server starts without this mod; the lines before this one and server.log (Console > Log files) say why.`,
+  TERRARIA_WORLD_NOT_OPENED: () =>
+    'Warning: the server could not open its world and waits in its menu. The world is damaged, or it comes from a newer Terraria than this server program has (tModLoader has an older one). The world was not changed. Stop the server and choose another world in its settings.',
   START_NOTE: (p: { note: Msg }) => `Note: ${p.note.text}`,
   START_FAILED_REASON: (p: { reason: Msg }) => `The server could not be started: ${p.reason.text}`,
   JAVA_AUTO_INSTALL_NOTICE: (p: { major: number }) =>

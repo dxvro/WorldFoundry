@@ -79,6 +79,7 @@ export class BackupRestorer {
         // rawBytes counts file bytes only; backups with many long or non-ASCII paths can exceed the 1 MiB headroom in PAX headers
         await extractTarGz(archive, staging, { maxBytes: row.rawBytes + MIB, maxEntries: MAX_ENTRIES, countMetadata: false, checkpoint: () => jobs.assertNotStopping() });
         const manifest = await readManifest(staging, layout);
+        layout.assertUsable?.(manifest.levelName);
 
         // the safety copy of what is about to be replaced; a failure here stops the restore
         const currentLevel = layout.levelName;

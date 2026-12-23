@@ -312,6 +312,7 @@ export class CloneService {
     const adapter = this.options.games.forServer(server);
     const logs = adapter.logSources?.(server, dir) ?? [];
     const { leaveOut, keep } = world ? { leaveOut: [], keep: [] } : await worldPaths(adapter, server, dir);
+    if (!world) leaveOut.push(...(adapter.unusedWorlds?.(server, dir) ?? []));
     return {
       wanted: (abs, entry) => {
         const name = entry.name;

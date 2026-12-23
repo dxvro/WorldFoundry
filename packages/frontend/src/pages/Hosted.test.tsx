@@ -64,6 +64,41 @@ describe('the newer games', () => {
     expect(await screen.findByText('Saved. The change applies on the next start.')).toBeInTheDocument();
   });
 
+  describe('the server program of Terraria', () => {
+    // from before there was a choice, so without the field
+    const terraria = (overrides: Record<string, unknown> = {}): Record<string, unknown> =>
+      serverFixture({ game: 'terraria', loader: 'vanilla', mcVersion: '', loaderVersion: null, port: 7777, gameSettings: JSON.stringify({ world: 'World', size: 2, difficulty: 0, maxPlayers: 8, password: '', version: '1458' }), status: offline, ...overrides });
+
+    it('is vanilla in the create wizard unless tModLoader is chosen', async () => {
+      api = mockApi({ ...baseRoutes(terraria()), 'POST /api/servers': () => ({ status: 201, body: { server: terraria({ installState: 'installing' }) } }), 'GET /api/servers/srv-1/install-log': () => ({ body: { lines: [], totalLines: 0, truncated: false } }) });
+      window.history.replaceState(null, '', '/new/terraria');
+      const user = userEvent.setup();
+      render(<App />);
+      const program = await screen.findByLabelText('Server program');
+      expect(program).toHaveValue('vanilla');
+      expect(screen.getByText(/Players need tModLoader too/)).toBeInTheDocument();
+      await user.type(screen.getByLabelText('Server name'), 'Land');
+      await user.selectOptions(program, 'tModLoader');
+      const consent = screen.queryByRole('checkbox');
+      if (consent !== null) await user.click(consent);
+      await user.click(screen.getByRole('button', { name: 'Create server' }));
+      await waitFor(() => expect(api.callsTo('POST /api/servers')[0]?.body).toMatchObject({ game: 'terraria', name: 'Land', program: 'tmodloader' }));
+    });
+
+    it('says that the server has to be installed again after a change', async () => {
+      api = mockApi({ ...baseRoutes(terraria()), 'PATCH /api/servers/srv-1/game-settings': () => ({ body: { server: terraria({ installState: 'pending' }) } }) });
+      window.history.replaceState(null, '', '/servers/srv-1/config');
+      const user = userEvent.setup();
+      render(<App />);
+      const program = await screen.findByLabelText('Server program');
+      expect(program).toHaveValue('vanilla');
+      await user.selectOptions(program, 'tModLoader');
+      await user.click(screen.getByRole('button', { name: 'Save settings' }));
+      expect(await screen.findByText(/start the installation at the top of this page/)).toBeInTheDocument();
+      expect(api.callsTo('PATCH /api/servers/srv-1/game-settings')[0]?.body).toEqual({ program: 'tmodloader' });
+    });
+  });
+
   it('saves planned restart times with the warning lead and switches them off again', async () => {
     const planned = { times: ['04:00', '16:00'], timeZone: 'UTC', warnMinutes: 10 };
     api = mockApi({

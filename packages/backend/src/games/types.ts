@@ -167,9 +167,9 @@ export interface ProgramUpdateSupport {
   // what is installed, for display; null when it cannot be told
   installed(server: Server, dir: string): Promise<{ version: string | null; updatedAt: Date | null }>;
   // after a failed update: whether the program of one version is complete, so the server can still be started
-  usable(dir: string): Promise<boolean>;
+  usable(dir: string, server: Server): Promise<boolean>;
   // the newest version the publisher offers; absent when asking is not cheap (Steam)
-  latest?(signal: AbortSignal): Promise<string>;
+  latest?(signal: AbortSignal, server: Server): Promise<string>;
 }
 
 export interface GameAdapter {
@@ -219,6 +219,9 @@ export interface GameAdapter {
   // What a copy without the world leaves out and a reset of the world removes, and the files or folders inside it that
   // stay anyway, as absolute paths (games/world-paths.ts). Absent: the worlds of the backup layout
   withoutWorld?(server: Server, dir: string): { leaveOut: string[]; keep: string[] };
+  // Worlds the server has but does not play at the moment (Terraria: those of the other server program). Backups and a
+  // reset leave them alone; a copy without the world leaves them out.
+  unusedWorlds?(server: Server, dir: string): string[];
   // After the files of a copied server are in place: what depends on its ports or must be its own
   afterClone?(clone: Server, dir: string, source: { server: Server; dir: string }): Promise<void>;
   // After the world of a server was removed: what else the new one needs, so the game clients do not take it for the old
@@ -228,7 +231,8 @@ export interface GameAdapter {
   // Mods the user uploads as files (games/custom-mods.ts); absent: the game takes none
   readonly customMods?: CustomModSupport;
   // Game settings that can change after creation (world, password, player limit …), checked and merged by the
-  // adapter; the core saves the result while the server is stopped. Absent: settings only change in the config files.
+  // adapter; the core saves the result while the server is stopped. An installState of 'pending' among the columns means
+  // that the server has to be installed again before its next start. Absent: settings only change in the config files.
   applySettings?(server: Server, input: unknown, others: Server[]): Promise<Partial<Server>>;
 
   // For games that read no console input (ARK: RCON): sends one command and returns the answer as lines

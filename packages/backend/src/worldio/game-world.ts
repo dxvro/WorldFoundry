@@ -251,6 +251,7 @@ export class GameWorldService {
     }
     const described = await this.readDescription(root, ctx);
     if (described === null) return support.native(staged, out, ctx);
+    ctx.layout.assertUsable?.(described.levelName);
 
     const allowedWorlds = new Set(ctx.layout.worlds(described.levelName));
     const allowedConfig = new Set([...ctx.layout.configFiles, ...ctx.layout.configDirs]);

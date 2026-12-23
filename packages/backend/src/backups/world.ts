@@ -140,6 +140,9 @@ export interface BackupLayout {
   // the backup (the core stops it, backs up and starts it again).
   saveCommand?: string;
   validateLevel: (level: string) => string;
+  // Throws when the server cannot use worlds of this (valid) level with its settings of now. Asked before a restore and an
+  // import; a check of the backup does not care.
+  assertUsable?: (level: string) => void;
 }
 
 // The game can turn a folder on the way to its worlds into a link to another server. A backup would read that server, and

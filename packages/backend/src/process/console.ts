@@ -50,11 +50,14 @@ export class ServerConsole {
   handleLine(instance: Instance, stream: ConsoleStream, raw: string): void {
     let text = raw;
     for (const secret of instance.redact) if (secret !== '') text = text.split(secret).join('[hidden]');
-    this.output.pushLine(instance, stream, text);
     const event = instance.game?.classifyLine(text) ?? null;
+    if (event?.type === 'progress') return;
+    this.output.pushLine(instance, stream, text);
     if (event === null) return;
     if (event.type === 'done') {
       this.readiness.markOnline(instance);
+    } else if (event.type === 'warning') {
+      this.output.pushSystem(instance, event.text);
     } else if (event.type === 'join') {
       instance.players.add(event.name);
       this.output.update(instance, {});
