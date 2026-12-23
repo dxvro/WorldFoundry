@@ -276,6 +276,19 @@ describe('mods of tModLoader from the Steam Workshop', () => {
     expect(await service.updates('t')).toEqual({ updates: [], gone: ['Third'] });
   });
 
+  it('updates more mods at once than one installation may bring', async () => {
+    const ids = Array.from({ length: 105 }, (_, index) => String(5000 + index));
+    for (const id of ids) workshop.add(id, { name: `M${id}` });
+    for (const id of ids) await service.install('t', id);
+    for (const id of ids) workshop.add(id, { name: `M${id}`, version: '2.0' }, { updatedAt: 5000 });
+    expect((await service.update('t')).mods).toHaveLength(105);
+  });
+
+  it('takes a damaged list for an empty one', async () => {
+    await writeFile(path.join(server(), 'tmodloader', '.worldfoundry-mods.json'), 'null');
+    expect((await service.list('t')).mods).toEqual([]);
+  });
+
   it('keeps the old file when an update fails', async () => {
     await service.install('t', STORAGE);
     const old = await readFile(mods('SerousCommonLib.tmod'));

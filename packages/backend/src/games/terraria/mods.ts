@@ -23,7 +23,7 @@ import { isModName, readTmod, satisfies, type ModReference, type TmodInfo } from
 // server changes, and only that last step takes the lock of the server.
 export const TMODLOADER_WORKSHOP_APP = 1281930;
 const MIB = 1024 * 1024;
-// the most mods one installation may bring
+// the most mods one installation or update may bring on top of those it was asked for
 const MAX_MODS = 100;
 // SteamCMD gives up on an item now and then and has it at the next try
 const DOWNLOAD_TRIES = 2;
@@ -275,7 +275,7 @@ export class TerrariaModsService {
     // what the mods found so far ask of this one
     const enough = (name: string, have: string): boolean => [...plan.values()].every((mod) => mod.requires.every((reference) => reference.name !== name || satisfies(have, reference)));
     for (let level = roots; level.length > 0; ) {
-      if (seen.size > MAX_MODS) throw new AppError(422, 'TMOD_TOO_MANY', 'The mod needs too many other mods to install them at once.');
+      if (seen.size - roots.length > MAX_MODS) throw new AppError(422, 'TMOD_TOO_MANY', 'The mod needs too many other mods to install them at once.');
       show('check');
       const items = (await this.options.api.details(level)).filter((item) => {
         if (item.found && item.appId === TMODLOADER_WORKSHOP_APP) return true;

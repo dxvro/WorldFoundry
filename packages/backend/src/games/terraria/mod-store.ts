@@ -50,7 +50,7 @@ export interface ModStore {
 async function readList(dir: string): Promise<Map<string, InstalledMod>> {
   let entries: unknown;
   try {
-    entries = (JSON.parse(await readServerText(dir, listFile(dir), { missing: '{}' })) as { mods?: unknown }).mods;
+    entries = (JSON.parse(await readServerText(dir, listFile(dir), { missing: '{}' })) as { mods?: unknown } | null)?.mods;
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
   }
