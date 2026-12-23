@@ -15,6 +15,14 @@ import { getTarget, TARGET_NAMES, unitForTarget } from '../lib/targets.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+test('README: names the current version and what is new in it', async () => {
+  const { version } = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
+  const [major, minor] = version.split('.');
+  const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
+  assert.ok(readme.includes(`(${major}.${minor}.x)`), `The status in README.md does not name version ${major}.${minor}.x`);
+  assert.ok(readme.split(/\r?\n/).includes(`## New in ${major}.${minor}`), `README.md has no section "New in ${major}.${minor}"`);
+});
+
 test('Download: https only and allowed hosts only (redirects too)', () => {
   assert.doesNotThrow(() => assertAllowedUrl('https://nodejs.org/dist/index.json', ['nodejs.org']));
   assert.doesNotThrow(() => assertAllowedUrl('https://release-assets.githubusercontent.com/x', ['github.com', 'githubusercontent.com']));

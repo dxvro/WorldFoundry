@@ -4,7 +4,22 @@
 
 WorldFoundry runs dedicated game servers on one of your own computers and is operated in the browser, from a PC, tablet or phone on your network. Creating, starting, monitoring, backing up, importing and exporting servers works without a command line.
 
-**Status: early preview (0.4.x).** Expect bugs and breaking changes. Minecraft works and runs real servers. Project Zomboid has run against a real server with real player data. All other games (Satisfactory, ARK: Survival Evolved, ARK: Survival Ascended, Valheim, 7 Days to Die, Palworld, Terraria) are built and tested only against simulated servers in the test suite, **not yet against the real game servers**. The interface marks them **Experimental** and asks for a confirmation before such a server is created. ARK: Survival Ascended on Linux runs the Windows server through GE-Proton and is experimental. Please report what does not work in the [issue tracker](https://github.com/dxvro/WorldFoundry/issues).
+**Status: early preview (0.16.x).** Expect bugs and breaking changes, and make backups. How far each game is:
+
+- **Minecraft** works and runs real servers.
+- **Project Zomboid** has run against a real server with real player data.
+- **ARK: Survival Ascended** runs a real server on Linux (the Windows server through GE-Proton), but has not gone through the [full checklist](docs/REAL-SERVER-TESTS.md) yet.
+- **Terraria with tModLoader** has been installed and started for real on Linux, with a mod from the Workshop, but without players.
+- **All other games** (Satisfactory, ARK: Survival Evolved, Valheim, 7 Days to Die, Palworld, V Rising, and Terraria without tModLoader) are tested only against simulated servers in the test suite, **not yet against the real game servers**.
+
+Every game except Minecraft and Project Zomboid is marked **Experimental** in the interface, which asks for a confirmation before such a server is created. Please report what does not work in the [issue tracker](https://github.com/dxvro/WorldFoundry/issues).
+
+## New in 0.16
+
+- **Mods for V Rising** from Thunderstore: search, install with everything a mod needs and the BepInEx loader, and remove
+- **Mods for Terraria:** a server can run tModLoader instead of the official server. Paste the link of a mod from the Steam Workshop; WorldFoundry downloads it without a Steam account, together with the mods it needs, and updates it later
+
+All versions and their changes are on the [Releases page](https://github.com/dxvro/WorldFoundry/releases).
 
 ## Games
 
@@ -14,11 +29,11 @@ WorldFoundry runs dedicated game servers on one of your own computers and is ope
 | Project Zomboid | Works: install, start, stop, console, settings files, backups (also while running). Runs a real server (build 42) | SteamCMD, anonymous login | Steam Workshop (ids, mod ids, maps in order) |
 | Satisfactory | Early: install, start, clean stop (Linux), readiness through the server API, settings files, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | ficsit.app (server builds, mod loader, dependencies) |
 | ARK: Survival Evolved | Early: install, start, RCON console, players with kick/ban, clean stop with SaveWorld, settings files, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Steam Workshop (ActiveMods, downloaded by the server) |
-| ARK: Survival Ascended | New: install (Windows files; on Linux through GE-Proton), RCON console, players with kick/ban, clean stop, settings files, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | CurseForge project ids (downloaded by the server) |
+| ARK: Survival Ascended | New: install (Windows files; on Linux through GE-Proton), RCON console, players with kick/ban, clean stop, settings files, backups (also while running). Runs a real server on Linux; full test still open | SteamCMD, anonymous login | CurseForge project ids (downloaded by the server) |
 | Valheim | New: install, start, clean stop (SIGINT), world, password and visibility as settings, admin lists, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Thunderstore: mods with dependencies and the BepInEx loader |
 | 7 Days to Die | New: install, telnet console, players with kick/ban, clean stop, serverconfig.xml, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Own mods (Mods folder) |
 | Palworld | New: install, REST API for readiness, players, kick/ban and clean stop, PalWorldSettings.ini, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Own mods (.pak) |
-| Terraria | New: install, console, players, clean stop with exit, serverconfig.txt, backups (also while running), tModLoader as the server program. Not yet tested against a real server | Download from terraria.org; tModLoader from GitHub, its .NET runtime from Microsoft | Steam Workshop (tModLoader): by link, with the mods they need |
+| Terraria | New: install, console, players, clean stop with exit, serverconfig.txt, backups (also while running), tModLoader as the server program. Started for real only with tModLoader on Linux, without players | Download from terraria.org; tModLoader from GitHub, its .NET runtime from Microsoft | Steam Workshop (tModLoader): by link, with the mods they need |
 | V Rising | New: install (Windows files; on Linux through GE-Proton), RCON console, game mode, difficulty, password and visibility as settings, admin and ban lists, save import, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Thunderstore: mods with dependencies and the BepInEx loader |
 
 - **Minecraft:** NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
@@ -41,6 +56,9 @@ For every game:
 - **Several servers** side by side, of the same or different games, grouped by game, with ports assigned so they do not collide
 - **Guided creation** with the settings of the game (world, password, player limit, map …), changeable later
 - **Installation without a command line:** the server files come from the official source or SteamCMD (anonymous login, no Steam account)
+- **Hardware usage** page: CPU, memory, disk and load of the machine and CPU and memory of every server, with the last 10 minutes as charts and a history of 30 days that also says when the disk will be full
+- **What is wrong?** After a crash or a failed start, the most likely cause in plain words, with a button to the place where it can be fixed
+- **Actions in the search** (Ctrl+K): type "stop", "restart" or "back up" and the name of a server
 - **Live console** with command input and history (RCON, telnet or the REST API where the game has one)
 - **Players:** who is online, and kick, ban and admin lists where the game supports them
 - **Settings files** of the game in an editor
@@ -58,7 +76,6 @@ For Minecraft in addition:
 - **Loaders:** Vanilla, Fabric, Paper, NeoForge and Forge
 - **Mods and plugins** from Modrinth: install, enable and disable, update, with dependencies
 - **Modpacks** from Modrinth: create a server from a pack such as Cobblemon; loader, versions, server mods and settings are installed together, client-only mods are left out
-- **Hardware usage** page: CPU, memory, disk and load of the machine and CPU and memory of every server, with the last 10 minutes as charts and a history of 30 days that also says when the disk will be full
 - **Server icon**: upload any picture; it is cut to 64 × 64 and saved as `server-icon.png`
 - **Whitelist, operators and ban lists**, and all values of `server.properties` in an editor
 - **Automatic Java installation** when the matching version is missing (Eclipse Temurin)
@@ -83,7 +100,7 @@ WorldFoundry is one program with a web interface. It runs on the computer that h
 
 ## Installation
 
-Download the package for your system from the [Releases page](https://github.com/dxvro/WorldFoundry/releases): an installer or a portable ZIP for Windows, and tar.gz packages for Linux (x64 and arm64). The steps are in [docs/INSTALL.md](docs/INSTALL.md). Installed versions can update themselves from the web interface; updates are only installed when their signature is valid (see [docs/UPDATES.md](docs/UPDATES.md)).
+Download the package for your system from the [Releases page](https://github.com/dxvro/WorldFoundry/releases): an installer or a portable ZIP for Windows, and tar.gz packages for Linux (x64 and arm64). The newest version and the one before it can be downloaded. The steps are in [docs/INSTALL.md](docs/INSTALL.md). Installed versions can update themselves from the web interface; updates are only installed when their signature is valid (see [docs/UPDATES.md](docs/UPDATES.md)).
 
 ## Running from source
 
