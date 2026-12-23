@@ -368,15 +368,18 @@ describe('Discord gateway', () => {
   });
 
   it('registers nothing for a connection that was switched off while it waited for a removal', async () => {
-    await start((fake) => {
-      fake.delayMs = (call) => (call.method === 'PUT' && (call.body as unknown[]).length === 0 ? 100 : 0);
-    });
+    await start();
     await connected();
+    // the first removal ends only after the bot was switched off again, however slow the computer is
+    let release: () => void = () => undefined;
+    discord.held = { path: COMMANDS_PATH, until: new Promise<void>((resolve) => (release = resolve)) };
     await patch({ enabled: false });
     await patch({ enabled: true });
     await waitFor(() => discord.callsTo('/applications/@me').length === 2);
     await patch({ enabled: false });
-    await wait(300);
+    release();
+    await waitFor(() => puts().length >= 3 && discord.waiting === 0);
+    await wait(100);
     expect(puts()).toEqual([5, 0, 0]);
     expect(discord.commands).toEqual([]);
   });
