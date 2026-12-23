@@ -9,7 +9,7 @@ const args = all.slice(1);
 const arg = (name) => args[args.indexOf(name) + 1];
 const data = arg('-persistentDataPath');
 mkdirSync(data, { recursive: true });
-writeFileSync(path.join(data, 'fake-vrising-start.json'), JSON.stringify({ exe: all[0], args, env: { WINEPREFIX: process.env.WINEPREFIX, HOME: process.env.HOME } }));
+writeFileSync(path.join(data, 'fake-vrising-start.json'), JSON.stringify({ exe: all[0], args, env: { WINEPREFIX: process.env.WINEPREFIX, HOME: process.env.HOME, WINEDLLOVERRIDES: process.env.WINEDLLOVERRIDES } }));
 console.log('Bootstrap - Fake V Rising server');
 // the real game answers RCON while it still loads its world, and loses a shutdown sent then
 let loaded = false;

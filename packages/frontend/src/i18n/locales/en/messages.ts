@@ -267,6 +267,7 @@ export const messages: MessageTexts = {
   MODPACK_UPDATE_ROLLED_BACK: (p) => `The modpack update failed and was rolled back to the previous state: ${p.reason}`,
   MODPACK_SCAN_WARN: 'The mod list could not be scanned automatically; it will be scanned when the Mods page is opened.',
   VRISING_LOG_FILE: (p) => `The server writes its log to ${p.file}; the console shows the answers to RCON commands.`,
+  VRISING_BEPINEX_ACTIVE: 'BepInEx is installed: the server starts with its Thunderstore mods. The first start with mods, and the first one after a game update, takes several minutes.',
   VALHEIM_BEPINEX_ACTIVE: 'BepInEx is installed: the server starts with its Thunderstore mods.',
   // ---- managed Java runtimes ----
   JAVA_ORIGIN_MANAGED: (p) =>

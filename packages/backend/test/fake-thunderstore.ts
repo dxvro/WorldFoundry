@@ -1,4 +1,4 @@
-import type { ThunderstoreApi, ThunderstoreListing, ThunderstorePackage } from '../src/games/valheim/thunderstore.js';
+import type { ThunderstoreApi, ThunderstoreListing, ThunderstorePackage } from '../src/games/thunderstore.js';
 import { buildZip, type ZipEntry } from './archive-builders.js';
 
 interface FakePackage {
@@ -16,7 +16,7 @@ interface FakePackage {
 export class FakeThunderstore {
   readonly packages = new Map<string, FakePackage>();
   readonly zips = new Map<string, Buffer>();
-  readonly searches: Array<{ query: string; ordering: string; page: number }> = [];
+  readonly searches: Array<{ community: string; query: string; ordering: string; page: number }> = [];
 
   add(pkg: FakePackage): void {
     const key = `${pkg.namespace}-${pkg.name}`;
@@ -42,13 +42,33 @@ export class FakeThunderstore {
     });
   }
 
+  // the pack for V Rising in its real layout: another core, a .NET runtime and no BepInEx.Preloader.dll
+  addVRisingBepInEx(version = '1.733.2'): void {
+    const file = (name: string, content: string): ZipEntry => ({ name: `BepInExPack_V_Rising/${name}`, content });
+    this.add({
+      namespace: 'BepInEx',
+      name: 'BepInExPack_V_Rising',
+      version,
+      files: [
+        file('.doorstop_version', '4.0.0'),
+        file('BepInEx/config/BepInEx.cfg', 'pack config'),
+        file('BepInEx/core/BepInEx.Core.dll', 'core'),
+        file('BepInEx/core/BepInEx.Unity.IL2CPP.dll', `il2cpp ${version}`),
+        file('changelog.txt', 'changes'),
+        file('doorstop_config.ini', '[General]'),
+        file('dotnet/coreclr.dll', 'coreclr'),
+        file('winhttp.dll', 'dll'),
+      ],
+    });
+  }
+
   private url(pkg: FakePackage): string {
     return `https://thunderstore.io/package/download/${pkg.namespace}/${pkg.name}/${pkg.version}/`;
   }
 
   readonly api: ThunderstoreApi = {
-    search: async (query, ordering, page): Promise<ThunderstoreListing> => {
-      this.searches.push({ query, ordering, page });
+    search: async (community, query, ordering, page): Promise<ThunderstoreListing> => {
+      this.searches.push({ community, query, ordering, page });
       const hits = [...this.packages.values()].filter((pkg) => pkg.name.toLowerCase().includes(query.toLowerCase()));
       return {
         count: hits.length,

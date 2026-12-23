@@ -20,6 +20,7 @@ import { takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, allocateSingle, exists, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
+import { bepinexInstalled, VRISING_THUNDERSTORE } from '../thunderstore-profiles.js';
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
 import { findDirs, moveInto, noWorld } from '../../worldio/game-world.js';
 
@@ -72,6 +73,13 @@ async function hasStarted(dir: string): Promise<boolean> {
   } finally {
     await handle.close().catch(() => undefined);
   }
+}
+
+// Doorstop loads BepInEx through the winhttp.dll beside the program. Wine takes its own winhttp unless it is told to look
+// there first; of two entries for one DLL the last one counts, so an override of the user for other DLLs stays.
+function withDoorstop(env: Record<string, string>): Record<string, string> {
+  const present = env['WINEDLLOVERRIDES'] ?? process.env['WINEDLLOVERRIDES'] ?? '';
+  return { ...env, WINEDLLOVERRIDES: [...(present === '' ? [] : [present]), 'winhttp=n,b'].join(';') };
 }
 
 const SAVE = /^[A-Za-z0-9_-]{1,40}$/;
@@ -336,13 +344,14 @@ export class VRisingAdapter implements GameAdapter {
     const executable = this.executable(dir);
     await requireProgram(dir, executable, 'start');
     await keepOrMakeServerFolder(dir, path.join(dataDir(dir), 'Settings'));
+    const modded = await bepinexInstalled(VRISING_THUNDERSTORE, dir);
     let answeredAt: number | null = null;
     // a stop that still waits for this server has nothing left to stop
     const dropWaitingStop = (): void => this.waitingStops.get(server.id)?.abort();
     const common = {
       port: server.port,
       startLine: msg('SERVER_STARTING_GAME', { game: 'V Rising', port: server.port }),
-      notes: [msg('VRISING_LOG_FILE', { file: 'data/VRisingServer.log' })],
+      notes: [msg('VRISING_LOG_FILE', { file: 'data/VRisingServer.log' }), ...(modded ? [msg('VRISING_BEPINEX_ACTIVE')] : [])],
       beforeSpawn: async () => {
         dropWaitingStop();
         // the line of the last start must not count for this one
@@ -376,7 +385,8 @@ export class VRisingAdapter implements GameAdapter {
         command: wine.command,
         args: [executable, ...this.startArgs(server, dir)],
         cwd: binaryDir(dir),
-        env: wine.env,
+        // only the server: the commands that prepare the prefix have the environment of wineLaunch
+        env: modded ? withDoorstop(wine.env) : wine.env,
         winePrefix: wine.prefix,
         afterKill: async () => {
           await common.afterKill();
@@ -409,6 +419,8 @@ export class VRisingAdapter implements GameAdapter {
   logSources(_server: Server, dir: string): LogSource[] {
     return [
       { dir: dataDir(dir), match: /^VRisingServer\.log$/i, kind: 'log' },
+      // BepInEx, when mods are installed
+      { dir: path.join(binaryDir(dir), 'BepInEx'), match: /^LogOutput\.log/i, kind: 'log' },
     ];
   }
 

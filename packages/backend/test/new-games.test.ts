@@ -3,7 +3,7 @@ import { mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from 'node
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { servers, type Server } from '../src/db/schema.js';
@@ -128,6 +128,43 @@ describe('V Rising: loading the world', () => {
     await writeFile(log, STARTED);
     await stopped;
     expect(sent).toEqual([]);
+  });
+});
+
+describe('V Rising: the start with BepInEx', () => {
+  const server = {
+    id: 'vr',
+    name: 'Castle',
+    port: 9876,
+    gameSettings: JSON.stringify({ saveName: 'world1', maxPlayers: 40, password: '', mode: 'StandardPvP', difficulty: 'Difficulty_Normal', public: false, queryPort: 9877, rconPort: 9900, rconPassword: 'secret-secret-12' }),
+  } as Server;
+  afterEach(() => vi.unstubAllEnvs());
+
+  const planOf = async (platform: 'win32' | 'linux', modded: boolean) => {
+    const dir = await scratchDir('wf-vrising-');
+    await mkdir(path.join(dir, 'server', 'BepInEx', 'core'), { recursive: true });
+    await writeFile(path.join(dir, 'server', 'VRisingServer.exe'), 'exe');
+    if (modded) await writeFile(path.join(dir, 'server', 'BepInEx', 'core', 'BepInEx.Unity.IL2CPP.dll'), 'dll');
+    await mkdir(path.join(dir, 'proton', 'GE-Proton10-1'), { recursive: true });
+    await writeFile(path.join(dir, 'proton', 'GE-Proton10-1', 'proton'), '');
+    const start = await new VRisingAdapter({ steam: { directory: dir } as SteamCmd, protonRoot: path.join(dir, 'proton'), platform }).planStart(server, dir);
+    if (start.kind !== 'launch') throw new Error(start.kind);
+    return start.plan;
+  };
+
+  it('tells Wine to take the winhttp.dll of the pack, and keeps other overrides', async () => {
+    vi.stubEnv('WINEDLLOVERRIDES', undefined);
+    expect((await planOf('linux', true)).env).toMatchObject({ WINEDLLOVERRIDES: 'winhttp=n,b' });
+    vi.stubEnv('WINEDLLOVERRIDES', 'mscoree=d;winhttp=b');
+    expect((await planOf('linux', true)).env).toMatchObject({ WINEDLLOVERRIDES: 'mscoree=d;winhttp=b;winhttp=n,b' });
+  });
+
+  it('changes nothing without BepInEx or on Windows', async () => {
+    expect((await planOf('linux', false)).env).not.toHaveProperty('WINEDLLOVERRIDES');
+    expect((await planOf('linux', false)).notes).toHaveLength(1);
+    const windows = await planOf('win32', true);
+    expect(windows.env).toBeUndefined();
+    expect(windows.notes).toHaveLength(2);
   });
 });
 
@@ -386,6 +423,7 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
     await app.ready();
   });
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await app.close();
     await t.cleanup();
   });
@@ -615,7 +653,8 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
     expect(args.slice(1)).toEqual(['-WinLiveMaxPlayers=20', '-NoBattlEye', '-log', '-mods=928793,900062']);
   }, 60_000);
 
-  it('V Rising: Windows files from SteamCMD, started through Proton with every setting, RCON for readiness', async () => {
+  // what V Rising needs on Linux: Proton, whose Wine is a script here
+  const fakeProton = async (): Promise<void> => {
     // a Proton that is already in place, so nothing is downloaded from GitHub
     const protonDir = path.join(t.dir, 'data', 'runtimes', 'proton', 'GE-Proton10-1');
     await mkdir(protonDir, { recursive: true });
@@ -628,8 +667,8 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
       [
         '#!/bin/bash',
         'case "$1" in',
-        '  wineboot) mkdir -p "$WINEPREFIX"; : > "$WINEPREFIX/system.reg"; : > "$WINEPREFIX/user.reg"; echo boot >> "$WINEPREFIX/calls"; exit 0;;',
-        '  reg) echo "\\"Graphics\\"=\\"null\\"" >> "$WINEPREFIX/user.reg"; echo "reg $*" >> "$WINEPREFIX/calls"; exit 0;;',
+        '  wineboot) mkdir -p "$WINEPREFIX"; : > "$WINEPREFIX/system.reg"; : > "$WINEPREFIX/user.reg"; echo boot >> "$WINEPREFIX/calls"; echo "$1 $WINEDLLOVERRIDES" >> "$WINEPREFIX/overrides"; exit 0;;',
+        '  reg) echo "\\"Graphics\\"=\\"null\\"" >> "$WINEPREFIX/user.reg"; echo "reg $*" >> "$WINEPREFIX/calls"; echo "$1 $WINEDLLOVERRIDES" >> "$WINEPREFIX/overrides"; exit 0;;',
         'esac',
         `exec "${process.execPath}" "${path.join(HERE, 'fake-vrising.mjs')}" "$@"`,
         '',
@@ -642,6 +681,123 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
     await mkdir(path.join(t.dir, 'linux64'), { recursive: true });
     await writeFile(path.join(t.dir, 'linux64', 'steamclient.so'), 'so');
     await writeFile(path.join(protonDir, 'version'), 'GE-Proton10-1');
+  };
+
+  it('V Rising: Thunderstore mods with their own BepInEx pack, loose DLLs, dependencies and the start with winhttp', async () => {
+    vi.stubEnv('WINEDLLOVERRIDES', undefined);
+    await fakeProton();
+    thunderstore.addBepInEx();
+    thunderstore.addVRisingBepInEx();
+    const loader = 'BepInEx-BepInExPack_V_Rising';
+    thunderstore.add({ namespace: 'deca', name: 'VampireCommandFramework', version: '0.10.4', categories: ['server', 'mods'], dependencies: [`${loader}-1.733.2`], files: [{ name: 'VampireCommandFramework.dll', content: 'vcf' }] });
+    thunderstore.add({
+      namespace: 'odjit',
+      name: 'KindredCommands',
+      version: '2.5.0',
+      categories: ['server'],
+      dependencies: [`${loader}-1.733.2`, 'deca-VampireCommandFramework-0.10.4'],
+      files: [
+        { name: 'KindredCommands.dll', content: 'kindred' },
+        { name: 'NetTopologySuite.dll', content: 'nts' },
+        { name: 'config/kindred.cfg', content: 'from the package' },
+      ],
+    });
+    thunderstore.add({ namespace: 'Someone', name: 'KindredMap', version: '1.0.0', categories: ['client'], files: [{ name: 'plugins/map.dll', content: 'map' }] });
+    thunderstore.add({ namespace: 'ValheimModding', name: 'Jotunn', version: '2.30.2', dependencies: ['denikson-BepInExPack_Valheim-5.4.2300'], files: [{ name: 'plugins/Jotunn.dll', content: 'jotunn' }] });
+
+    const created = await create({ game: 'vrising', name: 'Castle' });
+    const url = `/api/servers/${created.id}/thunderstore`;
+    const root = (...parts: string[]): string => dir(created.id, 'server', ...parts);
+    const settings = JSON.parse(created.gameSettings) as Record<string, unknown>;
+    await t.db.update(servers).set({ gameSettings: JSON.stringify({ ...settings, rconPort: await freePort() }) }).where(eq(servers.id, created.id));
+    const environment = async (): Promise<Record<string, string>> => (JSON.parse(await readFile(dir(created.id, 'data', 'fake-vrising-start.json'), 'utf8')) as { env: Record<string, string> }).env;
+    const console = async (): Promise<string[]> => (await call<{ lines: Array<{ text: string }> }>('GET', `/api/servers/${created.id}/console/history`)).body.lines.map((line) => line.text);
+
+    // without BepInEx nothing is overridden
+    await runOnce(created.id, async () => expect((await console()).some((line) => line.includes('BepInEx'))).toBe(false));
+    expect((await environment())['WINEDLLOVERRIDES']).toBeUndefined();
+
+    const search = await call<{ hits: unknown[] }>('GET', `${url}/search?query=kindred`);
+    expect(search.body.hits).toEqual([
+      expect.objectContaining({ fullName: 'odjit-KindredCommands', serverSide: true, clientSide: false }),
+      expect.objectContaining({ fullName: 'Someone-KindredMap', serverSide: false, clientSide: true }),
+    ]);
+    expect(thunderstore.searches.at(-1)?.community).toBe('v-rising');
+
+    // a mod for Valheim brings the wrong BepInEx: nothing is installed
+    for (const fullName of ['ValheimModding-Jotunn', 'denikson-BepInExPack_Valheim']) {
+      expect((await call('POST', `${url}/mods`, { fullName })).body).toMatchObject({ error: { code: 'THUNDERSTORE_WRONG_LOADER', params: { name: 'denikson-BepInExPack_Valheim' } } });
+    }
+    expect((await call('GET', `${url}/mods`)).body).toEqual({ mods: [], bepinex: false });
+
+    await mkdir(root('BepInEx', 'config'), { recursive: true });
+    await writeFile(root('BepInEx', 'config', 'kindred.cfg'), 'edited by hand');
+    await writeFile(root('BepInEx', 'config', 'BepInEx.cfg'), 'edited by hand');
+    const installed = await call<{ installed: Array<{ fullName: string; dependency: boolean }> }>('POST', `${url}/mods`, { fullName: 'odjit-KindredCommands' });
+    expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+    expect(installed.body.installed.map((mod) => [mod.fullName, mod.dependency]).sort()).toEqual([
+      [loader, true],
+      ['deca-VampireCommandFramework', true],
+      ['odjit-KindredCommands', false],
+    ]);
+    expect(await readFile(root('BepInEx', 'core', 'BepInEx.Unity.IL2CPP.dll'), 'utf8')).toBe('il2cpp 1.733.2');
+    for (const file of ['.doorstop_version', 'doorstop_config.ini', 'winhttp.dll', path.join('dotnet', 'coreclr.dll'), 'VRisingServer.exe']) expect((await readFile(root(file))).length, file).toBeGreaterThan(0);
+    expect((await readdir(root('BepInEx', 'plugins', 'odjit-KindredCommands'))).sort()).toEqual(['KindredCommands.dll', 'NetTopologySuite.dll']);
+    expect(await readFile(root('BepInEx', 'plugins', 'deca-VampireCommandFramework', 'VampireCommandFramework.dll'), 'utf8')).toBe('vcf');
+    expect((await call<{ bepinex: boolean }>('GET', `${url}/mods`)).body.bepinex).toBe(true);
+
+    await runOnce(created.id, async () => expect((await console()).some((line) => line.includes('BepInEx is installed') && line.includes('several minutes'))).toBe(true));
+    expect((await environment())['WINEDLLOVERRIDES']).toBe('winhttp=n,b');
+    // the commands that prepare the Windows environment run without it
+    await rm(dir(created.id, 'proton-prefix'), { recursive: true });
+    await runOnce(created.id, async () => undefined);
+    expect(await readFile(dir(created.id, 'proton-prefix', 'pfx', 'overrides'), 'utf8')).toBe('wineboot \nreg \n');
+
+    await writeFile(root('BepInEx', 'LogOutput.log'), '[Message: BepInEx] Chainloader started');
+    expect((await call<{ files: Array<{ name: string }> }>('GET', `/api/servers/${created.id}/logs`)).body.files).toContainEqual(expect.objectContaining({ name: expect.stringContaining('LogOutput.log') }));
+
+    // an update of the game keeps the mods and their list
+    expect((await call('POST', `/api/servers/${created.id}/update`, { backup: false })).status).toBe(202);
+    await app.services.install.idle();
+    expect((await call<{ bepinex: boolean; mods: unknown[] }>('GET', `${url}/mods`)).body).toMatchObject({ bepinex: true, mods: [{}, {}, {}] });
+    expect(await readFile(root('winhttp.dll'), 'utf8')).toBe('dll');
+
+    // a copy of the server has the mods, but not the log
+    const clone = await call<{ job: { cloneId: string } }>('POST', `/api/servers/${created.id}/clone`, { name: 'Copy', world: false });
+    expect(clone.status, JSON.stringify(clone.body)).toBe(202);
+    await app.services.clones.idle();
+    const cloneId = clone.body.job.cloneId;
+    expect((await call<{ mods: unknown[] }>('GET', `/api/servers/${cloneId}/thunderstore/mods`)).body).toMatchObject({ bepinex: true, mods: [{}, {}, {}] });
+    expect(await readdir(dir(cloneId, 'server', 'BepInEx'))).not.toContain('LogOutput.log');
+
+    // a newer loader comes with the next mod that asks for it; the settings stay
+    thunderstore.addVRisingBepInEx('1.800.0');
+    thunderstore.add({ namespace: 'zfolmt', name: 'Bloodcraft', version: '1.0.0', dependencies: [`${loader}-1.800.0`], files: [{ name: 'Bloodcraft.dll', content: 'blood' }] });
+    expect((await call('POST', `${url}/mods`, { fullName: 'zfolmt-Bloodcraft' })).status).toBe(201);
+    expect(await readFile(root('BepInEx', 'core', 'BepInEx.Unity.IL2CPP.dll'), 'utf8')).toBe('il2cpp 1.800.0');
+
+    expect((await call('DELETE', `${url}/mods/${loader}`)).body).toMatchObject({ error: { code: 'MOD_REQUIRED_BY_OTHERS' } });
+    for (const fullName of ['zfolmt-Bloodcraft', 'odjit-KindredCommands', 'deca-VampireCommandFramework', loader]) expect((await call('DELETE', `${url}/mods/${fullName}`)).status, fullName).toBe(200);
+    expect(await readdir(root('BepInEx', 'plugins'))).toEqual([]);
+    expect(await readdir(root())).not.toContain('winhttp.dll');
+    expect((await call('GET', `${url}/mods`)).body).toEqual({ mods: [], bepinex: false });
+    for (const name of ['kindred.cfg', 'BepInEx.cfg']) expect(await readFile(root('BepInEx', 'config', name), 'utf8')).toBe('edited by hand');
+  }, 90_000);
+
+  it('Thunderstore: a V Rising mod is refused on a Valheim server, and every mod on a game without it', async () => {
+    thunderstore.addVRisingBepInEx();
+    thunderstore.add({ namespace: 'zfolmt', name: 'Bloodcraft', version: '1.0.0', dependencies: ['BepInEx-BepInExPack_V_Rising-1.733.2'], files: [{ name: 'Bloodcraft.dll', content: 'blood' }] });
+    const valheim = await create({ game: 'valheim', name: 'Midgard', password: 'odin-rules' });
+    expect((await call('POST', `/api/servers/${valheim.id}/thunderstore/mods`, { fullName: 'zfolmt-Bloodcraft' })).body).toMatchObject({ error: { code: 'THUNDERSTORE_WRONG_LOADER' } });
+    expect((await call('GET', `/api/servers/${valheim.id}/thunderstore/mods`)).body).toEqual({ mods: [], bepinex: false });
+    const terraria = await create({ game: 'terraria', name: 'Land' });
+    const refused = await call<{ error: { code: string; message: string } }>('GET', `/api/servers/${terraria.id}/thunderstore/mods`);
+    expect(refused).toMatchObject({ status: 409, body: { error: { code: 'GAME_FEATURE_UNSUPPORTED' } } });
+    expect(refused.body.error.message).not.toContain('Valheim');
+  }, 60_000);
+
+  it('V Rising: Windows files from SteamCMD, started through Proton with every setting, RCON for readiness', async () => {
+    await fakeProton();
 
     const created = await create({ game: 'vrising', name: 'Castle Dracul', saveName: 'night1', mode: 'StandardPvE', difficulty: 'Difficulty_Brutal', password: 'blood123', public: true });
     expect(created.port).toBe(9876);

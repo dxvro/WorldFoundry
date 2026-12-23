@@ -48,6 +48,8 @@ The interface needs no internet access: fonts are bundled and there are no CDN s
 
 For ARK: Survival Ascended, the game settings (Configuration) have a switch for BattlEye, the anti-cheat; it is off by default and works only when WorldFoundry runs on Windows. Its Crossplay tab switches crossplay on (default, all platforms) or off (Steam only, `-ServerPlatform=PC`).
 
+Valheim and V Rising have a Mods tab for Thunderstore: search, install with all dependencies and the BepInEx mod loader, and remove, while the server is stopped. Settings of mods in `server/BepInEx/config` stay on install, update and removal, and the log of BepInEx is among the log files of the server. For Valheim, players need the same mods. Most V Rising mods run on the server only; players need just the ones marked "Players". On the first start with mods, and the first one after a game update, BepInEx prepares V Rising for them: this takes several minutes, needs an internet connection (`unity.bepinex.dev`), and uses much CPU and memory. The server stays on "starting" meanwhile and is not stopped.
+
 SteamCMD is downloaded from Valve on first use and always logs in anonymously. On 64-bit Linux it needs 32-bit libraries (`sudo apt install lib32gcc-s1` on Debian or Ubuntu). The sections below describe Minecraft in detail.
 
 ## Creating, installing and starting servers

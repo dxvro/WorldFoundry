@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -16,6 +15,7 @@ import { takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
+import { bepinexInstalled, VALHEIM_THUNDERSTORE } from '../thunderstore-profiles.js';
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
 import { findFiles, moveInto, noWorld } from '../../worldio/game-world.js';
 
@@ -200,14 +200,14 @@ export class ValheimAdapter implements GameAdapter {
     const linux = path.join(binaryDir(dir), 'linux64');
     // With BepInEx (Thunderstore mods) Doorstop loads its preloader into the server: on Windows through winhttp.dll in
     // the server folder, on Linux through these variables (the same as the pack's start_server_bepinex.sh).
-    const modded = existsSync(path.join(binaryDir(dir), 'BepInEx', 'core', 'BepInEx.Preloader.dll'));
+    const modded = await bepinexInstalled(VALHEIM_THUNDERSTORE, dir);
     const doorstop = path.join(binaryDir(dir), 'doorstop_libs');
     const libraryPath = [...(modded ? [doorstop] : []), linux, ...(process.env['LD_LIBRARY_PATH'] === undefined ? [] : [process.env['LD_LIBRARY_PATH']])].join(':');
     const bepinexEnv: Record<string, string> =
       modded && this.platform !== 'win32'
         ? {
             DOORSTOP_ENABLED: '1',
-            DOORSTOP_TARGET_ASSEMBLY: path.join(binaryDir(dir), 'BepInEx', 'core', 'BepInEx.Preloader.dll'),
+            DOORSTOP_TARGET_ASSEMBLY: path.join(binaryDir(dir), VALHEIM_THUNDERSTORE.loaderFile),
             LD_PRELOAD: [path.join(doorstop, 'libdoorstop_x64.so'), ...(process.env['LD_PRELOAD'] === undefined ? [] : [process.env['LD_PRELOAD']])].join(':'),
           }
         : {};

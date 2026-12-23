@@ -1,11 +1,16 @@
 export const thunderstore = {
-  intro:
-    'Valheim mods come from Thunderstore, the mod site behind r2modman. WorldFoundry installs each mod with its dependencies and the BepInEx mod loader into the server folder. Players need the same mods, for example through r2modman or the Thunderstore Mod Manager.',
+  intro: {
+    valheim:
+      'Valheim mods come from Thunderstore, the mod site behind r2modman. WorldFoundry installs each mod with its dependencies and the BepInEx mod loader into the server folder. Players need the same mods, for example through r2modman or the Thunderstore Mod Manager.',
+    vrising:
+      'V Rising mods come from Thunderstore, the mod site behind r2modman. WorldFoundry installs each mod with its dependencies and the BepInEx mod loader into the server folder. Most mods run on the server only; players need just the mods marked "Players". The first start with mods, and the first one after a game update, takes several minutes and needs an internet connection.',
+  },
   bepinexOn: 'BepInEx is installed: the server starts with its mods.',
   bepinexOff: 'BepInEx comes with the first mod, as almost every mod needs it.',
   installed: 'Installed mods',
   noneInstalled: 'No mods installed yet.',
   dependency: 'needed by other mods',
+  incomplete: 'Not completely installed. Install it again or remove it.',
   remove: (name: string) => `Remove ${name}`,
   removeShort: 'Remove',
   removed: (name: string) => `${name} was removed. Its settings in BepInEx/config stay.`,

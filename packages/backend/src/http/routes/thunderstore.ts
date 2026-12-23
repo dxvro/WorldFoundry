@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { ORDERINGS, type ThunderstoreService } from '../../games/valheim/thunderstore.js';
+import { ORDERINGS, type ThunderstoreService } from '../../games/thunderstore.js';
 
 const serverParams = z.object({ serverId: z.string().min(1).max(100) });
 const modParams = serverParams.extend({ fullName: z.string().min(3).max(260) });
@@ -11,7 +11,7 @@ const searchQuery = z.object({
 });
 const installBody = z.object({ fullName: z.string().min(3).max(260) }).strict();
 
-// Thunderstore mods of a Valheim server
+// Thunderstore mods of a Valheim or V Rising server
 export function registerThunderstoreRoutes(app: FastifyInstance, thunderstore: ThunderstoreService): void {
   app.get('/api/servers/:serverId/thunderstore/mods', async (request) => thunderstore.list(serverParams.parse(request.params).serverId));
 

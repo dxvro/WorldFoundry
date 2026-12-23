@@ -42,7 +42,7 @@ import { TailscaleService, realTailscale, tailscaleCandidates, type TailscaleRun
 import { UsageMonitor, defaultSources } from './system/usage.js';
 import { UsageHistory } from './system/usage-history.js';
 import { StorageUsage, type StorageUsageOptions } from './system/storage.js';
-import { ThunderstoreClient, ThunderstoreService, type ThunderstoreApi } from './games/valheim/thunderstore.js';
+import { ThunderstoreClient, ThunderstoreService, type ThunderstoreApi } from './games/thunderstore.js';
 import { SteamCmd } from './steam/steamcmd.js';
 import { JavaDetector, type JavaProbe } from './java/detect.js';
 import { ManagedRuntimes } from './java/managed.js';

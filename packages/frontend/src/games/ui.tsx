@@ -186,7 +186,7 @@ export const GAME_UI: Record<GameId, GameUi> = {
     worldFiles: '.wld,.zip,.tar.gz,.tgz',
   },
   vrising: {
-    tabs: { overview, console, players, backups, config: hostedConfig('vrising'), files },
+    tabs: { overview, console, players, thunderstore: tab(loadGameModsTabs, (module) => module.ThunderstoreTab), backups, config: hostedConfig('vrising'), files },
     Wizard: hostedWizard('vrising'),
     facts: worldFact('saveName'),
     ports: queryPortOf,

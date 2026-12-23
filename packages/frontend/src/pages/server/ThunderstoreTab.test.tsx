@@ -47,7 +47,9 @@ describe('Thunderstore tab', () => {
     expect(within(nav).getByRole('link', { name: 'Mods' })).toHaveAttribute('aria-current', 'page');
     expect(await screen.findByText('No mods installed yet.')).toBeInTheDocument();
     expect(screen.getByText(/BepInEx comes with the first mod/)).toBeInTheDocument();
+    expect(screen.getByText(/^Valheim mods come from Thunderstore.*Players need the same mods/)).toBeInTheDocument();
     expect(await screen.findByText('Only for players: it does nothing on the server.')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Open on Thunderstore' })[0]).toHaveAttribute('href', 'https://thunderstore.io/c/valheim/p/RandyKnapp/EpicLoot/');
 
     await user.selectOptions(screen.getByLabelText('Order'), 'newest');
     expect(api.callsTo('GET /api/servers/srv-1/thunderstore/search').at(-1)?.url).toContain('ordering=newest');
@@ -58,5 +60,35 @@ describe('Thunderstore tab', () => {
     const list = await screen.findByRole('list', { name: 'Installed mods' });
     expect(within(list).getByText('denikson-BepInExPack_Valheim 5.4.2360 · needed by other mods')).toBeInTheDocument();
     expect(screen.getByText(/BepInEx is installed/)).toBeInTheDocument();
+  });
+
+  it('V Rising: links to its own community and says who needs the mods and that the first start takes long', async () => {
+    api = mockApi({
+      ...baseRoutes(
+        serverFixture({
+          game: 'vrising',
+          name: 'Castle',
+          loader: 'vanilla',
+          mcVersion: '',
+          loaderVersion: null,
+          port: 9876,
+          gameSettings: JSON.stringify({ saveName: 'world1', maxPlayers: 40, password: '', mode: 'StandardPvP', difficulty: 'Difficulty_Normal', public: false, queryPort: 9877, rconPort: 9900, rconPassword: 'secret-secret-12' }),
+          status: offline,
+        }),
+      ),
+      'GET /api/servers/srv-1/thunderstore/mods': () => ({ body: { mods: [{ fullName: 'zfolmt-Bloodcraft', name: 'Bloodcraft', version: '1.0.0', dependency: false, requires: {}, incomplete: true }], bepinex: false } }),
+      'GET /api/servers/srv-1/thunderstore/search': () => ({
+        body: { hits: [{ fullName: 'odjit-KindredCommands', name: 'KindredCommands', owner: 'odjit', summary: 'Commands', icon: null, downloads: 100, serverSide: true, clientSide: false, installed: false }], total: 1, offset: 0, limit: 20 },
+      }),
+      'POST /api/servers/srv-1/thunderstore/mods': () => ({ status: 422, body: { error: { code: 'THUNDERSTORE_WRONG_LOADER', message: 'x', params: { name: 'denikson-BepInExPack_Valheim' } } } }),
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByRole('link', { name: 'Open on Thunderstore' })).toHaveAttribute('href', 'https://thunderstore.io/c/v-rising/p/odjit/KindredCommands/');
+    expect(screen.getByText(/^V Rising mods come from Thunderstore.*Most mods run on the server only.*marked "Players".*several minutes/)).toBeInTheDocument();
+    expect(screen.queryByText(/Players need the same mods/)).toBeNull();
+    expect(await screen.findByText('Not completely installed. Install it again or remove it.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Install KindredCommands' }));
+    expect(await screen.findByText('"denikson-BepInExPack_Valheim" is the BepInEx pack of another game, so this mod does not work on this server.')).toBeInTheDocument();
   });
 });

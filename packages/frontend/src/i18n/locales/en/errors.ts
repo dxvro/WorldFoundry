@@ -323,6 +323,8 @@ export const errors = {
     THUNDERSTORE_PACKAGE_INVALID: 'Invalid package name.',
     THUNDERSTORE_PACKAGE_NOT_FOUND: (p: Details) => (text(p.name) === undefined ? 'The package was not found on Thunderstore.' : `The package "${String(p.name)}" was not found on Thunderstore.`),
     THUNDERSTORE_NOT_A_MOD: 'This package is a program for players, not a server mod.',
+    THUNDERSTORE_WRONG_LOADER: (p: Details) =>
+      `${text(p.name) === undefined ? 'The mod needs the BepInEx pack of another game' : `"${String(p.name)}" is the BepInEx pack of another game`}, so this mod does not work on this server.`,
     THUNDERSTORE_TOO_MANY: 'The mod needs too many dependencies to install them at once.',
     THUNDERSTORE_PAGE_NOT_FOUND: 'There are no more results.',
     MODPACK_VERSION_MISMATCH: 'The version does not belong to this modpack.',

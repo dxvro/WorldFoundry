@@ -36,7 +36,7 @@ Tick each step, and note the WorldFoundry version and the game build.
 9. **Crash restart:** kill the game process (`kill -9 <pid>`). WorldFoundry shows the crash, starts it again after 10 seconds, and it comes online.
 10. **Planned restart:** set a restart two or three minutes ahead with a one-minute warning. Players see the warning in the game where the game supports it; the server restarts and comes online.
 11. **Settings:** change a game setting while stopped (name, password, player limit). After the next start the game uses it.
-12. **Mods** (where the game has them in WorldFoundry): install one mod; the server starts with it and the client sees it.
+12. **Mods** (where the game has them in WorldFoundry): install one mod; the server starts with it and the client sees it. V Rising on Linux: install a server mod such as KindredCommands from the Mods tab, wait for the first start (several minutes), then check that `server/BepInEx/LogOutput.log` names the mod and that a chat command of it works.
 13. **Reboot:** with autostart on, reboot the machine. The server is online again afterwards.
 14. **Resources:** note memory and CPU while one player is online (usage page) and the size of one backup.
 

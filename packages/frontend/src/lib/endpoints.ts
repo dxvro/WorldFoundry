@@ -440,6 +440,8 @@ export interface ThunderstoreMod {
   version: string;
   dependency: boolean;
   requires: Record<string, string>;
+  // its installation did not end: not all of its files are there
+  incomplete?: boolean;
 }
 
 export interface ThunderstoreHit {

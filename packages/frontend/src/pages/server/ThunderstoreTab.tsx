@@ -10,15 +10,19 @@ import { ProjectIcon } from '../../components/ProjectIcon';
 
 const ORDERINGS: readonly ThunderstoreOrdering[] = ['most-downloaded', 'last-updated', 'newest', 'top-rated'];
 const isActive = (status: RuntimeStatus): boolean => status.state === 'preparing' || status.state === 'starting' || status.state === 'online' || status.state === 'stopping';
-const packageUrl = (fullName: string): string => {
+// the part of thunderstore.io/c/<community>/
+const COMMUNITIES = { valheim: 'valheim', vrising: 'v-rising' } as const;
+type ThunderstoreGame = keyof typeof COMMUNITIES;
+const packageUrl = (game: ThunderstoreGame, fullName: string): string => {
   const [owner, name] = fullName.split('-');
-  return `https://thunderstore.io/c/valheim/p/${encodeURIComponent(owner ?? '')}/${encodeURIComponent(name ?? '')}/`;
+  return `https://thunderstore.io/c/${COMMUNITIES[game]}/p/${encodeURIComponent(owner ?? '')}/${encodeURIComponent(name ?? '')}/`;
 };
 
-// Thunderstore mods of a Valheim server, with BepInEx
+// Thunderstore mods of a Valheim or V Rising server, with BepInEx
 export function ThunderstoreTab({ server, status }: { server: ServerView; status: RuntimeStatus }): ReactNode {
   const { t } = useI18n();
   const ts = t.thunderstore;
+  const game: ThunderstoreGame = server.game === 'vrising' ? 'vrising' : 'valheim';
   const locked = isActive(status);
   const list = useQuery((signal) => thunderstoreApi.list(server.id, signal), [server.id]);
   const [input, setInput] = useState('');
@@ -53,7 +57,7 @@ export function ThunderstoreTab({ server, status }: { server: ServerView; status
 
   return (
     <div className="space-y-4">
-      <p className="max-w-3xl text-dim">{ts.intro}</p>
+      <p className="max-w-3xl text-dim">{ts.intro[game]}</p>
       {locked ? <Notice tone="warn">{ts.stopFirst}</Notice> : null}
       {error === null ? null : <ErrorNotice error={error} />}
       {notice === null ? null : <Notice tone="success">{notice}</Notice>}
@@ -79,6 +83,7 @@ export function ThunderstoreTab({ server, status }: { server: ServerView; status
                     {mod.fullName} {mod.version}
                     {mod.dependency ? ` · ${ts.dependency}` : ''}
                   </p>
+                  {mod.incomplete === true ? <p className="text-sm text-warn">{ts.incomplete}</p> : null}
                 </div>
                 <Button
                   size="sm"
@@ -150,7 +155,7 @@ export function ThunderstoreTab({ server, status }: { server: ServerView; status
                       </p>
                       {hit.clientSide && !hit.serverSide ? <p className="text-sm text-warn">{ts.clientOnly}</p> : null}
                     </div>
-                    <a href={packageUrl(hit.fullName)} target="_blank" rel="noopener noreferrer" className="link-btn gap-1 text-sm">
+                    <a href={packageUrl(game, hit.fullName)} target="_blank" rel="noopener noreferrer" className="link-btn gap-1 text-sm">
                       <ExternalLink aria-hidden className="size-3.5" />
                       {ts.open}
                     </a>
