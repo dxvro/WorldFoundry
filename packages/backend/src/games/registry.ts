@@ -232,11 +232,10 @@ export const GAMES: readonly GameDefinition[] = [
     modSources: [
       {
         id: 'tmodloader',
-        name: 'tModLoader',
-        url: 'https://www.tmodloader.net',
+        name: 'Steam Workshop (tModLoader)',
+        url: 'https://steamcommunity.com/app/1281930/workshop/',
         requiresKey: false,
-        inProgress: true,
-        note: 'In progress. WorldFoundry installs and runs tModLoader as the server program; choosing mods from the Steam Workshop is not possible yet. tModLoader is an independent open-source project.',
+        note: 'For servers that run tModLoader, an independent open-source project. Mods and the mods they need are downloaded with SteamCMD. Players need tModLoader too and get missing mods from the server.',
       },
     ],
   },

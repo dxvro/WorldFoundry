@@ -72,6 +72,18 @@ export const errors = {
     PROTON_VULKAN_MISSING: 'Proton needs the Vulkan loader (libvulkan.so.1). On Debian or Ubuntu install it with: sudo apt install libvulkan1',
     TMODLOADER_PLATFORM_UNSUPPORTED: 'WorldFoundry can run tModLoader only on 64-bit Windows and Linux computers with an Intel or AMD processor (x64).',
     TMODLOADER_ICU_MISSING: 'tModLoader needs the system library ICU (libicu). On Debian or Ubuntu install it with: sudo apt install libicu-dev',
+    TMODLOADER_REQUIRED: 'This server runs the official Terraria server, which loads no mods. Choose tModLoader as the server program in the settings of the server first.',
+    TMODLOADER_NOT_INSTALLED: 'tModLoader is not installed yet. Please install the server first.',
+    TMOD_WRONG_APP: 'This Workshop item is not a mod for tModLoader.',
+    TMOD_TOO_MANY: 'The mod needs too many other mods to install them at once.',
+    TMOD_NOT_FOUND: 'This mod is not installed.',
+    TMOD_DOWNLOAD_FAILED: (p: Details) => `SteamCMD could not download "${p.name}" from the Steam Workshop. Please try again later.`,
+    TMOD_INVALID: (p: Details) => `The file of the mod${text(p.name) === undefined ? '' : ` "${p.name}"`} is damaged or not a mod of tModLoader. Nothing was installed.`,
+    TMOD_NO_VERSION: (p: Details) => `"${p.name}" has no version for tModLoader ${p.version}.`,
+    TMOD_FILE_NOT_OURS: (p: Details) => `The folder tmodloader/Mods already has the file "${p.file}", which WorldFoundry did not install. Remove it under Files first to install "${p.name}" from the Workshop.`,
+    TMOD_NAME_TAKEN: (p: Details) => `"${p.name}" has the same internal name as the installed mod "${p.other}". Remove that one first.`,
+    TMOD_REFERENCE_MISSING: (p: Details) => `"${p.name}" needs the mod ${p.missing}, which is not installed and not among its required items on the Workshop. Install that mod first.`,
+    TMOD_REFERENCE_VERSION: (p: Details) => `"${p.name}" needs ${p.other} ${p.needed}, but the version here would be ${p.version}.`,
     TERRARIA_OTHER_PROGRAM: (p: Details) =>
       text(p.found) === undefined || text(p.current) === undefined
         ? 'These worlds belong to the other server program of Terraria. Choose it in the settings of the server first.'

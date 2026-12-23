@@ -121,7 +121,7 @@ export const hosted = {
       name,
       program: {
         label: 'Server program',
-        hint: 'tModLoader can run mods; installing them in WorldFoundry is still in progress. Players need tModLoader too (free on Steam for owners of Terraria). It has an older Terraria, so each program keeps worlds of its own. After a change the server has to be installed again.',
+        hint: 'tModLoader can run mods from the Steam Workshop, which are installed under Mods. Players need tModLoader too (free on Steam for owners of Terraria). It has an older Terraria, so each program keeps worlds of its own. After a change the server has to be installed again.',
       },
       world: { label: 'World name', hint: 'An existing world of this name is loaded, otherwise a new one is created.' },
       size: { label: 'World size', hint: 'Only for a new world.' },

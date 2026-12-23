@@ -27,6 +27,7 @@ import { registerThunderstoreRoutes } from './http/routes/thunderstore.js';
 import { registerCustomModRoutes } from './http/routes/custom-mods.js';
 import { registerGamePlayerRoutes } from './http/routes/game-players.js';
 import { registerArkModRoutes } from './http/routes/ark-mods.js';
+import { registerTerrariaModRoutes } from './http/routes/terraria-mods.js';
 import { registerNetworkRoutes } from './http/routes/network.js';
 import { registerNotificationRoutes } from './http/routes/notifications.js';
 import { registerDiscordRoutes } from './http/routes/discord.js';
@@ -154,6 +155,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerCustomModRoutes(app, services.customMods, services.imports.maxUploadBytes);
   registerGamePlayerRoutes(app, services.gamePlayers);
   registerArkModRoutes(app, services.arkMods);
+  registerTerrariaModRoutes(app, services.terrariaMods);
   registerWorldIoRoutes(app, context);
   registerActivityRoutes(app, services.activity);
   registerBackupTargetRoutes(app, services.offsite, services.remoteCopies);
@@ -184,10 +186,11 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     await services.auth.refresh();
     await services.tailscale.load();
     await recover('Old activity entries were removed', () => services.activity.prune());
-    await recover('Leftovers of world export and import could not be cleaned up', async () => {
+    await recover('Leftovers of world export, world import and mod downloads could not be cleaned up', async () => {
       await services.exports.recoverInterrupted();
       await services.imports.recoverInterrupted();
       await services.gameWorlds.recoverInterrupted();
+      await services.terrariaMods.recoverInterrupted();
       return 0;
     });
     // deletes what was collected above; not awaited, it may take longer than Fastify lets this hook run (10 seconds)
@@ -239,6 +242,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     await services.backups.shutdown();
     await services.offsite.idle();
     services.java.shutdown();
+    await services.terrariaMods.shutdown();
     await services.modpackUpdates.shutdown();
     await services.install.shutdown();
   });

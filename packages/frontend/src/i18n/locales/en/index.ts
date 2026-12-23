@@ -26,6 +26,7 @@ import { ficsit, satisfactory } from './satisfactory';
 import { ark } from './ark';
 import { arkSettings } from './arkSettings';
 import { thunderstore } from './thunderstore';
+import { terrariaMods } from './terrariaMods';
 import { usage } from './usage';
 import { hosted } from './hosted';
 import { guest } from './guest';
@@ -70,6 +71,7 @@ export const en = {
   hosted,
   ficsit,
   thunderstore,
+  terrariaMods,
   usage,
   ark,
   arkSettings,

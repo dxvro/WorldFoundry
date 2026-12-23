@@ -179,7 +179,7 @@ export const GAME_UI: Record<GameId, GameUi> = {
     ports: queryPortOf,
   },
   terraria: {
-    tabs: { overview, console, players, backups, config: hostedConfig('terraria'), files },
+    tabs: { overview, console, players, workshop: tab(loadGameModsTabs, (module) => module.TerrariaModsTab), backups, config: hostedConfig('terraria'), files },
     Wizard: hostedWizard('terraria'),
     facts: (server, t) => [...worldFact('world')(server, t), ...(setting(server, 'program') === 'tmodloader' ? [t.hosted.options.terrariaProgram['tmodloader'] ?? 'tModLoader'] : [])],
     ports: portOf,

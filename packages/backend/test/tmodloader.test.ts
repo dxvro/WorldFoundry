@@ -13,18 +13,23 @@ import { servers, type Server } from '../src/db/schema.js';
 import { classifyTerrariaLine, parseTerrariaSettings, TERRARIA_LIST_URL, TerrariaAdapter, terrariaDownloadUrl } from '../src/games/terraria/adapter.js';
 import { dotnetReleasesUrl, requireTmodloaderHost, TMODLOADER_RELEASE_URL } from '../src/games/terraria/tmodloader.js';
 import type { InstallContext } from '../src/games/types.js';
+import { SteamCmd } from '../src/steam/steamcmd.js';
 import { FakeModrinth } from './fake-modrinth.js';
+import { FakeTmlWorkshop } from './fake-tml-workshop.js';
 import { createTestDb, serverRow, testConfig, type TestDb } from './helpers.js';
 import { scratchDir, waitFor } from './server-env.js';
 
 // the move of the new program to its place can be made to fail
-const swap = vi.hoisted(() => ({ fail: false }));
+const swap = vi.hoisted(() => ({ fail: false, failInto: null as string | null }));
 vi.mock('../src/lib/fs-retry.js', async (original) => {
   const real = await original<typeof import('../src/lib/fs-retry.js')>();
   return {
     ...real,
     renameWithRetry: (from: string, to: string, ...rest: []) => {
-      if (swap.fail && from.endsWith('server.new')) return Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' }));
+      // once: putting the old item back must work
+      const refused = to === swap.failInto;
+      if (refused) swap.failInto = null;
+      if (refused || (swap.fail && from.endsWith('server.new'))) return Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' }));
       return real.renameWithRetry(from, to, ...rest);
     },
   };
@@ -126,6 +131,7 @@ class Sources {
 
 afterEach(() => {
   swap.fail = false;
+  swap.failInto = null;
 });
 
 describe('what tModLoader needs of the computer', () => {
@@ -194,8 +200,8 @@ describe('installing and starting tModLoader', () => {
     await mkdir(path.join(dir, 'srv', 'server'), { recursive: true });
     await writeFile(path.join(dir, 'srv', 'server', 'TerrariaServer.bin.x86_64'), 'old');
   };
-  const oldIsLeft = async (): Promise<void> => {
-    expect(await readdir(path.join(dir, 'srv'))).toEqual(['server']);
+  const oldIsLeft = async (...others: string[]): Promise<void> => {
+    expect((await readdir(path.join(dir, 'srv'))).sort()).toEqual(['server', ...others]);
     expect(await readdir(path.join(dir, 'srv', 'server'))).toEqual(['TerrariaServer.bin.x86_64']);
     expect(await readdir(path.join(dir, 'tmp')).catch(() => [])).toEqual([]);
   };
@@ -250,11 +256,19 @@ describe('installing and starting tModLoader', () => {
     sources.before = () => undefined;
     swap.fail = true;
     await expect(install()).rejects.toMatchObject({ code: 'EBUSY' });
-    await oldIsLeft();
+    // the folder for the worlds is made before the program is replaced
+    await oldIsLeft('worlds-tmodloader');
     swap.fail = false;
     await install();
     expect(await readdir(path.join(dir, 'srv', 'server'))).toEqual(expect.arrayContaining(['dotnet', 'tModLoader.dll']));
     expect(await readdir(path.join(dir, 'srv', 'server'))).not.toContain('TerrariaServer.bin.x86_64');
+  });
+
+  it('keeps the old program when the folder for the worlds cannot be made', async () => {
+    await oldProgram();
+    await writeFile(path.join(dir, 'srv', 'worlds-tmodloader'), 'a file');
+    await expect(install()).rejects.toThrow();
+    await oldIsLeft('worlds-tmodloader');
   });
 });
 
@@ -262,9 +276,14 @@ describe.runIf(process.platform === 'linux')('a Terraria server that changes its
   let t: TestDb;
   let app: FastifyInstance;
   let sources: Sources;
+  let workshop: FakeTmlWorkshop;
   beforeEach(async () => {
     t = await createTestDb();
     sources = await Sources.create(t.dir);
+    workshop = new FakeTmlWorkshop();
+    workshop.add('2563309347', { name: 'MagicStorage', displayName: 'Magic Storage', requires: ['SerousCommonLib@1.0'] }, { required: ['2908170107'] });
+    workshop.add('2908170107', { name: 'SerousCommonLib' });
+    await writeFile(path.join(t.dir, 'steamcmd'), '');
     await mkdir(path.join(t.dir, 'icu'));
     await writeFile(path.join(t.dir, 'icu', 'libicuuc.so.76'), '');
     app = buildApp({
@@ -274,6 +293,9 @@ describe.runIf(process.platform === 'linux')('a Terraria server that changes its
       javaStandardRoots: [],
       portProbe: async () => 'free',
       fetch: sources.fetch,
+      steamCmd: new SteamCmd({ dir: path.join(t.dir, 'steam'), configuredPath: path.join(t.dir, 'steamcmd'), platform: 'linux', runner: workshop.runner }),
+      workshopApi: workshop.api,
+      workshopPages: workshop.pages,
       terrariaHost: { arch: 'x64', icuDirs: [path.join(t.dir, 'icu')] },
       saveTimings: { saveOffMs: 2000, flushMs: 2000, saveOnMs: 2000, quietMs: 300, quietMaxMs: 1500, pollMs: 50, stopWaitMs: 10_000 },
     });
@@ -286,7 +308,7 @@ describe.runIf(process.platform === 'linux')('a Terraria server that changes its
 
   type Fault = { error: { code: string } };
   type Body = Fault & { server: { id: string } };
-  const call = async <T = Body>(method: 'GET' | 'POST' | 'PATCH', url: string, body?: unknown) => {
+  const call = async <T = Body>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown) => {
     const res = await app.inject({ method, url, ...(body === undefined ? {} : { payload: body as object }) });
     return { status: res.statusCode, body: res.json<T>() };
   };
@@ -325,8 +347,8 @@ describe.runIf(process.platform === 'linux')('a Terraria server that changes its
   };
   const update = async (id: string) => (await call<{ update: ProgramUpdateInfo }>('GET', `/api/servers/${id}/update?check=true`)).body.update;
   const backups = async (id: string) => (await app.services.backups.list(id)).backups;
-  const backup = async (id: string): Promise<string> => {
-    const made = await call<{ backup: { id: string } }>('POST', `/api/servers/${id}/backups`, {});
+  const backup = async (id: string, includeConfig = false): Promise<string> => {
+    const made = await call<{ backup: { id: string } }>('POST', `/api/servers/${id}/backups`, { includeConfig });
     await waitFor(async () => (await backups(id)).find((entry) => entry.id === made.body.backup.id)?.status === 'ok' || undefined, 10_000);
     return made.body.backup.id;
   };
@@ -437,6 +459,102 @@ describe.runIf(process.platform === 'linux')('a Terraria server that changes its
     expect(files.map((entry) => entry.name).sort()).toEqual(['install.log', 'server/tModLoader-Logs/server.log']);
   }, 30_000);
 
+  it('installs mods over the API, loads them again at every start, and keeps them after an update and in a copy', async () => {
+    const id = await create();
+    const mods = `/api/servers/${id}/terraria-mods`;
+    const add = { item: 'https://steamcommunity.com/sharedfiles/filedetails/?id=2563309347' };
+    expect(await call('POST', mods, add)).toMatchObject({ status: 409, body: { error: { code: 'TMODLOADER_REQUIRED' } } });
+    await choose(id, 'tmodloader');
+    expect(await call('POST', mods, add)).toMatchObject({ status: 409, body: { error: { code: 'TMODLOADER_NOT_INSTALLED' } } });
+    await reinstall(id);
+    expect(await call('POST', mods, { item: '1', x: 1 })).toMatchObject({ status: 400 });
+    expect((await call('POST', mods, add)).status).toBe(201);
+    expect((await call('PATCH', `${mods}/..%2fx`, { enabled: false })).status).toBe(400);
+    expect(await call('DELETE', `${mods}/SerousCommonLib`)).toMatchObject({ status: 409, body: { error: { code: 'MOD_REQUIRED_BY_OTHERS' } } });
+
+    // tModLoader takes a mod out that it could not load
+    await writeFile(dir(id, 'tmodloader', 'Mods', 'enabled.json'), '["SerousCommonLib"]');
+    await play(id);
+    const enabled = async (server: string): Promise<string[]> => (JSON.parse(await text(server, 'tmodloader', 'Mods', 'enabled.json')) as string[]).sort();
+    expect(await enabled(id)).toEqual(['MagicStorage', 'SerousCommonLib']);
+    expect((await call('PATCH', `${mods}/MagicStorage`, { enabled: false })).status).toBe(200);
+    await play(id);
+    expect(await enabled(id)).toEqual(['SerousCommonLib']);
+
+    sources.tag = 'v2026.11.1.0';
+    expect((await call('POST', `/api/servers/${id}/update`, { backup: false })).status).toBe(202);
+    await installed(id);
+    const view = await call<{ version: string; programUpdated: boolean; mods: Array<{ name: string; enabled: boolean }> }>('GET', mods);
+    expect(view.body).toMatchObject({ version: '2026.11.1.0', programUpdated: true, mods: [{ name: 'MagicStorage', enabled: false }, { name: 'SerousCommonLib', enabled: true }] });
+    expect((await call<{ updates: string[] }>('GET', `${mods}/updates`)).body.updates.sort()).toEqual(['MagicStorage', 'SerousCommonLib']);
+    expect((await call('POST', `${mods}/update`, {})).status).toBe(200);
+    expect((await call<{ programUpdated: boolean }>('GET', mods)).body.programUpdated).toBe(false);
+
+    const { job } = (await call<{ job: CloneJob }>('POST', `/api/servers/${id}/clone`, { name: 'Copy', world: false })).body;
+    await waitFor(async () => (await row(job.cloneId))?.installState === 'installed' || undefined, 10_000);
+    expect((await call<{ mods: unknown[] }>('GET', `/api/servers/${job.cloneId}/terraria-mods`)).body.mods).toHaveLength(2);
+    expect(await enabled(job.cloneId)).toEqual(['SerousCommonLib']);
+    expect((await call('DELETE', `${mods}/MagicStorage`)).status).toBe(200);
+  }, 60_000);
+
+  it('backs up the settings of the mods with the world, but not the mods, and still restores older backups', async () => {
+    const id = await create({ program: 'tmodloader' });
+    await play(id);
+    const older = await backup(id, true);
+    const config = (...parts: string[]): string => dir(id, 'tmodloader', 'ModConfigs', ...parts);
+    await mkdir(config('Sub'), { recursive: true });
+    await writeFile(config('Storage.json'), 'mine');
+    await writeFile(config('Sub', 'a.json'), 'deep');
+    await writeFile(dir(id, 'tmodloader', 'Mods', 'Own.tmod'), 'mod');
+    const newer = await backup(id, true);
+    const shown = (await backups(id)).find((entry) => entry.id === newer);
+    expect(shown).toMatchObject({ status: 'ok' });
+
+    await writeFile(config('Storage.json'), 'changed');
+    await writeFile(config('New.json'), 'new');
+    await writeFile(dir(id, 'worlds-tmodloader', 'World.twld'), 'changed');
+    const restored = await restore(id, newer);
+    expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+    expect((await readdir(config())).sort()).toEqual(['Storage.json', 'Sub']);
+    expect(await text(id, 'tmodloader', 'ModConfigs', 'Storage.json')).toBe('mine');
+    expect(await text(id, 'tmodloader', 'ModConfigs', 'Sub', 'a.json')).toBe('deep');
+    expect(await text(id, 'worlds-tmodloader', 'World.twld')).toBe('mod data');
+    expect(await text(id, 'tmodloader', 'Mods', 'Own.tmod')).toBe('mod');
+
+    // a failure at the last step puts everything back
+    await writeFile(dir(id, 'worlds-tmodloader', 'World.twld'), 'now');
+    await writeFile(config('Storage.json'), 'now');
+    const before = (await readdir(dir(id), { recursive: true })).sort();
+    swap.failInto = config();
+    expect((await restore(id, newer)).status).toBeGreaterThanOrEqual(400);
+    expect((await readdir(dir(id), { recursive: true })).sort()).toEqual(before);
+    expect(await text(id, 'worlds-tmodloader', 'World.twld')).toBe('now');
+
+    // it brings no settings of mods, so those here stay
+    expect((await restore(id, older)).status).toBe(200);
+    expect(await text(id, 'tmodloader', 'ModConfigs', 'Storage.json')).toBe('now');
+    // into a server that has no such folder yet
+    await rm(dir(id, 'tmodloader'), { recursive: true });
+    expect((await restore(id, newer)).status).toBe(200);
+    expect(await text(id, 'tmodloader', 'ModConfigs', 'Storage.json')).toBe('mine');
+
+    // a link on the way leads nowhere
+    const outside = await scratchDir('wf-outside-');
+    await mkdir(path.join(outside, 'ModConfigs'));
+    await writeFile(path.join(outside, 'ModConfigs', 'x'), 'theirs');
+    await rm(dir(id, 'tmodloader'), { recursive: true });
+    await symlink(outside, dir(id, 'tmodloader'));
+    await writeFile(dir(id, 'worlds-tmodloader', 'World.twld'), 'now');
+    expect(await restore(id, newer)).toMatchObject({ body: { error: { code: 'SERVER_FILE_OUTSIDE' } } });
+    expect(await readdir(path.join(outside, 'ModConfigs'))).toEqual(['x']);
+    expect(await text(id, 'worlds-tmodloader', 'World.twld')).toBe('now');
+    await rm(dir(id, 'tmodloader'));
+
+    // the other program does not take it, and does not call it damaged
+    await choose(id, 'vanilla');
+    expect(await restore(id, newer)).toMatchObject({ status: 409, body: { error: { code: 'TERRARIA_OTHER_PROGRAM' } } });
+  }, 60_000);
+
   const importFile = async (id: string, name: string, data: Buffer) => {
     const res = await app.inject({ method: 'POST', url: `/api/servers/${id}/game-world/import?fileName=${name}`, headers: { 'content-type': 'application/octet-stream' }, payload: data });
     return { status: res.statusCode, body: res.json<Fault>() };
@@ -448,6 +566,14 @@ describe.runIf(process.platform === 'linux')('a Terraria server that changes its
     const taken = await importFile(id, 'world.zip', await readFile(archive));
     expect(taken.status, JSON.stringify(taken.body)).toBe(200);
     expect((await readdir(dir(id, 'worlds-tmodloader'))).sort()).toEqual(['Deep.twld', 'Deep.twld.bak', 'Deep.wld']);
+    await rm(archive);
+    await writeZip(archive, [file('Deep.WLD', 'loud'), file('Deep.TWLD', 'MODS'), file('Deep.txt', 'x')]);
+    expect((await importFile(id, 'world.zip', await readFile(archive))).status).toBe(200);
+    expect((await readdir(dir(id, 'worlds-tmodloader'))).sort()).toEqual(['Deep.twld', 'Deep.wld']);
+    expect(await text(id, 'worlds-tmodloader', 'Deep.twld')).toBe('MODS');
+    await rm(archive);
+    await writeZip(archive, [file('Deep.wld', 'theirs'), file('Deep.twld', 'mods')]);
+    expect((await importFile(id, 'world.zip', await readFile(archive))).status).toBe(200);
     const manifest = { format: 1, kind: 'worldfoundry-game-world', game: 'terraria', appVersion: '1', createdAt: '2026', source: 'server', server: { name: 'x' }, levelName: 'worlds', worlds: ['worlds'], configItems: [] };
     await rm(archive);
     await writeZip(archive, [file('worldfoundry-game-export.json', JSON.stringify(manifest)), folder('worlds'), file('worlds/Deep.wld', 'vanilla')]);

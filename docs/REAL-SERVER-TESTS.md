@@ -46,7 +46,9 @@ For Terraria, run the list once with each server program, and in between:
 - Switch the installed vanilla server to tModLoader and back. It does not start before the new installation, and each program finds its own world as it was left.
 - With tModLoader, join with a tModLoader client of the same version. Check it with isolated servers switched on as well.
 - Put a mod with a missing dependency into `tmodloader/Mods` and its name into `enabled.json`: the console warns that the mod was switched off.
-- Once on Windows: install, start, stop and update tModLoader.
+- Install Magic Storage (`https://steamcommunity.com/sharedfiles/filedetails/?id=2563309347`) in the Mods tab: Serous Common Lib comes with it, and `server.log` names both after `Adding Content`. Join without the mods: they are downloaded from the server.
+- Switch a mod off and on, check for updates, update tModLoader, and start each time. Change a setting of a mod, make a backup with settings and restore it.
+- Once on Windows: install, start, stop and update tModLoader, and install a mod.
 
 Anything that fails goes into the issue tracker with the console lines and the install log.
 

@@ -85,8 +85,8 @@ describe('the newer games', () => {
       await waitFor(() => expect(api.callsTo('POST /api/servers')[0]?.body).toMatchObject({ game: 'terraria', name: 'Land', program: 'tmodloader' }));
     });
 
-    it('says that the server has to be installed again after a change', async () => {
-      api = mockApi({ ...baseRoutes(terraria()), 'PATCH /api/servers/srv-1/game-settings': () => ({ body: { server: terraria({ installState: 'pending' }) } }) });
+    it.each(['installed', 'failed'])('says that the server has to be installed again after a change (%s before)', async (installState) => {
+      api = mockApi({ ...baseRoutes(terraria({ installState })), 'GET /api/servers/srv-1/install-log': () => ({ body: { lines: [], totalLines: 0, truncated: false } }), 'PATCH /api/servers/srv-1/game-settings': () => ({ body: { server: terraria({ installState: 'pending' }) } }) });
       window.history.replaceState(null, '', '/servers/srv-1/config');
       const user = userEvent.setup();
       render(<App />);

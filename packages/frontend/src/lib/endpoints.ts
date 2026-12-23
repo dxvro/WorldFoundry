@@ -466,6 +466,44 @@ export const thunderstoreApi = {
   remove: (id: string, fullName: string): Promise<{ removed: string }> => request(`${server(id)}/thunderstore/mods/${enc(fullName)}`, { method: 'DELETE' }),
 };
 
+export interface TerrariaMod {
+  // the internal name, which tModLoader uses
+  name: string;
+  displayName: string;
+  version: string;
+  side: 'both' | 'client' | 'server' | 'nosync';
+  workshopId: string;
+  enabled: boolean;
+  updatedAt: number | null;
+  // its installation did not end, or its file is gone
+  incomplete?: boolean;
+  neededBy: string[];
+}
+
+export interface TerrariaModsView {
+  tmodloader: boolean;
+  version: string | null;
+  programUpdated: boolean;
+  mods: TerrariaMod[];
+  own: Array<{ file: string; name: string | null; version: string | null; enabled: boolean }>;
+  task: { step: 'check' | 'download' | 'install'; names: string[] } | null;
+}
+
+export interface TerrariaModsChange {
+  mods: Array<{ name: string; displayName: string; version: string }>;
+  unchecked: string[];
+}
+
+export const terrariaModsApi = {
+  list: (id: string, signal?: AbortSignal): Promise<TerrariaModsView> => request(`${server(id)}/terraria-mods`, signal === undefined ? {} : { signal }),
+  install: (id: string, item: string): Promise<TerrariaModsChange> => request(`${server(id)}/terraria-mods`, { method: 'POST', body: { item } }),
+  updates: (id: string): Promise<{ updates: string[]; gone: string[] }> => request(`${server(id)}/terraria-mods/updates`),
+  // without a name: every mod that has an update
+  update: (id: string, name?: string): Promise<TerrariaModsChange> => request(`${server(id)}/terraria-mods/update`, { method: 'POST', body: name === undefined ? {} : { name } }),
+  setEnabled: (id: string, name: string, enabled: boolean): Promise<{ changed: string[] }> => request(`${server(id)}/terraria-mods/${enc(name)}`, { method: 'PATCH', body: { enabled } }),
+  remove: (id: string, name: string): Promise<{ removed: string }> => request(`${server(id)}/terraria-mods/${enc(name)}`, { method: 'DELETE' }),
+};
+
 export interface ConsoleLineView {
   seq: number;
   time: number;

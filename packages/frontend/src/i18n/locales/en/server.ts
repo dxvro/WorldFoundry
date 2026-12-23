@@ -186,7 +186,7 @@ export const server = {
         valheim: 'A WorldFoundry export or backup, or a .zip with a world (<name>.fwl and <name>.db from worlds_local; on Windows in %USERPROFILE%\\AppData\\LocalLow\\IronGate\\Valheim\\worlds_local).',
         sevendays: 'A WorldFoundry export or backup, or a .zip of a save (Saves/<world>/<game name> with main.ttw; for a random world also GeneratedWorlds/<world>).',
         palworld: 'A WorldFoundry export or backup, or a .zip of a world folder with Level.sav (Pal/Saved/SaveGames/0/<id>). The server is set to load it.',
-        terraria: 'A world file (.wld) straight from the game, a .zip with several, or a WorldFoundry export. Worlds are in Documents\\My Games\\Terraria\\Worlds on Windows.',
+        terraria: 'A world file (.wld) straight from the game, a .zip with several, or a WorldFoundry export. A world of tModLoader has two files, .wld and .twld: put both together in one .zip. Worlds are in Documents\\My Games\\Terraria\\Worlds on Windows, those of tModLoader in Documents\\My Games\\Terraria\\tModLoader\\Worlds.',
         vrising: 'A WorldFoundry export or backup, or a .zip of a save folder with AutoSave_<n> folders (on Windows in %USERPROFILE%\\AppData\\LocalLow\\Stunlock Studios\\VRising\\Saves\\v4\\<id>). The server is set to load it when the name matches.',
         minecraft: '',
       },

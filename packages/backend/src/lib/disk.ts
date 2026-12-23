@@ -65,7 +65,7 @@ export const sizeText = (bytes: number): string =>
   bytes >= 1024 ** 3 ? `${(Math.ceil((bytes / 1024 ** 3) * 10) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 })} GB` : `${Math.ceil(bytes / (1024 * 1024)).toLocaleString('en-US')} MB`;
 
 // What the space is needed for: a stable key for translations (params.purpose of DISK_FULL) and the English phrase
-export type DiskPurpose = 'backup' | 'backup-check' | 'restore' | 'export' | 'upload' | 'world-replace' | 'archive-extract' | 'java' | 'server-copy';
+export type DiskPurpose = 'backup' | 'backup-check' | 'restore' | 'export' | 'upload' | 'world-replace' | 'archive-extract' | 'java' | 'server-copy' | 'mods';
 
 const PURPOSE_TEXT: Record<DiskPurpose, string> = {
   backup: 'the backup',
@@ -77,6 +77,7 @@ const PURPOSE_TEXT: Record<DiskPurpose, string> = {
   'server-copy': 'the copy of the server',
   'archive-extract': 'extracting the archive',
   java: 'the Java installation',
+  mods: 'the download of the mods',
 };
 
 export async function assertFreeSpace(read: FreeSpaceReader, dir: string, neededBytes: number, purpose: DiskPurpose, java?: number): Promise<void> {

@@ -28,6 +28,8 @@ export const STEAM_DEV_CFG = [
 ].join('\n');
 // SteamCMD updates itself and the game files; a big game can take long on a slow line
 const RUN_TIMEOUT_MS = 3 * 60 * 60_000;
+const WORKSHOP_TIMEOUT_MS = 60 * 60_000;
+const WORKSHOP_ID = /^\d{1,20}$/;
 const BRANCH = /^[A-Za-z0-9_.-]{1,80}$/;
 
 export type SteamStep = 'download' | 'preallocate' | 'verify' | 'commit' | 'other';
@@ -53,6 +55,15 @@ export interface AppUpdateRequest {
   onProgress: (progress: SteamProgress) => void;
   // download the files of another platform (ARK: Survival Ascended ships Windows binaries only)
   platformType?: 'windows' | 'linux';
+}
+
+export interface WorkshopDownloadRequest {
+  // the app of the game the items belong to
+  appId: number;
+  ids: readonly string[];
+  dir: string;
+  signal: AbortSignal;
+  onLine: (line: string) => void;
 }
 
 export interface SteamCmdOptions {
@@ -242,34 +253,60 @@ export class SteamCmd {
 
   // Installs or updates a dedicated server. Resolves when SteamCMD confirmed success, throws otherwise.
   async appUpdate(request: AppUpdateRequest): Promise<void> {
-    await this.lock.run('steamcmd', async () => {
+    const args = buildAppUpdateArgs(request.appId, request.branch, request.dir, request.validate, request.platformType);
+    const success = successLine(request.appId);
+    let confirmed = false;
+    const meter = new SpeedMeter();
+    let step: SteamStep | null = null;
+    const { exitCode, tail } = await this.run({ ...request, args, timeoutMs: this.options.timeoutMs ?? RUN_TIMEOUT_MS }, (line) => {
+      if (success.test(line)) confirmed = true;
+      const parsed = parseSteamLine(line);
+      if (parsed !== null) {
+        if (parsed.step !== step) meter.reset();
+        step = parsed.step;
+        const bytesPerSecond = parsed.step === 'download' && parsed.doneBytes !== null ? meter.add(parsed.doneBytes) : null;
+        request.onProgress({ ...parsed, line, bytesPerSecond });
+      }
+    });
+    if (confirmed) return;
+    this.assertLibraries(tail);
+    throw new AppError(500, 'STEAMCMD_FAILED', `SteamCMD did not confirm the installation (exit code ${exitCode ?? 'unknown'}).\nLast output:\n${tail.join('\n')}`, undefined, { reason: 'exit', output: tail.join('\n') });
+  }
+
+  // Downloads Workshop items into <dir>/steamapps/workshop/content/<app>/<id>. Returns the ids SteamCMD confirmed; an item can
+  // fail while the others arrive. Items whose app does not allow it need an account and are never confirmed.
+  async workshopDownload(request: WorkshopDownloadRequest): Promise<{ done: Set<string>; tail: string[] }> {
+    if (request.ids.some((id) => !WORKSHOP_ID.test(id))) throw new AppError(422, 'WORKSHOP_ID_INVALID', 'Please enter a Workshop id or the link of a Workshop item.');
+    const done = new Set<string>();
+    const items = request.ids.flatMap((id) => ['+workshop_download_item', String(request.appId), id]);
+    const args = ['+force_install_dir', path.resolve(request.dir), '+login', 'anonymous', ...items, '+quit'];
+    const { tail } = await this.run({ ...request, args, timeoutMs: this.options.timeoutMs ?? WORKSHOP_TIMEOUT_MS }, (line) => {
+      const id = /Success\. Downloaded item (\d{1,20}) to /.exec(line)?.[1];
+      if (id !== undefined) done.add(id);
+    });
+    if (done.size === 0) this.assertLibraries(tail);
+    return { done, tail };
+  }
+
+  // One run of SteamCMD, with its last lines
+  private run(request: { dir: string; args: string[]; timeoutMs: number; signal: AbortSignal; onLine: (line: string) => void }, onLine: (line: string) => void): Promise<{ exitCode: number | null; tail: string[] }> {
+    return this.lock.run('steamcmd', async () => {
       await this.ensure(request.signal, request.onLine);
       await this.tuneDownloads();
       await mkdir(request.dir, { recursive: true });
       const { command, prefix } = this.command();
-      const success = successLine(request.appId);
-      let confirmed = false;
       const tail: string[] = [];
-      const meter = new SpeedMeter();
-      let step: SteamStep | null = null;
       const result = await this.options.runner({
         javaPath: command,
-        args: [...prefix, ...buildAppUpdateArgs(request.appId, request.branch, request.dir, request.validate, request.platformType)],
+        args: [...prefix, ...request.args],
         cwd: path.dirname(this.executable),
-        timeoutMs: this.options.timeoutMs ?? RUN_TIMEOUT_MS,
+        timeoutMs: request.timeoutMs,
         signal: request.signal,
         onLine: (line) => {
           request.onLine(line);
           tail.push(line);
           if (tail.length > 15) tail.shift();
-          if (success.test(line)) confirmed = true;
-          const parsed = parseSteamLine(line);
-          if (parsed !== null) {
-            if (parsed.step !== step) meter.reset();
-            step = parsed.step;
-            const bytesPerSecond = parsed.step === 'download' && parsed.doneBytes !== null ? meter.add(parsed.doneBytes) : null;
-            request.onProgress({ ...parsed, line, bytesPerSecond });
-          }
+          onLine(line);
         },
       }).catch((error: unknown) => {
         const code = (error as NodeJS.ErrnoException).code;
@@ -277,19 +314,13 @@ export class SteamCmd {
       });
       if (result.aborted) throw new AppError(500, 'INSTALL_ABORTED', 'The installation was interrupted (the application is shutting down).');
       if (result.timedOut) throw new AppError(500, 'STEAMCMD_FAILED', 'SteamCMD took too long and was stopped.', undefined, { reason: 'timeout', output: tail.join('\n') });
-      if (!confirmed) {
-        // the 32-bit loader of SteamCMD is missing on a 64-bit Linux without multiarch libraries
-        const missing32 = this.platform === 'linux' && tail.some((line) => /linux32\/steamcmd: (?:No such file or directory|cannot execute)|lib32gcc|libstdc\+\+\.so\.6/i.test(line));
-        throw new AppError(
-          500,
-          'STEAMCMD_FAILED',
-          missing32
-            ? 'SteamCMD needs 32-bit libraries on Linux. On Debian or Ubuntu install them with: sudo apt install lib32gcc-s1'
-            : `SteamCMD did not confirm the installation (exit code ${result.exitCode ?? 'unknown'}).\nLast output:\n${tail.join('\n')}`,
-          undefined,
-          { reason: missing32 ? 'lib32' : 'exit', output: tail.join('\n') },
-        );
-      }
+      return { exitCode: result.exitCode, tail };
     });
+  }
+
+  // the 32-bit loader of SteamCMD is missing on a 64-bit Linux without multiarch libraries
+  private assertLibraries(tail: readonly string[]): void {
+    if (this.platform !== 'linux' || !tail.some((line) => /linux32\/steamcmd: (?:No such file or directory|cannot execute)|lib32gcc|libstdc\+\+\.so\.6/i.test(line))) return;
+    throw new AppError(500, 'STEAMCMD_FAILED', 'SteamCMD needs 32-bit libraries on Linux. On Debian or Ubuntu install them with: sudo apt install lib32gcc-s1', undefined, { reason: 'lib32', output: tail.join('\n') });
   }
 }

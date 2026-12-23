@@ -45,7 +45,8 @@ export function HostedSettingsTab({ server, status, game }: { server: ServerView
       const after = Object.keys(changed).length > 0 ? await serversApi.updateGameSettings(server.id, changed) : server;
       if (autoStart !== server.autoStart) await serversApi.update(server.id, { autoStart });
       await refresh();
-      setSaved(server.installState === 'installed' && after.installState === 'pending' ? 'install' : 'start');
+      // also after an installation that failed: the other program is not there either
+      setSaved('program' in changed && after.installState === 'pending' ? 'install' : 'start');
     } catch (cause) {
       setError(cause);
     } finally {

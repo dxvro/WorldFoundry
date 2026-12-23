@@ -121,6 +121,16 @@ const exists = (file: string): Promise<'file' | 'dir' | null> =>
     () => null,
   );
 
+// The same for a configDir, which can lie deeper: a link on the way to it counts like one in its place
+async function isConfigDir(root: string, name: string): Promise<boolean> {
+  let at = root;
+  for (const part of name.split('/')) {
+    at = path.join(at, part);
+    if ((await exists(at)) !== 'dir') return false;
+  }
+  return true;
+}
+
 // What a backup of one server contains, relative to `root`: the world folders (always) and the configuration
 // (when asked). Minecraft reads its world name from server.properties; other games name fixed folders.
 export interface BackupLayout {
@@ -130,7 +140,11 @@ export interface BackupLayout {
   levelName: string;
   worlds: (level: string) => string[];
   configFiles: readonly string[];
+  // folders; one can lie deeper than directly in `root` ("a/b", with this slash on every system)
   configDirs: readonly string[];
+  // Items this server does not back up with its settings of now, though a backup of it can hold them. assertUsable
+  // decides about such a backup.
+  otherConfigItems?: readonly string[];
   // Whether a file is a configFile of the same game with other settings (its name contains the port, for example)
   otherConfigFile?: (name: string) => boolean;
   // true: the game can pause saving (Minecraft: save-off / save-all flush / save-on), so the archive is written while it runs
@@ -184,7 +198,7 @@ export async function collectLayout(
       out.rawBytes += stats.size;
     }
     for (const name of CONFIG_DIRS) {
-      if ((await exists(path.join(serverDir, name))) !== 'dir') continue;
+      if (!(await isConfigDir(serverDir, name))) continue;
       out.configItems.push(name);
       await walk(root, path.join(serverDir, name), name, out, 0);
     }
@@ -204,7 +218,7 @@ export async function hasLayoutData(layout: Pick<BackupLayout, 'root' | 'worlds'
   for (const name of layout.worlds(level)) if ((await exists(path.join(serverDir, name))) === 'dir') return true;
   if (!includeConfig) return false;
   for (const name of CONFIG_FILES) if ((await exists(path.join(serverDir, name))) === 'file') return true;
-  for (const name of CONFIG_DIRS) if ((await exists(path.join(serverDir, name))) === 'dir') return true;
+  for (const name of CONFIG_DIRS) if (await isConfigDir(serverDir, name)) return true;
   return false;
 }
 

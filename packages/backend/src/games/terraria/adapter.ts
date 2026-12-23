@@ -19,6 +19,7 @@ import { allocatePorts, exists, parseGameSettings, requireProgram, safeText } fr
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, ProgramUpdateSupport, StartPlan, WorldImportSupport } from '../types.js';
 import { findFiles, moveInto, noWorld } from '../../worldio/game-world.js';
 import { setIniValues } from '../zomboid/ini.js';
+import { modsDir, tmodloaderDir, writeEnabled } from './mod-store.js';
 import { fetchTmodloader, latestTmodloader, requireTmodloaderHost } from './tmodloader.js';
 
 // The official dedicated server comes as one zip per version from terraria.org; the list names the current one.
@@ -38,9 +39,10 @@ export const worldsDir = (dir: string, program: TerrariaProgram): string => path
 // A library of tModLoader (MonoMod) unpacks a small helper on every start and never deletes it. It would go to /tmp, where an
 // isolated server may not write.
 const helperDir = (dir: string): string => path.join(binaryDir(dir), 'native-helper');
-// what tModLoader keeps for itself: Mods with enabled.json, ModConfigs, and its own copies of the worlds in Worlds/Backups
-export const tmodloaderDir = (dir: string): string => path.join(dir, 'tmodloader');
 export const configFile = (dir: string): string => path.join(dir, 'serverconfig.txt');
+
+// a name in backups, so with this slash on every system
+const MOD_SETTINGS = 'tmodloader/ModConfigs';
 
 const WORLD = /^[A-Za-z0-9_ -]{1,40}$/;
 
@@ -138,7 +140,9 @@ export const terrariaWorldImport: WorldImportSupport = {
     for (const file of worlds) {
       const base = path.basename(file).replace(/\.wld$/i, '');
       for (const entry of await readdir(path.dirname(file))) {
-        if (entry === `${base}.wld` || entry.startsWith(`${base}.wld.`) || entry === `${base}.twld` || entry.startsWith(`${base}.twld.`)) await moveInto(path.join(path.dirname(file), entry), path.join(out, folder, entry));
+        const ending = entry.startsWith(base) ? entry.slice(base.length) : '';
+        // in small letters, which is how the server looks for them
+        if (/^\.t?wld(?:\.|$)/i.test(ending)) await moveInto(path.join(path.dirname(file), entry), path.join(out, folder, `${base}${ending.toLowerCase()}`));
       }
       names.push(base);
     }
@@ -309,6 +313,8 @@ export class TerrariaAdapter implements GameAdapter {
         await cp(fetched.folder, next, { recursive: true });
         await this.requireFiles(ctx.dir, next, program, 'install');
         ctx.signal.throwIfAborted();
+        // before the swap: when it cannot be made, the old program stays
+        await keepOrMakeServerFolder(ctx.dir, worldsDir(ctx.dir, program));
         const replaces = await exists(binaryDir(ctx.dir));
         // with retries: a virus scanner holds new programs open for a moment on Windows
         if (replaces) await renameWithRetry(binaryDir(ctx.dir), old);
@@ -326,7 +332,6 @@ export class TerrariaAdapter implements GameAdapter {
       await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
     }
     await this.requireFiles(ctx.dir, binaryDir(ctx.dir), program, 'install');
-    await keepOrMakeServerFolder(ctx.dir, worldsDir(ctx.dir, program));
     return { gameSettings: JSON.stringify({ ...settings, installedProgram: program, version }) };
   }
 
@@ -362,7 +367,10 @@ export class TerrariaAdapter implements GameAdapter {
     await this.requireHost(program);
     await this.requireFiles(dir, binaryDir(dir), program, 'start');
     await keepOrMakeServerFolder(dir, worldsDir(dir, program));
-    if (tmodloader) await keepOrMakeServerFolder(dir, tmodloaderDir(dir));
+    if (tmodloader) {
+      await keepOrMakeServerFolder(dir, modsDir(dir));
+      await writeEnabled(dir);
+    }
     await this.writeSettings(server, dir);
     return {
       kind: 'launch',
@@ -393,13 +401,16 @@ export class TerrariaAdapter implements GameAdapter {
   // Only the worlds of the chosen program: a restore replaces every world folder of the layout, and must leave those of
   // the other program alone.
   async backupLayout(server: Server, dir: string): Promise<BackupLayout> {
-    const own = WORLD_FOLDERS[parseTerrariaSettings(server).program];
+    const { program } = parseTerrariaSettings(server);
+    const own = WORLD_FOLDERS[program];
     return {
       root: dir,
       levelName: own,
       worlds: (level) => [level],
       configFiles: ['serverconfig.txt', 'banlist.txt'],
-      configDirs: [],
+      // the settings of the mods, which belong to the worlds of tModLoader; not the mods, which can be installed again
+      configDirs: program === 'tmodloader' ? [MOD_SETTINGS] : [],
+      otherConfigItems: [MOD_SETTINGS],
       live: false,
       saveCommand: 'save',
       validateLevel: (level) => {

@@ -43,7 +43,9 @@ import { UsageMonitor, defaultSources } from './system/usage.js';
 import { UsageHistory } from './system/usage-history.js';
 import { StorageUsage, type StorageUsageOptions } from './system/storage.js';
 import { ThunderstoreClient, ThunderstoreService, type ThunderstoreApi } from './games/thunderstore.js';
+import { TerrariaModsService } from './games/terraria/mods.js';
 import { SteamCmd } from './steam/steamcmd.js';
+import { SteamWorkshopPages, type WorkshopPagesApi } from './steam/workshop-page.js';
 import { JavaDetector, type JavaProbe } from './java/detect.js';
 import { ManagedRuntimes } from './java/managed.js';
 import { JavaService } from './java/service.js';
@@ -109,6 +111,7 @@ export interface ServiceOptions {
   palRest?: PalRest;
   udpProbe?: (port: number) => Promise<boolean>;
   workshopApi?: WorkshopApi;
+  workshopPages?: WorkshopPagesApi;
   satisfactoryHealth?: (port: number) => Promise<boolean>;
   satisfactoryPlayers?: (port: number) => Promise<number | null>;
   rcon?: Rcon;
@@ -215,6 +218,7 @@ export interface Services {
   discord: DiscordBotService;
   gamePlayers: GamePlayersService;
   arkMods: ArkModsService;
+  terrariaMods: TerrariaModsService;
   java: JavaService;
   manager: ProcessManager;
   sandbox: SandboxService;
@@ -714,6 +718,19 @@ export function createServices(options: ServiceOptions): Services {
   const workshopClient = options.workshopApi ?? new SteamWorkshopClient(options.fetch ?? fetch);
   const workshop = new ZomboidWorkshopService({ db, serversDir: config.serversDir, lock, guard, api: workshopClient });
   const arkMods = new ArkModsService({ db, serversDir: config.serversDir, lock, guard, api: workshopClient, adapter: ark });
+  const terrariaMods = new TerrariaModsService({
+    db,
+    serversDir: config.serversDir,
+    tmpDir: path.join(tmpDir, 'terraria-mods'),
+    lock,
+    leftovers,
+    guard,
+    api: workshopClient,
+    pages: options.workshopPages ?? new SteamWorkshopPages(options.fetch ?? fetch),
+    steam,
+    freeSpace,
+    logger,
+  });
   const ficsit = new FicsitService({
     db,
     serversDir: config.serversDir,
@@ -750,5 +767,5 @@ export function createServices(options: ServiceOptions): Services {
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
   const discord = new DiscordBotService({ db, bus, manager, activity, secrets, logger, ...options.discord });
-  return { lock, leftovers, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, storage, notify, discord, gamePlayers, arkMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, worldResets, customMods };
+  return { lock, leftovers, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, storage, notify, discord, gamePlayers, arkMods, terrariaMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, worldResets, customMods };
 }

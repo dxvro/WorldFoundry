@@ -48,8 +48,9 @@ export function checkManifest(raw: Buffer | null, entries: readonly string[], la
   const manifest = parseManifest(raw);
   const level = layout.validateLevel(manifest.levelName);
   const allowedWorlds = new Set(layout.worlds(level));
-  const allowedConfig = new Set([...layout.configFiles, ...layout.configDirs]);
-  const declared = new Set([...manifest.worlds, ...manifest.configItems]);
+  const allowedConfig = new Set([...layout.configFiles, ...layout.configDirs, ...(layout.otherConfigItems ?? [])]);
+  // of an item that lies deeper only the first folder is seen here; nothing but the item itself is taken out of it
+  const declared = new Set([...manifest.worlds, ...manifest.configItems.map((name) => name.split('/')[0] as string)]);
   const valid =
     manifest.worlds.every((name) => allowedWorlds.has(name)) &&
     manifest.configItems.every((name) => allowedConfig.has(name)) &&

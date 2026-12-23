@@ -53,16 +53,26 @@ Valheim and V Rising have a Mods tab for Thunderstore: search, install with all 
 Terraria has two server programs, chosen in the create wizard or later, while the server is stopped, in the game settings (Configuration):
 
 - **Terraria (official server)**, the default, from terraria.org.
-- **tModLoader**, for mods, from its releases on GitHub. WorldFoundry installs and runs it; the choice of mods from the Steam Workshop is still in progress. It runs on x64 Windows and Linux only. On Linux it needs the library ICU (`sudo apt install libicu-dev` on Debian or Ubuntu).
+- **tModLoader**, for mods, from its releases on GitHub. Mods from the Steam Workshop are installed in the Mods tab. It runs on x64 Windows and Linux only. On Linux it needs the library ICU (`sudo apt install libicu-dev` on Debian or Ubuntu).
 
 What to know about tModLoader:
 
-- Every player needs tModLoader too. It is free on Steam for owners of Terraria.
+- Every player needs tModLoader too. It is free on Steam for owners of Terraria. Missing mods they get from the server when they join.
 - It has an older version of Terraria than the official server, so it cannot open the worlds of that one. Each program therefore has worlds of its own: `worlds` and `worlds-tmodloader`. A change of the program never touches those of the other. Backups, exports and the reset cover the worlds of the chosen program; to restore a backup of the other one, change the program first.
 - After a change the server has to be installed again before it starts. Until that has worked the old program stays, and you can go back to it without an installation.
 - It needs .NET 8, which Microsoft has not supported since 2026-11-10: there are no security updates for it any more. WorldFoundry installs the last version from Microsoft into the program folder of the server (`server/dotnet`), only for this server. [Isolating the game servers](CONFIGURATION.md#isolating-game-servers) limits what a mod or a flaw can reach.
 - If a mod fails to load, tModLoader switches it off and starts without it. The console then shows a warning; the reason is in `server.log` (Console > Log files).
-- Settings, mods and tModLoader's own copies of the worlds are in `tmodloader`. The settings of mods are not part of a backup yet.
+- Settings, mods and tModLoader's own copies of the worlds are in `tmodloader`. The settings of mods (`tmodloader/ModConfigs`) are part of a backup that includes the settings; the mods are not, as they can be installed again. An older WorldFoundry that does not know them yet refuses such a backup. A copy of a server has the mods and their settings.
+
+The Mods tab of a server with tModLoader, while the server is stopped:
+
+- **Mods are programs written by strangers.** They run with the same rights as the server, so install only mods you trust, and [isolate the game servers](CONFIGURATION.md#isolating-game-servers) where that is possible.
+- Paste the link or the id of an item of the [Workshop of tModLoader](https://steamcommunity.com/app/1281930/workshop/); there is no search in WorldFoundry yet. SteamCMD downloads it without an account, together with its "Required items". WorldFoundry takes the newest file made for the installed tModLoader or an earlier one.
+- What a mod needs stands in its file. If something is missing there that the Workshop page does not name, nothing is installed, and the message names the mod to add first.
+- Switch mods on and off, remove them (not while another mod needs them), and check for updates. A failed update keeps the old file. After an update of tModLoader the mods stay; check them for updates, as some may need one.
+- A mod marked "Players" does nothing on the server.
+- Before every start WorldFoundry writes the mods that are switched on into `tmodloader/Mods/enabled.json`, because tModLoader takes out those that failed to load once.
+- `.tmod` files you put into `tmodloader/Mods` yourself are listed, but never changed, replaced or deleted. Whether they are loaded, you decide in `enabled.json`; WorldFoundry keeps your entries.
 
 SteamCMD is downloaded from Valve on first use and always logs in anonymously. On 64-bit Linux it needs 32-bit libraries (`sudo apt install lib32gcc-s1` on Debian or Ubuntu). The sections below describe Minecraft in detail.
 
