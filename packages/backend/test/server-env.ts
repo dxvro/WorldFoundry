@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process';
 import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '../src/app.js';
@@ -14,6 +13,7 @@ import { serializeLaunchSpec } from '../src/installer/launch-spec.js';
 import { JavaDetector } from '../src/java/detect.js';
 import { JavaService } from '../src/java/service.js';
 import { eq } from 'drizzle-orm';
+import { probePort } from '../src/process/ports.js';
 import { killWindowsTree, realSpawner, type ProcessSpawner, type ServerProcess, type SpawnRequest } from '../src/process/spawner.js';
 import type { RuntimeStatus } from '../src/process/types.js';
 import type { ServiceOptions } from '../src/services.js';
@@ -58,15 +58,24 @@ export class FakeSpawner implements ProcessSpawner {
   }
 }
 
+// A port the system hands out itself (listen on 0) can go to a test in another worker, or to an outgoing connection, before
+// the server under test takes it. So every worker has ports of its own, below the range Linux and Windows hand out from.
+const FIRST_PORT = 10_000;
+const WORKERS = 40;
+const PORTS_PER_WORKER = 500;
+// some games also use the ports right after their own
+const PORT_STEP = 4;
+const SLOTS = PORTS_PER_WORKER / PORT_STEP;
+const firstOfWorker = FIRST_PORT + (Number(process.env['VITEST_POOL_ID'] ?? 0) % WORKERS) * PORTS_PER_WORKER;
+// not always from the start: a server of the test file before can still be closing
+let nextSlot = Math.floor(Math.random() * SLOTS);
+
 export async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once('error', reject);
-    probe.listen(0, '0.0.0.0', () => {
-      const { port } = probe.address() as net.AddressInfo;
-      probe.close(() => resolve(port));
-    });
-  });
+  for (let tries = 0; tries < SLOTS; tries++) {
+    const port = firstOfWorker + (nextSlot++ % SLOTS) * PORT_STEP;
+    if ((await probePort(port)) === 'free') return port;
+  }
+  throw new Error('There is no free port for this test.');
 }
 
 export const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
