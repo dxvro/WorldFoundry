@@ -80,12 +80,16 @@ describe('App authentication', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
 
-    // the session expires on the server; the next API call is refused
-    world.authenticated = false;
     const user = userEvent.setup();
     await user.click(screen.getAllByRole('link', { name: 'System' })[0] as HTMLElement);
+    const network = await screen.findByRole('link', { name: 'Network and access' });
+    expect(screen.queryByRole('heading', { name: 'Sign-in required' })).not.toBeInTheDocument();
+
+    // the session expires on the server; the next API call is refused. Only now, because a call in the background
+    // may bring up the login screen before the click does
+    world.authenticated = false;
     // this part of the System page loads its data, which answers 401
-    await user.click(await screen.findByRole('link', { name: 'Network and access' }));
+    await user.click(network);
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Sign-in required' })).toBeInTheDocument());
   });
 
