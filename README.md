@@ -4,21 +4,20 @@
 
 WorldFoundry runs dedicated game servers on one of your own computers and is operated in the browser, from a PC, tablet or phone on your network. Creating, starting, monitoring, backing up, importing and exporting servers works without a command line.
 
-**Status: early preview (0.16.x).** Expect bugs and breaking changes, and make backups. How far each game is:
+**Status: early preview (0.17.x).** Expect bugs and breaking changes, and make backups. How far each game is:
 
 - **Minecraft** works and runs real servers.
 - **Project Zomboid** has run against a real server with real player data.
 - **ARK: Survival Ascended** runs a real server on Linux (the Windows server through GE-Proton), but has not gone through the [full checklist](docs/REAL-SERVER-TESTS.md) yet.
 - **Terraria with tModLoader** has been installed and started for real on Linux, with a mod from the Workshop, but without players.
 - **All other games** (Satisfactory, ARK: Survival Evolved, Valheim, 7 Days to Die, Palworld, V Rising, Astroneer, and Terraria without tModLoader) are tested only against simulated servers in the test suite, **not yet against the real game servers**.
-- **Astroneer** is not part of 0.16: it is in the source code (`main`) and comes with the next release.
 
 Every game except Minecraft and Project Zomboid is marked **Experimental** in the interface, which asks for a confirmation before such a server is created. Please report what does not work in the [issue tracker](https://github.com/dxvro/WorldFoundry/issues).
 
-## New in 0.16
+## New in 0.17
 
-- **Mods for V Rising** from Thunderstore: search, install with everything a mod needs and the BepInEx loader, and remove
-- **Mods for Terraria:** a server can run tModLoader instead of the official server. Paste the link of a mod from the Steam Workshop; WorldFoundry downloads it without a Steam account, together with the mods it needs, and updates it later
+- **Astroneer** is the eleventh game: servers with console, players, owner, password, backups and import of save games. It needs a public IPv4 address and a port forwarded in the router, see [Astroneer](#astroneer). There are no mods for it yet
+- **The warning before an update of WorldFoundry** now reaches the players in every game that has a chat command. Before, it used the command of Minecraft everywhere
 
 All versions and their changes are on the [Releases page](https://github.com/dxvro/WorldFoundry/releases).
 
@@ -36,7 +35,7 @@ All versions and their changes are on the [Releases page](https://github.com/dxv
 | Palworld | New: install, REST API for readiness, players, kick/ban and clean stop, PalWorldSettings.ini, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Own mods (.pak) |
 | Terraria | New: install, console, players, clean stop with exit, serverconfig.txt, backups (also while running), tModLoader as the server program. Started for real only with tModLoader on Linux, without players | Download from terraria.org; tModLoader from GitHub, its .NET runtime from Microsoft | Steam Workshop (tModLoader): by link, with the mods they need |
 | V Rising | New: install (Windows files; on Linux through GE-Proton), RCON console, game mode, difficulty, password and visibility as settings, admin and ban lists, save import, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Thunderstore: mods with dependencies and the BepInEx loader |
-| Astroneer | New, comes with the next release: install (Windows files; on Linux through GE-Proton), console, players with kick, admin, whitelist and block, player limit, password, owner, public IP address and encryption as settings, save import, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Not supported yet |
+| Astroneer | New: install (Windows files; on Linux through GE-Proton), console, players with kick, admin, whitelist and block, player limit, password, owner, public IP address and encryption as settings, save import, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Not supported yet |
 
 - **Minecraft:** NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 - **Project Zomboid:** Not an official Project Zomboid product. Not approved by or associated with The Indie Stone.

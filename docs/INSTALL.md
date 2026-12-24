@@ -114,12 +114,12 @@ Each package contains the official Node.js LTS runtime (only the executable, ver
 ### 2.2 Option A: installer (recommended)
 
 1. Open the releases page: <https://github.com/dxvro/WorldFoundry/releases>
-   Download `worldfoundry-<version>-setup.exe` (the examples below use 0.16.0; use the version you downloaded) and `SHA256SUMS.txt`.
+   Download `worldfoundry-<version>-setup.exe` (the examples below use 0.17.0; use the version you downloaded) and `SHA256SUMS.txt`.
 
 2. **Optional but recommended: check the checksum.** Open PowerShell in the download folder and run:
 
    ```powershell
-   Get-FileHash .\worldfoundry-0.16.0-setup.exe
+   Get-FileHash .\worldfoundry-0.17.0-setup.exe
    ```
 
    Compare the `Hash` value with the line for the setup file in `SHA256SUMS.txt`. Upper and lower case do not matter.
@@ -149,7 +149,7 @@ Each package contains the official Node.js LTS runtime (only the executable, ver
 **Silent installation (optional, administrator command prompt):**
 
 ```bat
-worldfoundry-0.16.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+worldfoundry-0.17.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 Without `/TASKS`, both tasks (firewall and Start menu) are enabled. To choose them yourself, use `/TASKS="firewall,startmenu"`, or `/TASKS=""` for none. A silent installation shows no token, so read `credentials.txt` afterwards.
@@ -213,7 +213,7 @@ The files of the self-update are in `C:\ProgramData\WorldFoundry Update`.
 - **In the app (recommended):** WorldFoundry shows a banner when a new release exists. Under **System > Updates**, click **Update now** and confirm. See section 6.
 - **By hand:** run the new `worldfoundry-<version>-setup.exe` over the existing installation. The installer stops the service, replaces the program files, starts the service again, and keeps your data, servers, configuration and token.
 - **Version 0.4.0 or older:** install the new version once by hand; afterwards updates are found automatically.
-- **Firewall:** if the rules of the installer exist, an update creates them again with the port ranges of the new version, so the ports of new games are added (after 0.16.0: UDP 8777-8787 for Astroneer). Rules you made by hand stay as they are; open the new range yourself, in an administrator PowerShell:
+- **Firewall:** if the rules of the installer exist, an update creates them again with the port ranges of the new version, so the ports of new games are added (new in 0.17.0: UDP 8777-8787 for Astroneer). Rules you made by hand stay as they are; open the new range yourself, in an administrator PowerShell:
 
   ```powershell
   New-NetFirewallRule -DisplayName "WorldFoundry - Astroneer (UDP)" -Direction Inbound -Protocol UDP -LocalPort 8777-8787 -Action Allow -Profile Private
@@ -297,7 +297,7 @@ Install `gzip` the same way if it is missing. `sha256sum`, `useradd`/`groupadd`,
 - `worldfoundry-<version>-linux-x64.tar.gz` (Intel or AMD) **or** `worldfoundry-<version>-linux-arm64.tar.gz` (ARM 64-bit)
 - `SHA256SUMS.txt`
 
-Put both files in the same folder. The examples below use version 0.16.0; use the version you downloaded.
+Put both files in the same folder. The examples below use version 0.17.0; use the version you downloaded.
 
 **Step 2: check the checksum.**
 
@@ -305,13 +305,13 @@ Put both files in the same folder. The examples below use version 0.16.0; use th
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
-The output should contain `worldfoundry-0.16.0-linux-x64.tar.gz: OK` (or the arm64 file name). If it says `FAILED`, download the file again and do not install it.
+The output should contain `worldfoundry-0.17.0-linux-x64.tar.gz: OK` (or the arm64 file name). If it says `FAILED`, download the file again and do not install it.
 
 **Step 3: extract the archive.**
 
 ```bash
-tar -xzf worldfoundry-0.16.0-linux-x64.tar.gz
-cd worldfoundry-0.16.0-linux-x64
+tar -xzf worldfoundry-0.17.0-linux-x64.tar.gz
+cd worldfoundry-0.17.0-linux-x64
 ```
 
 **Step 4: run the installer.**
@@ -415,14 +415,14 @@ sudo systemctl stop worldfoundry
 - **By hand:** download the new archive, check its checksum, extract it, and run the installer in the new folder:
 
   ```bash
-  tar -xzf worldfoundry-0.16.0-linux-x64.tar.gz
-  cd worldfoundry-0.16.0-linux-x64
+  tar -xzf worldfoundry-0.17.0-linux-x64.tar.gz
+  cd worldfoundry-0.17.0-linux-x64
   sudo ./install.sh
   ```
 
   The installer stops the service (servers stop cleanly, which can take a few minutes), replaces the program files, keeps the data and configuration, and starts the service again. Database migrations run on start.
 - **Version 0.4.0 or older:** install the new version once by hand (`install.sh`); afterwards updates are found automatically.
-- **Firewall:** an update does not change the firewall, also when `--open-firewall` was used before. Ports of games that came later stay closed until you open them once. After 0.16.0 that is UDP 8777-8787 for Astroneer: `sudo ufw allow 8777:8787/udp`, or with `firewalld` `sudo firewall-cmd --permanent --add-port=8777-8787/udp && sudo firewall-cmd --reload`. Updating by hand with `sudo ./install.sh --open-firewall` does the same.
+- **Firewall:** an update does not change the firewall, also when `--open-firewall` was used before. Ports of games that came later stay closed until you open them once. With 0.17.0 that is UDP 8777-8787 for Astroneer: `sudo ufw allow 8777:8787/udp`, or with `firewalld` `sudo firewall-cmd --permanent --add-port=8777-8787/udp && sudo firewall-cmd --reload`. Updating by hand with `sudo ./install.sh --open-firewall` does the same.
 
 ### 3.6 Uninstalling on Linux
 
