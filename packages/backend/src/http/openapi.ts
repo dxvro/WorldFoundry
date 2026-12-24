@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { BackupCheckSettingsSchema, BackupScheduleSchema, CreateBackupSchema, UpdateBackupNoteSchema } from '../backups/service.js';
 import { TmodInstallSchema, TmodToggleSchema, TmodUpdateSchema } from '../games/terraria/mods.js';
+import { SatisfactoryClaimSchema, SatisfactoryPasswordChangeSchema, SatisfactoryPasswordCheckSchema } from '../games/satisfactory/access.js';
 import { ArkModsSaveSchema } from '../games/ark/mods.js';
 import { WorkshopSaveSchema } from '../games/zomboid/workshop.js';
 import { CreateNotificationTargetSchema, UpdateNotificationTargetSchema } from '../notify/service.js';
@@ -56,6 +57,9 @@ export const BODY_SCHEMAS: Readonly<Record<string, ZodSchema>> = {
   'PATCH /api/system/discord': DiscordBotUpdateSchema,
   'PUT /api/servers/:serverId/workshop': WorkshopSaveSchema,
   'PUT /api/servers/:serverId/ark-mods': ArkModsSaveSchema,
+  'POST /api/servers/:serverId/satisfactory/claim': SatisfactoryClaimSchema,
+  'PUT /api/servers/:serverId/satisfactory/password': SatisfactoryPasswordChangeSchema,
+  'POST /api/servers/:serverId/satisfactory/password/check': SatisfactoryPasswordCheckSchema,
   'POST /api/servers/:serverId/terraria-mods': TmodInstallSchema,
   'POST /api/servers/:serverId/terraria-mods/update': TmodUpdateSchema,
   'PATCH /api/servers/:serverId/terraria-mods/:name': TmodToggleSchema,

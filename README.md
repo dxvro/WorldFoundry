@@ -93,7 +93,7 @@ WorldFoundry downloads SteamCMD from Valve into its data folder on first use and
 
 ## Satisfactory
 
-On Linux every Satisfactory server gets its own home folder (`home/` in the server folder), so save games of several servers stay apart, and stopping sends SIGINT so the game saves and quits. On Windows the game keeps its saves in `%LOCALAPPDATA%\FactoryGame` for every server of the computer, and stopping ends the process at once. After the first start, claim the server in the game (Server Manager); WorldFoundry does not know its admin password.
+On Linux every Satisfactory server gets its own home folder (`home/` in the server folder), so save games of several servers stay apart, and stopping sends SIGINT so the game saves and quits. On Windows the game keeps its saves in `%LOCALAPPDATA%\FactoryGame` for every server of the computer, and stopping ends the process at once. After the first start, claim the server in its settings in WorldFoundry or in the game (Server Manager); WorldFoundry does not store its admin password.
 
 ## ARK: Survival Evolved
 

@@ -1095,6 +1095,22 @@ export interface DiscordTestResult {
   problem: DiscordProblem | null;
 }
 
+// Satisfactory: what the running game says about its passwords; null: not known (the server is not online, or no password)
+export interface SatisfactoryAccess {
+  online: boolean;
+  // has an admin password
+  claimed: boolean | null;
+  hasPassword: boolean | null;
+  // whether the stored player password is the one that is set
+  passwordKnown: boolean | null;
+}
+
+export interface SatisfactoryClaimResult {
+  access: SatisfactoryAccess;
+  // the server is claimed, but the player password could not be set
+  passwordError: ErrorBody['error'] | null;
+}
+
 // CurseForge (Minecraft): the API key is write-only, the interface only learns whether one is set
 export interface CurseForgeStatus {
   configured: boolean;

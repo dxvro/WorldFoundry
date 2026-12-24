@@ -410,6 +410,12 @@ export class ProcessManager implements ServerRuntimeGuard {
     return this.limits.change(instance, limits);
   }
 
+  // Game settings a running server has taken over already, without a restart
+  updateGameSettings(serverId: string, gameSettings: string): void {
+    const instance = this.instances.get(serverId);
+    if (instance !== undefined && instance.server !== null) instance.server = { ...instance.server, gameSettings };
+  }
+
   limitsStatus(): ReturnType<ResourceLimiter['status']> {
     return this.limits.status();
   }

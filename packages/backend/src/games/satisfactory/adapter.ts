@@ -1,5 +1,4 @@
 import { copyFile, rename } from 'node:fs/promises';
-import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
@@ -16,6 +15,7 @@ import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { parseGameSettings, requireProgram, steamInstall } from '../steam-game.js';
 import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
+import { healthCheck, SatisfactoryClients } from './api.js';
 import { satisfactoryWorldImport } from './world-import.js';
 import { satisfactoryCustomMods } from './custom-mods.js';
 
@@ -27,10 +27,14 @@ export const binaryDir = (dir: string): string => path.join(dir, 'server');
 // Linux: the server writes below $HOME/.config/Epic; every server gets its own home, so saves never mix
 export const homeDir = (dir: string): string => path.join(dir, 'home');
 
+export const SatisfactoryPasswordSchema = z.string().min(1).max(64).regex(/^\P{Cc}*$/u);
+
 export const SatisfactorySettingsSchema = z
   .object({
     branch: z.enum(['public', 'experimental']),
     reliablePort: z.number().int().min(1024).max(65535),
+    // the player password, once the game has accepted it; absent: none, or not known
+    password: SatisfactoryPasswordSchema.optional(),
   })
   .strict();
 export type SatisfactorySettings = z.infer<typeof SatisfactorySettingsSchema>;
@@ -46,71 +50,6 @@ export const CreateSatisfactorySchema = z
   .strict();
 
 export const parseSatisfactorySettings = (server: Pick<Server, 'gameSettings'>): SatisfactorySettings => parseGameSettings(SatisfactorySettingsSchema, server);
-
-// The dedicated server's HTTPS API answers HealthCheck without a login once the game is up. Its certificate is
-// self-signed, and the request only ever goes to this computer.
-export function healthCheck(port: number, timeoutMs = 3000): Promise<boolean> {
-  return new Promise((resolve) => {
-    const body = JSON.stringify({ function: 'HealthCheck', data: { clientCustomData: '' } });
-    const request = https.request(
-      { host: '127.0.0.1', port, path: '/api/v1', method: 'POST', rejectUnauthorized: false, timeout: timeoutMs, headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } },
-      (response) => {
-        let text = '';
-        response.setEncoding('utf8');
-        response.on('data', (chunk: string) => {
-          if (text.length < 10_000) text += chunk;
-        });
-        response.on('end', () => {
-          try {
-            const parsed = JSON.parse(text) as { data?: { health?: unknown } };
-            resolve(response.statusCode === 200 && typeof parsed.data?.health === 'string');
-          } catch {
-            resolve(false);
-          }
-        });
-      },
-    );
-    request.on('timeout', () => request.destroy());
-    request.on('error', () => resolve(false));
-    request.end(body);
-  });
-}
-
-function apiCall(port: number, fn: string, data: Record<string, unknown> | null, token: string | null, timeoutMs = 3000): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const body = JSON.stringify(data === null ? { function: fn } : { function: fn, data });
-    const headers: Record<string, string | number> = { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) };
-    if (token !== null) headers['Authorization'] = `Bearer ${token}`;
-    const request = https.request({ host: '127.0.0.1', port, path: '/api/v1', method: 'POST', rejectUnauthorized: false, timeout: timeoutMs, headers }, (response) => {
-      let text = '';
-      response.setEncoding('utf8');
-      response.on('data', (chunk: string) => {
-        if (text.length < 100_000) text += chunk;
-      });
-      response.on('end', () => {
-        try {
-          resolve(text === '' ? null : JSON.parse(text));
-        } catch {
-          reject(new Error('invalid answer'));
-        }
-      });
-    });
-    request.on('timeout', () => request.destroy(new Error('timeout')));
-    request.on('error', reject);
-    request.end(body);
-  });
-}
-
-// Players online, through the HTTPS API: a client login works without a password unless the owner set a
-// client protection password; then the number stays unknown.
-export async function satisfactoryPlayerCount(port: number): Promise<number | null> {
-  const login = (await apiCall(port, 'PasswordlessLogin', { minimumPrivilegeLevel: 'Client' }, null)) as { data?: { authenticationToken?: unknown } } | null;
-  const token = login?.data?.authenticationToken;
-  if (typeof token !== 'string') return null;
-  const state = (await apiCall(port, 'QueryServerState', null, token)) as { data?: { serverGameState?: { numConnectedPlayers?: unknown } } } | null;
-  const count = state?.data?.serverGameState?.numConnectedPlayers;
-  return typeof count === 'number' ? count : null;
-}
 
 export interface SatisfactoryAdapterOptions {
   steam: SteamCmd;
@@ -131,6 +70,7 @@ export class SatisfactoryAdapter implements GameAdapter {
   readonly customMods = satisfactoryCustomMods;
   readonly stopCommand = null;
   readonly stopSignal = 'SIGINT' as const;
+  readonly clients = new SatisfactoryClients();
   private readonly platform: NodeJS.Platform;
 
   constructor(private readonly options: SatisfactoryAdapterOptions) {
@@ -142,7 +82,8 @@ export class SatisfactoryAdapter implements GameAdapter {
   }
 
   async playerList(server: Server): Promise<{ names: string[] | null; count: number | null }> {
-    return { names: null, count: await (this.options.playerCount ?? satisfactoryPlayerCount)(server.port) };
+    const { playerCount } = this.options;
+    return { names: null, count: playerCount === undefined ? await this.clients.playerCount(server.id, server.port, parseSatisfactorySettings(server).password) : await playerCount(server.port) };
   }
 
   private get platformDir(): string {
@@ -206,6 +147,7 @@ export class SatisfactoryAdapter implements GameAdapter {
     await requireProgram(dir, executable, 'start');
     await keepOrMakeServerFolder(dir, homeDir(dir));
     const health = this.options.health ?? healthCheck;
+    this.clients.forget(server.id);
     return {
       kind: 'launch',
       plan: {

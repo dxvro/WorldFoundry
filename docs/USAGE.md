@@ -56,7 +56,7 @@ The interface needs no internet access: fonts are bundled and there are no CDN s
 | --- | --- | --- | --- | --- |
 | Minecraft: Java Edition | Official source of the loader | Modrinth, CurseForge (with your own API key), own files | Whitelist, operators, bans of players and addresses | Move to another Minecraft version, create a copy on it, or update an installed Modrinth modpack with a three-way preview and automatic safety backup (Settings). Automatic search for mod updates. |
 | Project Zomboid | SteamCMD (app 380870) | Steam Workshop, own files | Kick, ban, unban, give and take admin rights | Admin password for the game is created by WorldFoundry. |
-| Satisfactory | SteamCMD (app 1690800) | ficsit.app, own files | None (only the number of players) | Claim the server in the game after the first start. Linux keeps each server apart; on Windows saves are shared. |
+| Satisfactory | SteamCMD (app 1690800) | ficsit.app, own files | None (only the number of players) | Claim the server after the first start, see [Satisfactory](#satisfactory). Linux keeps each server apart; on Windows saves are shared. |
 | ARK: Survival Evolved | SteamCMD (app 376030) | Steam Workshop, own files | Kick, ban, unban | Commands, players and the clean stop go through RCON with the admin password WorldFoundry creates. |
 | ARK: Survival Ascended | SteamCMD (app 2430930) | CurseForge project ids, downloaded by the server | Kick, ban, unban | Windows files; on Linux through GE-Proton. RCON like ARK: Survival Evolved. |
 | Valheim | SteamCMD (app 896660) | Thunderstore | None; admin and ban lists are settings files | No console commands. |
@@ -97,6 +97,15 @@ The Mods area of a server with tModLoader, while the server is stopped:
 - `.tmod` files you put into `tmodloader/Mods` yourself are listed, but never changed, replaced or deleted. Whether they are loaded, you decide in `enabled.json`; WorldFoundry keeps your entries.
 
 SteamCMD is downloaded from Valve on first use and always logs in anonymously. On 64-bit Linux it needs 32-bit libraries, which `install.sh` installs (by hand: `sudo apt install lib32gcc-s1` on Debian or Ubuntu). The sections from [Creating, installing and starting servers](#creating-installing-and-starting-servers) on describe Minecraft in detail.
+
+### Satisfactory
+
+A new server has to be claimed once: it gets its name and an admin password. While the server is online, do this under Settings > General > **Player password**, or in the game (Server Manager).
+
+- **Claiming in WorldFoundry:** choose an admin password of at least 8 characters and, if you want, a player password. The server gets the name it has in WorldFoundry. Keep the admin password safe: WorldFoundry does not store it and asks for it at every change.
+- **Player password:** players enter it to join. Set or remove it in the same place with the admin password. It applies at once and is shown there to everyone who may change the settings of the server.
+- **Set in the game:** WorldFoundry then does not know the player password, and the number of players stays unknown. Enter the password once in the same place; the admin password is not needed for this.
+- A copy of a server keeps the claim and the passwords.
 
 ### Astroneer
 

@@ -34,6 +34,7 @@ import { ZomboidAdapter } from './games/zomboid/adapter.js';
 import { SatisfactoryAdapter } from './games/satisfactory/adapter.js';
 import { ArkAdapter, type Rcon } from './games/ark/adapter.js';
 import { ArkModsService } from './games/ark/mods.js';
+import { SatisfactoryAccessService } from './games/satisfactory/access.js';
 import { FicsitClient, FicsitService, type FicsitApi } from './games/satisfactory/ficsit.js';
 import { VRisingAdapter } from './games/vrising/adapter.js';
 import { AstroneerAdapter } from './games/astroneer/adapter.js';
@@ -211,6 +212,7 @@ export interface Services {
   logFiles: LogFilesService;
   workshop: ZomboidWorkshopService;
   ficsit: FicsitService;
+  satisfactoryAccess: SatisfactoryAccessService;
   thunderstore: ThunderstoreService;
   usage: UsageMonitor;
   usageHistory: UsageHistory;
@@ -747,6 +749,7 @@ export function createServices(options: ServiceOptions): Services {
     ...(options.ficsitFetch === undefined ? {} : { fetch: options.ficsitFetch }),
     ...(options.platform === undefined ? {} : { platform: options.platform }),
   });
+  const satisfactoryAccess = new SatisfactoryAccessService({ db, lock, bus, manager, clients: satisfactory.clients });
   const thunderstore = new ThunderstoreService({
     db,
     serversDir: config.serversDir,
@@ -774,5 +777,5 @@ export function createServices(options: ServiceOptions): Services {
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
   const discord = new DiscordBotService({ db, bus, manager, activity, secrets, logger, ...options.discord });
-  return { lock, leftovers, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, thunderstore, usage, usageHistory, storage, notify, discord, gamePlayers, arkMods, terrariaMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, worldResets, customMods };
+  return { lock, leftovers, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, satisfactoryAccess, thunderstore, usage, usageHistory, storage, notify, discord, gamePlayers, arkMods, terrariaMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, worldResets, customMods };
 }

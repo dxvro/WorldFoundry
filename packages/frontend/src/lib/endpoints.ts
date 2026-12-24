@@ -2,6 +2,8 @@ import type { GamesInfo } from '@worldfoundry/backend/contract';
 import { request } from './api';
 import type {
   LogFileInfo,
+  SatisfactoryAccess,
+  SatisfactoryClaimResult,
   LogFileText,
   AccountView,
   InviteCreated,
@@ -541,6 +543,14 @@ export const ficsitApi = {
     request(`${server(id)}/ficsit/search`, { query: { query, offset }, ...(signal === undefined ? {} : { signal }) }),
   install: (id: string, reference: string): Promise<{ installed: FicsitMod[] }> => request(`${server(id)}/ficsit/mods`, { method: 'POST', body: { reference } }),
   remove: (id: string, reference: string): Promise<{ removed: string }> => request(`${server(id)}/ficsit/mods/${enc(reference)}`, { method: 'DELETE' }),
+};
+
+export const satisfactoryApi = {
+  access: (id: string, signal?: AbortSignal): Promise<SatisfactoryAccess> => request(`${server(id)}/satisfactory/access`, signal === undefined ? {} : { signal }),
+  claim: (id: string, input: { adminPassword: string; password?: string }): Promise<SatisfactoryClaimResult> => request(`${server(id)}/satisfactory/claim`, { method: 'POST', body: input }),
+  // null removes the player password
+  setPassword: (id: string, input: { adminPassword: string; password: string | null }): Promise<SatisfactoryAccess> => request(`${server(id)}/satisfactory/password`, { method: 'PUT', body: input }),
+  checkPassword: (id: string, password: string): Promise<SatisfactoryAccess> => request(`${server(id)}/satisfactory/password/check`, { method: 'POST', body: { password } }),
 };
 
 export interface GamePlayersView {

@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n';
 import { serversApi } from '../../lib/endpoints';
 import type { RuntimeStatus, ServerView } from '../../lib/types';
 import { DeleteServerSection } from './DeleteServerSection';
+import { SatisfactoryAccessSection } from './SatisfactoryAccessSection';
 import { SettingsPart } from './SettingsPart';
 import { GameUpdateSection } from './GameUpdateSection';
 
@@ -55,6 +56,7 @@ export function SatisfactorySettingsTab({ server, status }: { server: ServerView
           </div>
         </dl>
       </Section>
+      <SatisfactoryAccessSection server={server} status={status} />
       <Section title={s.memoryTitle}>
         <div className="space-y-4">
           <Toggle checked={autoStart} onChange={setAutoStart} label={s.autostart} description={s.autostartHint} />

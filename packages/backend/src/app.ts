@@ -23,6 +23,7 @@ import { registerConfigFileRoutes } from './http/routes/config-files.js';
 import { registerLogRoutes } from './http/routes/logs.js';
 import { registerWorkshopRoutes } from './http/routes/workshop.js';
 import { registerFicsitRoutes } from './http/routes/ficsit.js';
+import { registerSatisfactoryRoutes } from './http/routes/satisfactory.js';
 import { registerThunderstoreRoutes } from './http/routes/thunderstore.js';
 import { registerCustomModRoutes } from './http/routes/custom-mods.js';
 import { registerGamePlayerRoutes } from './http/routes/game-players.js';
@@ -151,6 +152,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerLogRoutes(app, services.logFiles);
   registerWorkshopRoutes(app, services.workshop);
   registerFicsitRoutes(app, services.ficsit);
+  registerSatisfactoryRoutes(app, services.satisfactoryAccess);
   registerThunderstoreRoutes(app, services.thunderstore);
   registerCustomModRoutes(app, services.customMods, services.imports.maxUploadBytes);
   registerGamePlayerRoutes(app, services.gamePlayers);
