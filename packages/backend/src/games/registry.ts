@@ -268,6 +268,25 @@ export const GAMES: readonly GameDefinition[] = [
       },
     ],
   },
+  {
+    id: 'astroneer',
+    name: 'Astroneer',
+    summary: 'Space sandbox: reshape planets, build bases and explore a solar system in a small group. Windows server; on Linux it runs through Proton.',
+    diskGb: 4,
+    ramGb: 6,
+    hasHeapLimit: false,
+    availability: 'available',
+    tested: false,
+    features: [],
+    rightsHolders: ['System Era Softworks'],
+    disclaimer: notA('Astroneer', 'System Era Softworks'),
+    eula: { name: 'Steam Subscriber Agreement', url: 'https://store.steampowered.com/subscriber_agreement/' },
+    delivery: { kind: 'steamcmd', appId: 728470, anonymous: true },
+    platforms: ['win32', 'linux'],
+    ports: [{ purpose: 'Game', port: 8777, protocol: 'udp' }],
+    // WorldFoundry has no mod support for Astroneer yet
+    modSources: [],
+  },
 ];
 
 const BY_ID = new Map<GameId, GameDefinition>(GAMES.map((game) => [game.id, game]));

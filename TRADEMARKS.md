@@ -64,6 +64,12 @@ Terraria is a trademark of Re-Logic. The dedicated server is downloaded from ter
 
 V Rising is a trademark of Stunlock Studios. The dedicated server is downloaded with SteamCMD. Mods and the BepInEx pack come from Thunderstore (<https://thunderstore.io>), which does not endorse WorldFoundry. On Linux it runs through GE-Proton, an open-source project (<https://github.com/GloriousEggroll/proton-ge-custom>) that does not endorse WorldFoundry.
 
+## Astroneer
+
+**Not an official Astroneer product. Not approved by or associated with System Era Softworks.**
+
+Astroneer is a trademark of System Era Softworks. The dedicated server is downloaded with SteamCMD. On Linux it runs through GE-Proton, an open-source project (<https://github.com/GloriousEggroll/proton-ge-custom>) that does not endorse WorldFoundry.
+
 ## Steam
 
 Steam, SteamCMD and the Steam Workshop are trademarks and services of Valve Corporation. WorldFoundry is not affiliated with Valve. SteamCMD is downloaded from Valve on your machine and used under the Steam Subscriber Agreement (<https://store.steampowered.com/subscriber_agreement/>), which you accept yourself.

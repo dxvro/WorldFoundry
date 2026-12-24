@@ -17,6 +17,7 @@ import { Link, serverPath, useRouter, type ServerTab } from '../lib/router';
 import { useLive } from '../live/LiveProvider';
 import { GAME_UI, preloadServerTab, tabsOf } from '../games/ui';
 import { GameTile } from '../games/GameTile';
+import { joinHostOf } from '../games/hosted';
 import { formatJoinAddress, useLanHost } from '../lib/lan';
 import { preloadOnHover } from './preload';
 import { contentNames } from './server/contentNames';
@@ -47,7 +48,7 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
   const { navigate } = useRouter();
   const server = state.servers?.find((entry) => entry.id === id);
   const actions = useServerActions(id);
-  const host = useLanHost();
+  const lanHost = useLanHost();
   const sections = useGlide<HTMLUListElement>();
   const partLinks = useGlide<HTMLUListElement>();
 
@@ -106,6 +107,7 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
   const Tab = ui.tabs[tab]?.Component;
   const modsTab = parts.find((part) => groupOf(part) === 'mods') ?? 'mods';
   const ports = ui.ports(server, t);
+  const host = joinHostOf(server, lanHost);
   const joinAddress = host === null ? null : formatJoinAddress(host, status.port ?? server.port);
   // one line under the name: the game, the one setting that tells servers of a game apart, where to join, who plays
   const facts: ReactNode[] = [

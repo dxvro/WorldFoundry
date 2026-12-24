@@ -121,7 +121,8 @@ export interface GameImportResult extends RestoreResult {
 const serverBusy = (): AppError => new AppError(409, 'SERVER_BUSY', 'Another task is changing this server right now. Please try again when it has ended.');
 
 const safeFileName = (name: string): string => {
-  const base = path.basename(name.replace(/\\/g, '/')).replace(/[^A-Za-z0-9._ -]/g, '_').trim();
+  // "$" is part of the names of Astroneer's save games
+  const base = path.basename(name.replace(/\\/g, '/')).replace(/[^A-Za-z0-9._ $-]/g, '_').trim();
   return base === '' || base.startsWith('.') ? 'upload' : base.slice(0, 120);
 };
 

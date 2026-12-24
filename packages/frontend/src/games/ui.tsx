@@ -191,9 +191,20 @@ export const GAME_UI: Record<GameId, GameUi> = {
     facts: worldFact('saveName'),
     ports: queryPortOf,
   },
+  astroneer: {
+    tabs: { overview, console, players, backups, config: hostedConfig('astroneer'), files },
+    Wizard: hostedWizard('astroneer'),
+    facts: () => [],
+    ports: portOf,
+    worldFiles: '.savegame,.zip,.tar.gz,.tgz',
+  },
 };
 
 export const tabsOf = (game: GameId): ServerTab[] => Object.keys(GAME_UI[game].tabs) as ServerTab[];
+
+// not every game has mods in WorldFoundry
+const MOD_TABS: readonly ServerTab[] = ['mods', 'workshop', 'ficsit', 'thunderstore'];
+export const hasMods = (game: GameId): boolean => MOD_TABS.some((part) => GAME_UI[game].tabs[part] !== undefined);
 
 export function preloadServerTab(part: ServerTab, game: GameId): void {
   // Hover/focus preloads are ignored on failure; only a tab the user opens reaches LazyBoundary.

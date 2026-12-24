@@ -11,6 +11,7 @@ import { StopAll } from '../components/StopAll';
 import { Button, EmptyState, ErrorNotice, LoadingBlock, Notice } from '../components/ui';
 import { useGames } from '../games/GamesProvider';
 import { GameTile } from '../games/GameTile';
+import { joinHostOf } from '../games/hosted';
 import { GAME_ORDER } from '../games/look';
 import { GAME_UI } from '../games/ui';
 import { renderOptionalRef, renderRef, useI18n } from '../i18n';
@@ -117,11 +118,12 @@ function StatusDetail({ server, status, install, crash }: Omit<RowProps, 'host'>
   return null;
 }
 
-function ServerCard({ server, status, install, crash, host, style }: RowProps & { style: CSSProperties | undefined }): ReactNode {
+function ServerCard({ server, status, install, crash, host: lanHost, style }: RowProps & { style: CSSProperties | undefined }): ReactNode {
   const { t } = useI18n();
   const { nameOf } = useGames();
   const actions = useServerActions(server.id);
   const port = status.port ?? server.port;
+  const host = joinHostOf(server, lanHost);
   const address = host === null ? null : formatJoinAddress(host, port);
   const players = playerCount(status);
   const online = status.state === 'online';

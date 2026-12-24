@@ -65,6 +65,22 @@ export function isLocalAddress(address: string): boolean {
   return family !== 0 && LOCAL_NETWORKS.check(bare, family === 6 ? 'ipv6' : 'ipv4');
 }
 
+// The other IPv4 ranges nobody on the internet can be reached at: "this network", protocol assignments, the addresses of
+// documentation, benchmarks, multicast and everything above it.
+const UNREACHABLE_NETWORKS = new net.BlockList();
+for (const [address, prefix] of [
+  ['0.0.0.0', 8],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 3],
+] as const) UNREACHABLE_NETWORKS.addSubnet(address, prefix, 'ipv4');
+
+// Whether an address can belong to a computer or a router on the internet
+export const isPublicIPv4 = (address: string): boolean => net.isIPv4(address) && !isLocalAddress(address) && !UNREACHABLE_NETWORKS.check(address, 'ipv4');
+
 export const isLoopbackAddress = (address: string | undefined): boolean => address !== undefined && (address === '::1' || /^(::ffff:)?127\./.test(address));
 
 // family is a string in current Node, but older versions reported the number 4

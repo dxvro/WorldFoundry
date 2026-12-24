@@ -42,10 +42,11 @@ This guide covers installing the ready-made packages on **Windows** and **Linux*
 | 8888-8899 | TCP | Satisfactory reliable port | Players |
 | 2456-2470 | UDP | Valheim (game port and the query port after it) | Players |
 | 8211-8221 | UDP | Palworld game port | Players |
+| 8777-8787 | UDP | Astroneer (one port per server, no query port) | Players |
 | 9876-9890 | UDP | V Rising (game port and the query port after it) | Players |
 | 26900-26910 | TCP and UDP | 7 Days to Die (game port and the two ports after it) | Players |
 | 27015-27030 | UDP | Steam query ports of ARK and Palworld (server list) | Players |
-| 27020+, 8081+, 8212+ | TCP | RCON (ARK, ARK: Survival Ascended, V Rising from 9900), telnet (7 Days to Die), REST API (Palworld). Used only by WorldFoundry on this computer: never forward them to the internet. | Nobody |
+| 27020+, 8081+, 8212+, 1234+ | TCP | RCON (ARK, ARK: Survival Ascended, V Rising from 9900), telnet (7 Days to Die), REST API (Palworld), console (Astroneer). Used only by WorldFoundry on this computer: never forward them to the internet. | Nobody |
 
 The installers open the player ports above for private networks when you choose the firewall task. Each server shows its own ports on its page.
 
@@ -64,8 +65,9 @@ The computer needs HTTPS access to these hosts, depending on what you use:
 - **Mods from Thunderstore** (Valheim, V Rising): `thunderstore.io`, `gcdn.thunderstore.io`, `ccdn.thunderstore.io`; the first start of V Rising with mods also needs `unity.bepinex.dev`
 - **Mods from ficsit.app** (Satisfactory): `api.ficsit.app`, `storage.ficsit.app`
 - **Workshop mods** (Project Zomboid, ARK: Survival Evolved): `api.steampowered.com` for names and pictures; the server downloads the mods itself from Steam
-- **GE-Proton** (ARK: Survival Ascended and V Rising on Linux): `api.github.com`, `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com`
+- **GE-Proton** (ARK: Survival Ascended, V Rising and Astroneer on Linux): `api.github.com`, `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com`
 - **Terraria:** `terraria.org`; with tModLoader `api.github.com`, `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com` and `builds.dotnet.microsoft.com`; for its mods `api.steampowered.com`, `steamcommunity.com`, and the hosts of SteamCMD
+- **Astroneer:** `api.ipify.org`, asked for the public IPv4 address of this connection at every start of an Astroneer server, unless the address is set in the settings of the server. The server itself registers at the backend of the publisher
 - **SteamCMD:** `steamcdn-a.akamaihd.net` for the program itself, then the download servers of Steam (`*.steampowered.com`, `*.steamcontent.com`, `*.steamserver.net` and others that Steam chooses)
 - **Update check (optional):** `api.github.com`, `github.com` and the GitHub download hosts
 - **Discord bot (optional):** `discord.com` and `*.discord.gg`
@@ -129,7 +131,7 @@ Each package contains the official Node.js LTS runtime (only the executable, ver
 5. Read the welcome page and click **Next**. It repeats the disclaimer.
 
 6. On the task page, choose the optional tasks:
-   - **Windows Firewall**: creates inbound rules for **private** networks only: one for the web port (3000, or the port in the configuration) and two for the default game server ports (TCP 25565-25575, 7777-7790, 8888-8899, 26900-26910; UDP 2456-2470, 7777-7790, 8211-8221, 9876-9890, 16261-16280, 26900-26910, 27015-27030). Without this task, other devices on the LAN cannot reach the computer while the Windows firewall is on. Recommended.
+   - **Windows Firewall**: creates inbound rules for **private** networks only: one for the web port (3000, or the port in the configuration) and two for the default game server ports (TCP 25565-25575, 7777-7790, 8888-8899, 26900-26910; UDP 2456-2470, 7777-7790, 8211-8221, 8777-8787, 9876-9890, 16261-16280, 26900-26910, 27015-27030). Without this task, other devices on the LAN cannot reach the computer while the Windows firewall is on. Recommended.
    - **Start menu shortcut**: opens the web interface in your browser.
 
 7. Click **Install**. The installer copies the files, writes the configuration, registers the service `worldfoundry`, starts it, and waits until the web interface responds.
@@ -174,7 +176,7 @@ If you did not select the task (or use the portable version), run this in an **a
 ```powershell
 New-NetFirewallRule -DisplayName "WorldFoundry" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -Profile Private
 New-NetFirewallRule -DisplayName "WorldFoundry - Game servers (TCP)" -Direction Inbound -Protocol TCP -LocalPort 25565-25575,7777-7790,8888-8899,26900-26910 -Action Allow -Profile Private
-New-NetFirewallRule -DisplayName "WorldFoundry - Game servers (UDP)" -Direction Inbound -Protocol UDP -LocalPort 2456-2470,7777-7790,8211-8221,9876-9890,16261-16280,26900-26910,27015-27030 -Action Allow -Profile Private
+New-NetFirewallRule -DisplayName "WorldFoundry - Game servers (UDP)" -Direction Inbound -Protocol UDP -LocalPort 2456-2470,7777-7790,8211-8221,8777-8787,9876-9890,16261-16280,26900-26910,27015-27030 -Action Allow -Profile Private
 ```
 
 If you change the web port in the web interface, the installer rule does not follow automatically. Run the installer again (it keeps your data and updates the rule to the current port), or add a rule for the new port by hand.
@@ -211,6 +213,12 @@ The files of the self-update are in `C:\ProgramData\WorldFoundry Update`.
 - **In the app (recommended):** WorldFoundry shows a banner when a new release exists. Under **System > Updates**, click **Update now** and confirm. See section 6.
 - **By hand:** run the new `worldfoundry-<version>-setup.exe` over the existing installation. The installer stops the service, replaces the program files, starts the service again, and keeps your data, servers, configuration and token.
 - **Version 0.4.0 or older:** install the new version once by hand; afterwards updates are found automatically.
+- **Firewall:** if the rules of the installer exist, an update creates them again with the port ranges of the new version, so the ports of new games are added (after 0.16.0: UDP 8777-8787 for Astroneer). Rules you made by hand stay as they are; open the new range yourself, in an administrator PowerShell:
+
+  ```powershell
+  New-NetFirewallRule -DisplayName "WorldFoundry - Astroneer (UDP)" -Direction Inbound -Protocol UDP -LocalPort 8777-8787 -Action Allow -Profile Private
+  ```
+
 - **Portable version:** replace the program files with the new ZIP content and keep the `data` folder.
 
 ### 2.7 Uninstalling on Windows
@@ -319,7 +327,7 @@ Options:
 | `--port 8080` | Web port for the **first** installation (default 3000). Ignored on updates. |
 | `--open-firewall` | Opens the web port and the default game server ports (see section 1.2) in `ufw` or `firewalld`, if one of them is active. |
 | `--no-start` | Sets up the service but does not start it. |
-| `--no-steam-libs` | Does not install the libraries SteamCMD and Proton need. Without this option `install.sh` installs them on x64 with apt (`lib32gcc-s1 libvulkan1`, Debian, Ubuntu) or dnf (`glibc.i686`, `libstdc++.i686`, `vulkan-loader`, Fedora, RHEL); a failure only leaves a note in the summary. Proton (V Rising, ARK: Survival Ascended) needs the Vulkan loader even on a machine without a graphics card. |
+| `--no-steam-libs` | Does not install the libraries SteamCMD and Proton need. Without this option `install.sh` installs them on x64 with apt (`lib32gcc-s1 libvulkan1`, Debian, Ubuntu) or dnf (`glibc.i686`, `libstdc++.i686`, `vulkan-loader`, Fedora, RHEL); a failure only leaves a note in the summary. Proton (V Rising, Astroneer, ARK: Survival Ascended) needs the Vulkan loader even on a machine without a graphics card. |
 
 The installer:
 
@@ -361,6 +369,7 @@ sudo ufw allow 26900:26910/tcp
 sudo ufw allow 2456:2470/udp
 sudo ufw allow 7777:7790/udp
 sudo ufw allow 8211:8221/udp
+sudo ufw allow 8777:8787/udp
 sudo ufw allow 9876:9890/udp
 sudo ufw allow 16261:16280/udp
 sudo ufw allow 26900:26910/udp
@@ -372,7 +381,7 @@ With `firewalld`:
 ```bash
 sudo firewall-cmd --permanent --add-port=3000/tcp
 sudo firewall-cmd --permanent --add-port=25565-25575/tcp --add-port=7777-7790/tcp --add-port=8888-8899/tcp --add-port=26900-26910/tcp
-sudo firewall-cmd --permanent --add-port=2456-2470/udp --add-port=7777-7790/udp --add-port=8211-8221/udp --add-port=9876-9890/udp --add-port=16261-16280/udp --add-port=26900-26910/udp --add-port=27015-27030/udp
+sudo firewall-cmd --permanent --add-port=2456-2470/udp --add-port=7777-7790/udp --add-port=8211-8221/udp --add-port=8777-8787/udp --add-port=9876-9890/udp --add-port=16261-16280/udp --add-port=26900-26910/udp --add-port=27015-27030/udp
 sudo firewall-cmd --reload
 ```
 
@@ -413,6 +422,7 @@ sudo systemctl stop worldfoundry
 
   The installer stops the service (servers stop cleanly, which can take a few minutes), replaces the program files, keeps the data and configuration, and starts the service again. Database migrations run on start.
 - **Version 0.4.0 or older:** install the new version once by hand (`install.sh`); afterwards updates are found automatically.
+- **Firewall:** an update does not change the firewall, also when `--open-firewall` was used before. Ports of games that came later stay closed until you open them once. After 0.16.0 that is UDP 8777-8787 for Astroneer: `sudo ufw allow 8777:8787/udp`, or with `firewalld` `sudo firewall-cmd --permanent --add-port=8777-8787/udp && sudo firewall-cmd --reload`. Updating by hand with `sudo ./install.sh --open-firewall` does the same.
 
 ### 3.6 Uninstalling on Linux
 
@@ -515,7 +525,7 @@ A reset ends all existing sessions. The access token is not changed.
 - **Nothing installs by itself.** An administrator clicks **Update now** and confirms.
 - **What happens during an update:**
   1. The package for your system is downloaded. Its signature and checksum are verified. Servers keep running during the download.
-  2. A countdown starts (default 60 seconds, `UPDATE_COUNTDOWN_SECONDS`, 0 to 600). Players are warned in the game (Valheim and Satisfactory have no command for that).
+  2. A countdown starts (default 60 seconds, `UPDATE_COUNTDOWN_SECONDS`, 0 to 600). Players are warned in the game (Valheim, Satisfactory and Astroneer have no command for that).
   3. Running servers are stopped cleanly (the world is saved).
   4. The update service installs the new version. It checks that the new version responds.
   5. The servers that were running are started again.
@@ -551,6 +561,7 @@ A reset ends all existing sessions. The access token is not changed.
 | Server does not start: EULA | The Minecraft EULA has not been accepted for this server | Accept the EULA in the server settings. WorldFoundry never accepts it for you. |
 | Backup fails with `507 DISK_FULL` | Not enough free disk space | Free space, or move `DATA_DIR`. |
 | Players outside the LAN cannot connect | Router does not forward the game ports | Forward the ports shown on the server's page (protocol included) to the computer. |
+| Players cannot join an Astroneer server | No public IPv4 address of your own (DS-Lite, CGNAT), the UDP port is not forwarded, no NAT loopback in the router, or the network encryption on Linux | See [Astroneer](USAGE.md#astroneer). |
 | Service does not answer after installation | Start failed | Linux: `journalctl -u worldfoundry -e`. Windows: see the logs folder. |
 | Service stops during Windows shutdown with large worlds | Windows gives services little time | Stop the `worldfoundry` service yourself before shutdown. |
 | Update failed | Shown in the history under **System** | The previous version is restored automatically. The history gives the reason. |

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { FakeSocket } from '../test/fakes';
-import { baseRoutes, mockApi, offline, serverFixture, type MockApi } from '../test/mockApi';
+import { baseRoutes, gamesFixture, mockApi, offline, serverFixture, type MockApi } from '../test/mockApi';
 
 const MINECRAFT = 'Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.';
 const ZOMBOID = 'Not an official Project Zomboid product. Not approved by or associated with The Indie Stone.';
@@ -68,6 +68,30 @@ describe('games page', () => {
     if (working !== undefined) api.set('GET /api/games', working);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findAllByTestId('game-card')).toHaveLength(4);
+  });
+});
+
+describe('a game without mods in WorldFoundry', () => {
+  const withoutMods = () => {
+    const { games } = gamesFixture() as { games: Array<Record<string, unknown>> };
+    return { body: { games: [...games, { ...games[1], id: 'astroneer', name: 'Astroneer', disclaimer: 'Not an official Astroneer product.', summary: 'What Astroneer is about.', modSources: [] }] } };
+  };
+
+  it('says so on the page of games', async () => {
+    open('/games', { 'GET /api/games': withoutMods });
+    const cards = await screen.findAllByTestId('game-card');
+    const facts = within(cards[4] as HTMLElement);
+    expect(facts.getByText('Mods').nextElementSibling).toHaveTextContent(/^None in WorldFoundry$/);
+    expect(facts.queryByRole('list')).not.toBeInTheDocument();
+    expect(within(cards[1] as HTMLElement).queryByText('None in WorldFoundry')).not.toBeInTheDocument();
+  });
+
+  it('names no sources where a game is chosen', async () => {
+    open('/new', { 'GET /api/games': withoutMods });
+    const choice = await screen.findByRole('link', { name: /Astroneer/ });
+    expect(choice).toHaveAttribute('href', '/new/astroneer');
+    expect(choice).not.toHaveTextContent('Mods');
+    expect(screen.getByRole('link', { name: /Project Zomboid/ })).toHaveTextContent('Mods: Steam Workshop');
   });
 });
 

@@ -310,6 +310,7 @@ describe('applying an update', () => {
       palworld: 'broadcast Hi all',
       terraria: 'say Hi all',
       vrising: 'announce Hi all',
+      astroneer: null,
     });
   });
 

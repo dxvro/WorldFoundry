@@ -25,10 +25,10 @@ TAILSCALE_PATH_FILE=/etc/systemd/system/worldfoundry-tailscale.path
 CLI_LINK=/usr/local/bin/worldfoundry
 SERVICE_USER=worldfoundry
 # Default port ranges of the games (see installer/windows/worldfoundry.iss): Minecraft, Satisfactory, Terraria and
-# 7 Days to Die on TCP; Satisfactory, ARK, ARK: Survival Ascended, Valheim, Palworld, Project Zomboid, 7 Days to Die and
-# the Steam query ports on UDP. RCON, telnet and REST stay closed.
+# 7 Days to Die on TCP; Satisfactory, ARK, ARK: Survival Ascended, Valheim, Palworld, Astroneer, V Rising, Project
+# Zomboid, 7 Days to Die and the Steam query ports on UDP. RCON, telnet, REST and the console of Astroneer stay closed.
 GAME_TCP_RANGES="25565-25575 7777-7790 8888-8899 26900-26910"
-GAME_UDP_RANGES="2456-2470 7777-7790 8211-8221 9876-9890 16261-16280 26900-26910 27015-27030"
+GAME_UDP_RANGES="2456-2470 7777-7790 8211-8221 8777-8787 9876-9890 16261-16280 26900-26910 27015-27030"
 
 PORT=3000
 OPEN_FIREWALL=0
@@ -47,7 +47,7 @@ Install or update WorldFoundry
   --port <port>      Web port on first installation (default 3000). On an update the configuration is kept.
   --open-firewall    Open the web port and the default game server ports in ufw or firewalld
                      (TCP 25565-25575, 7777-7790, 8888-8899, 26900-26910;
-                      UDP 2456-2470, 7777-7790, 8211-8221, 9876-9890, 16261-16280, 26900-26910, 27015-27030)
+                      UDP 2456-2470, 7777-7790, 8211-8221, 8777-8787, 9876-9890, 16261-16280, 26900-26910, 27015-27030)
   --no-start         Set up the service but do not start it
   --no-steam-libs    Do not install the 32-bit libraries SteamCMD needs (Steam game servers; x64 only)
   --upgrade          Update an existing installation (used by the update service): no port, firewall or credentials
@@ -163,10 +163,11 @@ else
   info "Installing WorldFoundry $new_version ..."
 fi
 
-# SteamCMD (Valheim, V Rising, Project Zomboid, ARK, Palworld, 7 Days to Die, Satisfactory) is a 32-bit program on
-# Linux and does not start without the 32-bit C libraries, which a fresh server system often lacks. They are installed
-# with the package manager where WorldFoundry knows the names. The games that only have a Windows server (V Rising,
-# ARK: Survival Ascended) run through GE-Proton, which needs the Vulkan loader (libvulkan.so.1) even without a GPU.
+# SteamCMD (Valheim, V Rising, Astroneer, Project Zomboid, ARK, Palworld, 7 Days to Die, Satisfactory) is a 32-bit
+# program on Linux and does not start without the 32-bit C libraries, which a fresh server system often lacks. They are
+# installed with the package manager where WorldFoundry knows the names. The games that only have a Windows server
+# (V Rising, Astroneer, ARK: Survival Ascended) run through GE-Proton, which needs the Vulkan loader (libvulkan.so.1)
+# even without a GPU.
 # This never stops the installation or the update: when it fails, the summary says how to do it by hand.
 steam_note=""
 APT_GAME_LIBS="lib32gcc-s1 libvulkan1"

@@ -36,6 +36,7 @@ import { ArkAdapter, type Rcon } from './games/ark/adapter.js';
 import { ArkModsService } from './games/ark/mods.js';
 import { FicsitClient, FicsitService, type FicsitApi } from './games/satisfactory/ficsit.js';
 import { VRisingAdapter } from './games/vrising/adapter.js';
+import { AstroneerAdapter } from './games/astroneer/adapter.js';
 import { InviteStore } from './auth/invites.js';
 import { findTailscaleHelper, type TailscaleHelper } from './network/tailscale-helper.js';
 import { TailscaleService, realTailscale, tailscaleCandidates, type TailscaleRunner } from './network/tailscale.js';
@@ -344,7 +345,13 @@ export function createServices(options: ServiceOptions): Services {
     ...(options.vrisingPlayers === undefined ? {} : { playerCount: options.vrisingPlayers }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   });
-  const games = new GameAdapters([minecraft, zomboid, satisfactory, ark, asa, valheim, sevendays, palworld, terraria, vrising]);
+  const astroneer = new AstroneerAdapter({
+    steam,
+    protonRoot: path.join(config.dataDir, 'runtimes', 'proton'),
+    ...plat,
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+  });
+  const games = new GameAdapters([minecraft, zomboid, satisfactory, ark, asa, valheim, sevendays, palworld, terraria, vrising, astroneer]);
 
   // the hook is wired after the mod service exists; the manager only calls it once a server has started
   const hooks: { modService?: ModService } = {};

@@ -154,6 +154,8 @@ describe('copies of the backups in a folder', () => {
       rconPort: 9900,
       rconPassword: 'vrising-rcon-pw-8899',
     };
+    const astroneerSettings = { maxPlayers: 8, password: 'astroneer-join-pw-2244', ownerName: 'Explorer', publicIp: '', encryption: true, rconPort: 1234, rconPassword: 'astroneer-console-pw-6688' };
+    await env.addServer({ id: 'srv-astroneer', game: 'astroneer', gameSettings: JSON.stringify(astroneerSettings) });
     await env.addServer({ id: 'srv-valheim', game: 'valheim', gameSettings: JSON.stringify(valheimSettings) });
     await env.addServer({ id: 'srv-palworld', game: 'palworld', gameSettings: JSON.stringify(palworldSettings) });
     await env.addServer({ id: 'srv-sevendays', game: 'sevendays', gameSettings: JSON.stringify(sevenDaysSettings) });
@@ -185,6 +187,8 @@ describe('copies of the backups in a folder', () => {
       sevenDaysSettings.telnetPassword,
       vRisingSettings.password,
       vRisingSettings.rconPassword,
+      astroneerSettings.password,
+      astroneerSettings.rconPassword,
     ]) {
       expect(localBytes.includes(Buffer.from(secret, 'utf8')), secret).toBe(false);
       expect(nasBytes.includes(Buffer.from(secret, 'utf8')), secret).toBe(false);
@@ -221,6 +225,11 @@ describe('copies of the backups in a folder', () => {
       expect(vRisingCopy['saveName']).toBe('world1');
       expect(typeof vRisingCopy['password'] === 'string' && isSealed(vRisingCopy['password'])).toBe(true);
       expect(typeof vRisingCopy['rconPassword'] === 'string' && isSealed(vRisingCopy['rconPassword'])).toBe(true);
+
+      const astroneerCopy = await readSettings('srv-astroneer');
+      expect(astroneerCopy['ownerName']).toBe('Explorer');
+      expect(typeof astroneerCopy['password'] === 'string' && isSealed(astroneerCopy['password'])).toBe(true);
+      expect(typeof astroneerCopy['rconPassword'] === 'string' && isSealed(astroneerCopy['rconPassword'])).toBe(true);
 
       expect((await handle.db.select().from(servers).where(eq(servers.id, 'srv-mc')))[0]?.gameSettings).toBe('{}');
     } finally {

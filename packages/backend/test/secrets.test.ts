@@ -8,6 +8,7 @@ import type { DatabaseBackupInfo } from '../src/contract.js';
 import { openDb } from '../src/db/client.js';
 import { appSettings, servers } from '../src/db/schema.js';
 import { parseArkSettings } from '../src/games/ark/adapter.js';
+import { AstroneerAdapter, parseAstroneerSettings, serverSettingsFile } from '../src/games/astroneer/adapter.js';
 import { parsePalworldSettings } from '../src/games/palworld/adapter.js';
 import { parseValheimSettings } from '../src/games/valheim/adapter.js';
 import { parseVRisingSettings, VRisingAdapter } from '../src/games/vrising/adapter.js';
@@ -16,6 +17,7 @@ import type { Logger } from '../src/lib/logger.js';
 import { NotifyService } from '../src/notify/service.js';
 import { isSealed, SecretBox, SecretSettings, SecretUnreadableError, SECRET_KEY_FILE, unsealGameSettings } from '../src/settings/secrets.js';
 import { SettingsStore } from '../src/settings/store.js';
+import type { SteamCmd } from '../src/steam/steamcmd.js';
 import { FakeModrinth } from './fake-modrinth.js';
 import { createTestDb, testConfig, type TestDb } from './helpers.js';
 import { DEFAULT_JAVA, fakeJava, FakeSpawner, scratchDir, ServerEnv, waitFor } from './server-env.js';
@@ -283,6 +285,8 @@ describe('restoring game passwords from a database copy', () => {
     };
     const arkSettings = { map: 'TheIsland', maxPlayers: 70, peerPort: 7778, queryPort: 27015, rconPort: 27020, adminPassword: 'ark-admin-secret-1234' };
     const zomboidSettings = { profile: 'servertest', branch: 'public', udpPort: 16262, adminPassword: 'zomboid-admin-secret-1234' };
+    const astroneerSettings = { maxPlayers: 8, password: 'astroneer-join-secret-1234', ownerName: '', publicIp: '8.8.8.8', encryption: true, rconPort: 1234, rconPassword: 'astroneer-console-secret-5678' };
+    await env.addServer({ id: 'astroneer-wrong', name: 'Sylva', game: 'astroneer', autoStart: false, gameSettings: JSON.stringify(astroneerSettings) });
     await env.addServer({ id: 'valheim-wrong', name: 'Viking Realm', game: 'valheim', autoStart: false, gameSettings: JSON.stringify(valheimSettings) });
     await env.addServer({ id: 'vrising-wrong', name: 'Dracula Keep', game: 'vrising', autoStart: false, gameSettings: JSON.stringify(vRisingSettings) });
     await env.addServer({ id: 'ark-wrong', name: 'Dino Island', game: 'ark', autoStart: false, gameSettings: JSON.stringify(arkSettings) });
@@ -368,6 +372,12 @@ describe('restoring game passwords from a database copy', () => {
       expect(vRisingParsed.password).not.toBe(vRisingParsed.rconPassword);
       expect(parseVRisingSettings(vRisingRow)).toEqual(vRisingParsed);
 
+      const astroneerRow = await rowOf('astroneer-wrong');
+      const astroneerParsed = parseAstroneerSettings(astroneerRow);
+      expect(astroneerParsed.password).toMatch(/^[A-Za-z0-9]{16}$/);
+      expect(astroneerParsed.rconPassword).toMatch(/^[A-Za-z0-9]{16}$/);
+      expect(parseAstroneerSettings(astroneerRow)).toEqual(astroneerParsed);
+
       const arkParsed = parseArkSettings(arkRow);
       expect(arkParsed.adminPassword).toMatch(/^[A-Za-z0-9]{16}$/);
       expect(parseArkSettings(arkRow).adminPassword).toBe(arkParsed.adminPassword);
@@ -392,6 +402,17 @@ describe('restoring game passwords from a database copy', () => {
         expect(vRisingArgs[vRisingArgs.indexOf('-rconPassword') + 1]).toBe(vRisingParsed.rconPassword);
         expect(vRisingArgs.join(' ')).not.toContain('enc:v1:');
       }
+
+      // Astroneer reads its passwords from a settings file
+      const astroneerDir = path.join(wrongConfig.serversDir, 'astroneer-wrong');
+      await mkdir(path.join(astroneerDir, 'server'), { recursive: true });
+      await writeFile(path.join(astroneerDir, 'server', 'AstroServer.exe'), 'fake');
+      const astroneerPlan = await new AstroneerAdapter({ steam: {} as SteamCmd, protonRoot: astroneerDir, platform: 'win32' }).planStart(astroneerRow, astroneerDir);
+      expect(astroneerPlan.kind === 'launch' && astroneerPlan.plan.redact).toEqual([astroneerParsed.rconPassword, astroneerParsed.password]);
+      const astroneerIni = await readFile(serverSettingsFile(astroneerDir), 'utf8');
+      expect(astroneerIni).toContain(`ServerPassword=${astroneerParsed.password}\n`);
+      expect(astroneerIni).toContain(`ConsolePassword=${astroneerParsed.rconPassword}\n`);
+      expect(astroneerIni).not.toContain('enc:v1:');
 
       const arkPlan = await app.services.games.get('ark').planStart(arkRow, arkDir, { resumed: false });
       expect(arkPlan.kind).toBe('launch');
@@ -433,6 +454,11 @@ describe('restoring game passwords from a database copy', () => {
       expect(savedVRising['password']).toBe('new-vrising-password-2026');
       expect(savedVRising['rconPassword']).toBe(vRisingParsed.rconPassword);
       expect(JSON.stringify(savedVRising)).not.toContain('enc:v1:');
+
+      const patchAstroneer = await app.inject({ method: 'PATCH', url: '/api/servers/astroneer-wrong/game-settings', payload: { password: 'new-astroneer-password' } });
+      expect(patchAstroneer.statusCode).toBe(200);
+      const savedAstroneer = JSON.parse((await rowOf('astroneer-wrong')).gameSettings) as Record<string, unknown>;
+      expect(savedAstroneer).toMatchObject({ password: 'new-astroneer-password', rconPassword: astroneerParsed.rconPassword });
 
       // servers whose settings were not saved still open when the original key file is put back
       const restoredCount = await unsealGameSettings(handle.db, SecretBox.inDataDir(originalKeyDir));

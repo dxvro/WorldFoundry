@@ -11,6 +11,7 @@ This page describes the web interface and how servers are created, installed and
 
 - [Web interface](#web-interface)
 - [Games](#games)
+  - [Astroneer](#astroneer)
 - [Creating, installing and starting servers](#creating-installing-and-starting-servers)
   - [Updating a game server](#updating-a-game-server)
   - [Cloning a server](#cloning-a-server)
@@ -63,6 +64,7 @@ The interface needs no internet access: fonts are bundled and there are no CDN s
 | Palworld | SteamCMD (app 2394010) | Own files (`.pak`) | Kick, ban | Console, players and the clean stop go through the REST API of the game. |
 | Terraria | terraria.org, or tModLoader from GitHub | Steam Workshop (tModLoader) | Kick, ban | Two server programs, see below. |
 | V Rising | SteamCMD (app 1829350) | Thunderstore | None; admin and ban lists are settings files | Windows files; on Linux through GE-Proton. Console through RCON. |
+| Astroneer | SteamCMD (app 728470) | Not supported yet | Kick, admin, whitelist, block, reset | Windows files; on Linux through GE-Proton. Needs a public IPv4 address, see [Astroneer](#astroneer). |
 
 Every game can be backed up while its server runs. Satisfactory, Valheim and V Rising have no save command, so the server restarts briefly for it.
 
@@ -94,7 +96,37 @@ The Mods area of a server with tModLoader, while the server is stopped:
 - Before every start WorldFoundry writes the mods that are switched on into `tmodloader/Mods/enabled.json`, because tModLoader takes out those that failed to load once.
 - `.tmod` files you put into `tmodloader/Mods` yourself are listed, but never changed, replaced or deleted. Whether they are loaded, you decide in `enabled.json`; WorldFoundry keeps your entries.
 
-SteamCMD is downloaded from Valve on first use and always logs in anonymously. On 64-bit Linux it needs 32-bit libraries, which `install.sh` installs (by hand: `sudo apt install lib32gcc-s1` on Debian or Ubuntu). The sections below describe Minecraft in detail.
+SteamCMD is downloaded from Valve on first use and always logs in anonymously. On 64-bit Linux it needs 32-bit libraries, which `install.sh` installs (by hand: `sudo apt install lib32gcc-s1` on Debian or Ubuntu). The sections from [Creating, installing and starting servers](#creating-installing-and-starting-servers) on describe Minecraft in detail.
+
+### Astroneer
+
+The server takes about 4 GB of disk space; plan 6 GB of memory. At most 8 players can join. It registers with its public IPv4 address at the backend of the publisher and ends if that address is empty or private.
+
+**Joining**
+
+- Forward the port of the server in the router: UDP 8777 by default, one port per server. The console port (TCP, from 1234) is only for WorldFoundry on this computer; never forward it.
+- Players enter `<public IP>:<port>` in the game under **Dedicated Servers**. The console of the server shows this address at every start. The overview and the page of the server show it only when the address is entered in the settings; guests see just the port.
+- Players in the same home network use the public address too. This needs a router with NAT loopback (hairpin NAT).
+- A connection without a public IPv4 address of its own (DS-Lite, CGNAT) does not work.
+- Players on PC and PS4 can join. According to the publisher's guide, players on Xbox cannot join self-hosted servers.
+
+**Settings** (Settings > General, while the server is stopped)
+
+- **Player limit** (1 to 8) and **password**.
+- **Owner (Steam name):** the Steam name of the owner. If it is empty, the first player who joins becomes the owner.
+- **Public address:** if it is empty, WorldFoundry asks `api.ipify.org` for the address of this connection at every start of the server. If it is filled in, WorldFoundry asks nobody; change it when your provider gives you a new address.
+- **Network encryption:** on by default. If nobody can join a server on Linux, switch it off; this may be needed with GE-Proton 10 and older. Every player then adds these lines to `%LOCALAPPDATA%\Astro\Saved\Config\WindowsNoEditor\Engine.ini` on their own computer:
+
+  ```ini
+  [SystemSettings]
+  net.AllowEncryption=False
+  ```
+
+**Console:** it takes the commands of the game, such as `DSListPlayers`, `DSServerStatistics`, `DSSaveGame`, `DSListGames`, `DSLoadGame <name>`, `DSNewGame <name>` and `DSSetDenyUnlisted true|false`, and also `kick <name>`. The game has no chat command, so players get no warning in the game before a planned restart or an update.
+
+**Files:** the saves are in `server/Astro/Saved/SaveGames`, named `<name>$<YYYY.MM.DD-hh.mm.ss>.savegame`. The settings files are `AstroServerSettings.ini` and `Engine.ini` in `server/Astro/Saved/Config/WindowsServer`. The import takes `.savegame` files, single or in an archive; the game on Windows keeps its own in `%LOCALAPPDATA%\Astro\Saved\SaveGames`.
+
+**Mods:** WorldFoundry has no mod support for Astroneer yet.
 
 ## Creating, installing and starting servers
 

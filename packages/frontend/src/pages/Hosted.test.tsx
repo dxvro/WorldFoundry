@@ -37,6 +37,60 @@ describe('the newer games', () => {
     expect(await screen.findByRole('heading', { name: /Survival/ })).toBeInTheDocument();
   });
 
+  describe('Astroneer', () => {
+    const settings = { maxPlayers: 8, password: '', ownerName: 'Bob', publicIp: '', encryption: true, rconPort: 1234, rconPassword: 'console-secret' };
+    const astroneer = (overrides: Record<string, unknown> = {}): Record<string, unknown> =>
+      serverFixture({ game: 'astroneer', loader: 'vanilla', mcVersion: '', loaderVersion: null, port: 8777, gameSettings: JSON.stringify(settings), status: offline, ...overrides });
+
+    it('creates a server and explains the address, the owner and the encryption', async () => {
+      api = mockApi({ ...baseRoutes(astroneer(), systemFixture({ platform: 'linux' })), 'POST /api/servers': () => ({ status: 201, body: { server: astroneer({ installState: 'installing' }) } }), 'GET /api/servers/srv-1/install-log': () => ({ body: { lines: [], totalLines: 0, truncated: false } }) });
+      window.history.replaceState(null, '', '/new/astroneer');
+      const user = userEvent.setup();
+      render(<App />);
+      expect(await screen.findByRole('heading', { name: 'New Astroneer server' })).toBeInTheDocument();
+      expect(await screen.findByText(/only a Windows server\. On Linux WorldFoundry runs it through GE-Proton/)).toBeInTheDocument();
+      await user.type(screen.getByLabelText('Server name'), 'Sylva');
+      await user.type(screen.getByLabelText('Owner (Steam name)'), 'Bob');
+      expect(screen.getByLabelText('Owner (Steam name)')).toHaveAccessibleDescription(/first player who joins becomes the owner/);
+      expect(screen.getByLabelText('Public address')).toHaveAccessibleDescription(/Leave empty.*api\.ipify\.org.*UDP port/);
+      expect(screen.getByLabelText('Player limit')).toHaveAttribute('max', '8');
+      expect(screen.getByRole('switch', { name: 'Network encryption' })).toBeChecked();
+      expect(screen.getByText(/%LOCALAPPDATA%\\Astro\\Saved\\Config\\WindowsNoEditor\\Engine\.ini.*net\.AllowEncryption=False/)).toBeInTheDocument();
+      const consent = screen.queryByRole('checkbox');
+      if (consent !== null) await user.click(consent);
+      await user.click(screen.getByRole('button', { name: 'Create server' }));
+      await waitFor(() => expect(api.callsTo('POST /api/servers')[0]?.body).toEqual({ game: 'astroneer', name: 'Sylva', maxPlayers: 8, password: '', ownerName: 'Bob', publicIp: '', encryption: true }));
+    });
+
+    it('shows the public address to join, and only the port while it is not known', async () => {
+      const withAddress = astroneer({ gameSettings: JSON.stringify({ ...settings, publicIp: '8.8.8.8' }) });
+      api = mockApi(baseRoutes(withAddress));
+      window.history.replaceState(null, '', '/servers/srv-1');
+      const { unmount } = render(<App />);
+      expect(await screen.findByRole('button', { name: 'Copy address 8.8.8.8:8777' })).toBeInTheDocument();
+      unmount();
+      api = mockApi(baseRoutes(astroneer()));
+      render(<App />);
+      expect(await screen.findByText('Port 8777')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Copy address/ })).not.toBeInTheDocument();
+    });
+
+    it('changes the settings later, and speaks of no mods', async () => {
+      api = mockApi({ ...baseRoutes(astroneer()), 'PATCH /api/servers/srv-1/game-settings': () => ({ body: { server: astroneer() } }) });
+      window.history.replaceState(null, '', '/servers/srv-1/config');
+      const user = userEvent.setup();
+      render(<App />);
+      await user.type(await screen.findByLabelText('Public address'), '8.8.8.8');
+      await user.click(screen.getByRole('switch', { name: 'Network encryption' }));
+      await user.click(screen.getByRole('button', { name: 'Save settings' }));
+      await waitFor(() => expect(api.callsTo('PATCH /api/servers/srv-1/game-settings')[0]?.body).toEqual({ publicIp: '8.8.8.8', encryption: false }));
+      expect(await screen.findByRole('heading', { name: 'Update the server' })).toBeInTheDocument();
+      expect(screen.queryByText(/Mods made for the old version/)).not.toBeInTheDocument();
+      const areas = within(screen.getByRole('navigation', { name: 'Server sections' })).getAllByRole('link').map((link) => link.textContent);
+      expect(areas).toEqual(['Overview', 'Console', 'Players', 'World & backups', 'Settings']);
+    });
+  });
+
   it('shows seed and size of 7 Days to Die only for random worlds', async () => {
     mockApi(baseRoutes(valheim()));
     window.history.replaceState(null, '', '/new/sevendays');

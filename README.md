@@ -1,6 +1,6 @@
 # WorldFoundry
 
-> **WorldFoundry is an independent, free and open-source project. It is not an official product of any game publisher and is not approved by or associated with Mojang, Microsoft, The Indie Stone, Coffee Stain, Studio Wildcard, Snail Games, Iron Gate, The Fun Pimps, Pocketpair, Re-Logic, Stunlock Studios or Valve.** The disclaimer of each game is in [TRADEMARKS.md](TRADEMARKS.md).
+> **WorldFoundry is an independent, free and open-source project. It is not an official product of any game publisher and is not approved by or associated with Mojang, Microsoft, The Indie Stone, Coffee Stain, Studio Wildcard, Snail Games, Iron Gate, The Fun Pimps, Pocketpair, Re-Logic, Stunlock Studios, System Era Softworks or Valve.** The disclaimer of each game is in [TRADEMARKS.md](TRADEMARKS.md).
 
 WorldFoundry runs dedicated game servers on one of your own computers and is operated in the browser, from a PC, tablet or phone on your network. Creating, starting, monitoring, backing up, importing and exporting servers works without a command line.
 
@@ -10,7 +10,8 @@ WorldFoundry runs dedicated game servers on one of your own computers and is ope
 - **Project Zomboid** has run against a real server with real player data.
 - **ARK: Survival Ascended** runs a real server on Linux (the Windows server through GE-Proton), but has not gone through the [full checklist](docs/REAL-SERVER-TESTS.md) yet.
 - **Terraria with tModLoader** has been installed and started for real on Linux, with a mod from the Workshop, but without players.
-- **All other games** (Satisfactory, ARK: Survival Evolved, Valheim, 7 Days to Die, Palworld, V Rising, and Terraria without tModLoader) are tested only against simulated servers in the test suite, **not yet against the real game servers**.
+- **All other games** (Satisfactory, ARK: Survival Evolved, Valheim, 7 Days to Die, Palworld, V Rising, Astroneer, and Terraria without tModLoader) are tested only against simulated servers in the test suite, **not yet against the real game servers**.
+- **Astroneer** is not part of 0.16: it is in the source code (`main`) and comes with the next release.
 
 Every game except Minecraft and Project Zomboid is marked **Experimental** in the interface, which asks for a confirmation before such a server is created. Please report what does not work in the [issue tracker](https://github.com/dxvro/WorldFoundry/issues).
 
@@ -35,6 +36,7 @@ All versions and their changes are on the [Releases page](https://github.com/dxv
 | Palworld | New: install, REST API for readiness, players, kick/ban and clean stop, PalWorldSettings.ini, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Own mods (.pak) |
 | Terraria | New: install, console, players, clean stop with exit, serverconfig.txt, backups (also while running), tModLoader as the server program. Started for real only with tModLoader on Linux, without players | Download from terraria.org; tModLoader from GitHub, its .NET runtime from Microsoft | Steam Workshop (tModLoader): by link, with the mods they need |
 | V Rising | New: install (Windows files; on Linux through GE-Proton), RCON console, game mode, difficulty, password and visibility as settings, admin and ban lists, save import, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Thunderstore: mods with dependencies and the BepInEx loader |
+| Astroneer | New, comes with the next release: install (Windows files; on Linux through GE-Proton), console, players with kick, admin, whitelist and block, player limit, password, owner, public IP address and encryption as settings, save import, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Not supported yet |
 
 - **Minecraft:** NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 - **Project Zomboid:** Not an official Project Zomboid product. Not approved by or associated with The Indie Stone.
@@ -45,6 +47,7 @@ All versions and their changes are on the [Releases page](https://github.com/dxv
 - **7 Days to Die:** Not an official 7 Days to Die product. Not approved by or associated with The Fun Pimps.
 - **Palworld:** Not an official Palworld product. Not approved by or associated with Pocketpair.
 - **V Rising:** Not an official V Rising product. Not approved by or associated with Stunlock Studios.
+- **Astroneer:** Not an official Astroneer product. Not approved by or associated with System Era Softworks.
 - **Terraria:** Not an official Terraria product. Not approved by or associated with Re-Logic. tModLoader is an independent open-source project and not affiliated with WorldFoundry. Its mods come from the Steam Workshop and belong to their authors.
 
 WorldFoundry ships no game files, logos or artwork. Every server is downloaded on your machine at installation, and you accept the license of each game yourself. WorldFoundry never accepts one for you.
@@ -59,7 +62,7 @@ For every game:
 - **Hardware usage** page: CPU, memory, disk and load of the machine and CPU and memory of every server, with the last 10 minutes as charts and a history of 30 days that also says when the disk will be full
 - **What is wrong?** After a crash or a failed start, the most likely cause in plain words, with a button to the place where it can be fixed
 - **Actions in the search** (Ctrl+K): type "stop", "restart" or "back up" and the name of a server
-- **Live console** with command input and history (RCON, telnet or the REST API where the game has one)
+- **Live console** with command input and history (RCON, telnet, the REST API or the console port of the game where it has one)
 - **Players:** who is online, and kick, ban and admin lists where the game supports them
 - **Updates of the game servers** in place, with a backup first; worlds, settings and mods stay
 - **Clone a server** to try something out, or **reset its world** and keep the settings and mods
@@ -69,7 +72,7 @@ For every game:
 - **Discord bot** (your own, optional): friends on your list see, start and stop their servers with commands in Discord ([set-up](docs/CONFIGURATION.md#discord-bot))
 - **Backups** by hand or on a schedule, with restore, also while the server runs: the game saves first, or (Satisfactory, Valheim, V Rising, which have no save command) the server restarts briefly for it. Scheduled backups are tried out, so that a broken one is noticed. Copies can go to a second disk, a NAS or cloud storage (rclone)
 - **Import and export** of worlds
-- **Mods:** from the mod source of the game (table above) and your own mod files
+- **Mods:** from the mod source of the game (table above) and your own mod files (not for Astroneer yet)
 - **Limits and isolation** (Linux): a memory and CPU limit per server, and a sandbox that keeps a harmful mod away from the other servers and the data of WorldFoundry
 - **Two-step login**, and a list of the browsers that are signed in
 - **Autostart** of individual servers, restarts at set times of day with a warning in the game, a restart after a crash (a few times, then it stays down) and a clean stop that saves the world first
@@ -96,6 +99,10 @@ On Linux every Satisfactory server gets its own home folder (`home/` in the serv
 ## ARK: Survival Evolved
 
 WorldFoundry creates an admin password for each ARK server and uses it for RCON: console commands, the player list, kick and ban, and a clean stop (SaveWorld, then DoExit). Never forward the RCON port on the router. Workshop mods are listed in `ActiveMods` and downloaded by the server itself on start.
+
+## Astroneer
+
+An Astroneer server needs a public IPv4 address of its own connection and a port forwarded in the router (UDP 8777 by default). Players join through that address, also those in the same home network. A connection with DS-Lite or CGNAT does not work. Details, the settings and what to do when nobody can join are in [docs/USAGE.md](docs/USAGE.md#astroneer).
 
 ## How it works
 

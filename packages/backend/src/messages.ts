@@ -303,6 +303,13 @@ const TEMPLATES = {
   MODPACK_SCAN_WARN: () => 'The mod list could not be scanned automatically; it will be scanned when the Mods page is opened.',
   VRISING_LOG_FILE: (p: { file: string }) => `The server writes its log to ${p.file}; the console shows the answers to RCON commands.`,
   VRISING_BEPINEX_ACTIVE: () => 'BepInEx is installed: the server starts with its Thunderstore mods. The first start with mods, and the first one after a game update, takes several minutes.',
+  ASTRONEER_ADDRESS: (p: { address: string; port: number }) => `The server registers with the public address ${p.address}. Players join with ${p.address}:${p.port} (UDP port ${p.port} has to be forwarded to this computer).`,
+  ASTRONEER_ADDRESS_KEPT: (p: { address: string }) =>
+    `The public address could not be found out: api.ipify.org did not answer. The server uses ${p.address} from its last start. If that is no longer right, enter the public address in the game settings.`,
+  ASTRONEER_ENCRYPTION_OFF: () =>
+    'The network encryption is off. Every player has to add the lines [SystemSettings] and net.AllowEncryption=False to %LOCALAPPDATA%\\Astro\\Saved\\Config\\WindowsNoEditor\\Engine.ini, otherwise they cannot join.',
+  ASTRONEER_PROTON_OLD: (p: { version: string }) =>
+    `${p.version} is installed. With GE-Proton 10 or older, players may not be able to join while the network encryption is on. Stop every server that runs through Proton, delete the folder runtimes/proton in the data folder of WorldFoundry and start the installation of those servers again to get the newest GE-Proton, or switch the encryption off in the game settings.`,
   VALHEIM_BEPINEX_ACTIVE: () => 'BepInEx is installed: the server starts with its Thunderstore mods.',
   // ---- managed Java runtimes ----
   JAVA_ORIGIN_MANAGED: (p: { date: string; version: string; image: 'JRE' | 'JDK'; sha: string }) =>

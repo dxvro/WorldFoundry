@@ -33,6 +33,7 @@ export const games = {
   },
   platform: { win32: 'Windows', linux: 'Linux' },
   port: (purpose: string, port: number, protocol: string) => `${purpose}: ${port} (${protocol.toUpperCase()})`,
+  noMods: 'None in WorldFoundry',
   needsKey: 'own API key needed',
   inProgress: 'In progress',
   legalTitle: 'Trademarks and affiliation',

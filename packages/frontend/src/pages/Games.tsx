@@ -54,19 +54,23 @@ export function GameCard({ game, serverCount }: { game: GameDefinition; serverCo
           <span className="num">{game.ports.map((port) => t.games.port(port.purpose, port.port, port.protocol)).join(' · ')}</span>
         </Fact>
         <Fact label={t.games.facts.mods}>
-          <ul className="space-y-1">
-            {game.modSources.map((source) => (
-              <li key={source.id}>
-                <a href={source.url} {...external} className="inline-flex items-center gap-1">
-                  {source.name}
-                  <ExternalLink aria-hidden className="size-3.5" />
-                </a>
-                {source.inProgress === true ? <span className="chip chip-busy ml-2">{t.games.inProgress}</span> : null}
-                {source.requiresKey ? <span className="chip ml-2">{t.games.needsKey}</span> : null}
-                {source.note === undefined ? null : <p className="hint">{source.note}</p>}
-              </li>
-            ))}
-          </ul>
+          {game.modSources.length === 0 ? (
+            t.games.noMods
+          ) : (
+            <ul className="space-y-1">
+              {game.modSources.map((source) => (
+                <li key={source.id}>
+                  <a href={source.url} {...external} className="inline-flex items-center gap-1">
+                    {source.name}
+                    <ExternalLink aria-hidden className="size-3.5" />
+                  </a>
+                  {source.inProgress === true ? <span className="chip chip-busy ml-2">{t.games.inProgress}</span> : null}
+                  {source.requiresKey ? <span className="chip ml-2">{t.games.needsKey}</span> : null}
+                  {source.note === undefined ? null : <p className="hint">{source.note}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
         </Fact>
         {game.eula === null ? null : (
           <Fact label={t.games.facts.license}>

@@ -372,6 +372,7 @@ describe('listing, reading and updating', () => {
     const sevendays = await env.addServer({ game: 'sevendays', mcVersion: '' });
     const terraria = await env.addServer({ game: 'terraria', mcVersion: '' });
     const vrising = await env.addServer({ game: 'vrising', mcVersion: '' });
+    const astroneer = await env.addServer({ game: 'astroneer', mcVersion: '' });
     // keeping an already stored bad name unchanged does not block other edits
     expect((await env.call<ServerBody>('PATCH', `/api/servers/${ark.id}`, { name: 'Old?Ark', autoStart: true })).status).toBe(200);
     expect((await env.call<ErrorBody>('PATCH', `/api/servers/${ark.id}`, { name: 'New?Ark' })).body.error.code).toBe('VALUE_INVALID');
@@ -382,6 +383,7 @@ describe('listing, reading and updating', () => {
     expect((await env.call<ErrorBody>('PATCH', `/api/servers/${sevendays.id}`, { name: 'Bad\\Day' })).body.error.code).toBe('VALUE_INVALID');
     expect((await env.call<ErrorBody>('PATCH', `/api/servers/${terraria.id}`, { name: 'Bad"Name' })).body.error.code).toBe('VALUE_INVALID');
     expect((await env.call<ErrorBody>('PATCH', `/api/servers/${vrising.id}`, { name: 'Bad\\Name' })).body.error.code).toBe('VALUE_INVALID');
+    expect((await env.call<ErrorBody>('PATCH', `/api/servers/${astroneer.id}`, { name: 'Bad"Name' })).body.error.code).toBe('VALUE_INVALID');
   });
 });
 

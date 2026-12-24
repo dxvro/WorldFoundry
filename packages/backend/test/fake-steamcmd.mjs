@@ -78,6 +78,11 @@ const extra = {
     writeFileSync(path.join(dir, 'VRisingServer_Data', 'StreamingAssets', 'Settings', 'ServerGameSettings.json'), '{"GameModeType":"PvP"}');
     writeFileSync(path.join(path.dirname(dir), 'platform-type.txt'), args.includes('+@sSteamCmdForcePlatformType') ? args[args.indexOf('+@sSteamCmdForcePlatformType') + 1] : 'native');
   },
+  // Astroneer: only the Windows program; WorldFoundry starts it through Proton
+  728470: () => {
+    writeFileSync(path.join(dir, 'AstroServer.exe'), 'MZ');
+    writeFileSync(path.join(path.dirname(dir), 'platform-type.txt'), args.includes('+@sSteamCmdForcePlatformType') ? args[args.indexOf('+@sSteamCmdForcePlatformType') + 1] : 'native');
+  },
   // 7 Days to Die, with its config template
   294420: () => {
     launcher(path.join(dir, '7DaysToDieServer.x86_64'), 'fake-sevendays.mjs');

@@ -48,7 +48,7 @@ function GameChoice({ game }: { game: GameDefinition }): ReactNode {
           <Cpu aria-hidden className="size-3.5" />
           {t.games.ram(game.ramGb)}
         </span>
-        <span>{t.games.modsFrom(game.modSources.map((source) => source.name).join(', '))}</span>
+        {game.modSources.length === 0 ? null : <span>{t.games.modsFrom(game.modSources.map((source) => source.name).join(', '))}</span>}
       </span>
       <span className="block text-xs leading-snug text-faint">{game.disclaimer}</span>
     </>

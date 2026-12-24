@@ -70,6 +70,8 @@ export const errors = {
           ? 'The webhook timed out.'
           : 'The webhook address could not be reached.',
     PROTON_VULKAN_MISSING: 'Proton needs the Vulkan loader (libvulkan.so.1). On Debian or Ubuntu install it with: sudo apt install libvulkan1',
+    PUBLIC_IP_INVALID: 'The public address must be an IPv4 address that can be reached from the internet. An address of the home network (such as 192.168.x.x) does not work. Leave it empty to have it found out at every start.',
+    PUBLIC_IP_UNKNOWN: 'The public address of this computer could not be found out, because api.ipify.org did not answer. Please enter it in the game settings of the server.',
     TMODLOADER_PLATFORM_UNSUPPORTED: 'WorldFoundry can run tModLoader only on 64-bit Windows and Linux computers with an Intel or AMD processor (x64).',
     TMODLOADER_ICU_MISSING: 'tModLoader needs the system library ICU (libicu). On Debian or Ubuntu install it with: sudo apt install libicu-dev',
     TMODLOADER_REQUIRED: 'This server runs the official Terraria server, which loads no mods. Choose tModLoader as the server program in the settings of the server first.',

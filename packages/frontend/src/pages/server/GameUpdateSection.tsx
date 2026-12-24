@@ -1,6 +1,7 @@
 import { ArrowUpCircle, Search } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button, ErrorNotice, Notice, Section, Toggle } from '../../components/ui';
+import { hasMods } from '../../games/ui';
 import { renderOptionalRef, useI18n } from '../../i18n';
 import { serversApi } from '../../lib/endpoints';
 import { formatDateTime } from '../../lib/format';
@@ -70,7 +71,7 @@ export function GameUpdateSection({ server, status }: { server: ServerView; stat
         ) : (
           <p className="hint">{u.noCheck}</p>
         )}
-        <p className="hint">{u.modsHint}</p>
+        {hasMods(server.game) ? <p className="hint">{u.modsHint}</p> : null}
         {installed && server.installError !== null ? (
           <Notice tone="error" title={u.failedTitle}>
             <p className="whitespace-pre-wrap">{renderOptionalRef(server.installErrorRef, t, server.installError)}</p>

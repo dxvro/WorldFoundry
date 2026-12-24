@@ -13,7 +13,7 @@ import { serverPath, useRouter } from '../lib/router';
 import type { ServerView } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
 
-// The create wizard of ARK: Survival Ascended, Valheim, 7 Days to Die, Palworld and Terraria
+// The create wizard of ARK: Survival Ascended, Valheim, 7 Days to Die, Palworld, Terraria, V Rising and Astroneer
 export function HostedWizard({ game }: { game: HostedGame }): ReactNode {
   const { t } = useI18n();
   const h = t.hosted[game];
@@ -76,6 +76,7 @@ export function HostedWizard({ game }: { game: HostedGame }): ReactNode {
       </div>
       {game === 'asa' && system.data?.platform === 'linux' ? <Notice tone="info">{t.hosted.asa.linuxNote}</Notice> : null}
       {game === 'vrising' && system.data?.platform === 'linux' ? <Notice tone="info">{t.hosted.vrising.linuxNote}</Notice> : null}
+      {game === 'astroneer' && system.data?.platform === 'linux' ? <Notice tone="info">{t.hosted.astroneer.linuxNote}</Notice> : null}
       <form className="panel space-y-5 p-4 sm:p-5" onSubmit={(event) => void submit(event)} noValidate>
         <Field label={(h.fields as Record<string, { label: string; hint: string }>)['name']?.label ?? 'Name'} hint={(h.fields as Record<string, { label: string; hint: string }>)['name']?.hint}>
           {(props) => <input {...props} className="input" value={name} maxLength={60} onChange={(event) => setName(event.target.value)} />}

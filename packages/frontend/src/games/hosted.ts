@@ -2,8 +2,8 @@ import type { GameId, ServerDto } from '@worldfoundry/backend/contract';
 
 // The fields of the newer games: what the create wizard asks and what the settings page lets change later.
 // The labels are in i18n/locales/en/hosted.ts under the same keys; the backend checks every value again.
-export type HostedGame = 'asa' | 'valheim' | 'sevendays' | 'palworld' | 'terraria' | 'vrising';
-export const HOSTED_GAMES: readonly HostedGame[] = ['asa', 'valheim', 'sevendays', 'palworld', 'terraria', 'vrising'];
+export type HostedGame = 'asa' | 'valheim' | 'sevendays' | 'palworld' | 'terraria' | 'vrising' | 'astroneer';
+export const HOSTED_GAMES: readonly HostedGame[] = ['asa', 'valheim', 'sevendays', 'palworld', 'terraria', 'vrising', 'astroneer'];
 export const isHosted = (game: GameId): game is HostedGame => (HOSTED_GAMES as readonly string[]).includes(game);
 
 export type FieldValue = string | number | boolean;
@@ -67,6 +67,13 @@ export const HOSTED_FIELDS: Record<HostedGame, readonly HostedField[]> = {
     password(),
     { key: 'public', kind: 'toggle', default: false, create: true, edit: true },
   ],
+  astroneer: [
+    players(8, 8),
+    password(),
+    { key: 'ownerName', kind: 'text', default: '', create: true, edit: true },
+    { key: 'publicIp', kind: 'text', default: '', create: true, edit: true },
+    { key: 'encryption', kind: 'toggle', default: true, create: true, edit: true },
+  ],
 };
 
 export function hostedSettings(server: Pick<ServerDto, 'gameSettings'>): Record<string, unknown> {
@@ -76,6 +83,14 @@ export function hostedSettings(server: Pick<ServerDto, 'gameSettings'>): Record<
   } catch {
     return {};
   }
+}
+
+// The host in the address players join with: `host`, or what the game needs instead. Astroneer servers are joined through
+// their public address; when it is found out at the start, only the console of the server names it.
+export function joinHostOf(server: { game: string; gameSettings?: string }, host: string | null): string | null {
+  if (server.game !== 'astroneer') return host;
+  const address = hostedSettings({ gameSettings: server.gameSettings ?? '' })['publicIp'];
+  return typeof address === 'string' && address !== '' ? address : null;
 }
 
 export const visible = (field: HostedField, values: Record<string, FieldValue>): boolean => field.when === undefined || values[field.when.key] === field.when.value;

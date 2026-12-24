@@ -35,7 +35,10 @@ describe('game registry', () => {
   it('keeps API keys out of the project: a source that needs one says so', () => {
     const curseforge = gameDefinition('minecraft').modSources.find((source) => source.id === 'curseforge');
     expect(curseforge?.requiresKey).toBe(true);
-    for (const game of GAMES) expect(game.modSources.length, game.id).toBeGreaterThan(0);
+  });
+
+  it('names a mod source for every game but those WorldFoundry has no mod support for yet', () => {
+    expect(GAMES.filter((game) => game.modSources.length === 0).map((game) => game.id)).toEqual(['astroneer']);
   });
 
   it('only lets servers be created for available games', () => {

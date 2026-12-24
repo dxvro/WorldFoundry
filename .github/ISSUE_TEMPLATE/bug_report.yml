@@ -23,6 +23,7 @@ body:
         - Terraria
         - Terraria with tModLoader
         - V Rising
+        - Astroneer
         - Not game-specific (web interface, install, update)
     validations:
       required: true

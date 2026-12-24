@@ -145,6 +145,29 @@ export const hosted = {
       public: { label: 'Show in the server list', hint: 'Off: players join through Direct Connect with the address.' },
     },
   },
+  astroneer: {
+    title: 'New Astroneer server',
+    documentTitle: 'New Astroneer server · WorldFoundry',
+    intro: 'SteamCMD downloads the dedicated server (about 4 GB). Up to 8 players join with the public address and the port, which the console shows at every start.',
+    linuxNote: 'Astroneer has only a Windows server. On Linux WorldFoundry runs it through GE-Proton (open source, downloaded once from GitHub, about 0.6 GB), the same way as ARK: Survival Ascended and V Rising.',
+    fields: {
+      name: { label: 'Server name', hint: 'Shown to the players in the game.' },
+      maxPlayers: { label: 'Player limit', hint: 'At most 8.' },
+      password,
+      ownerName: {
+        label: 'Owner (Steam name)',
+        hint: 'Steam name of the owner, exactly as Steam shows it. The owner manages saves and players in the game. If this is empty on a new server, the first player who joins becomes the owner. Another name entered later hands the server over at the next start; an emptied field changes nothing.',
+      },
+      publicIp: {
+        label: 'Public address',
+        hint: 'Leave empty: WorldFoundry finds it out at every start by asking api.ipify.org. The game server needs an IPv4 address that can be reached from the internet, and its UDP port (8777 for the first server) forwarded to this computer in the router.',
+      },
+      encryption: {
+        label: 'Network encryption',
+        hint: 'Normally right when it is on. Switch it off only if nobody can join a server on Linux. Then every player has to add two lines to %LOCALAPPDATA%\\Astro\\Saved\\Config\\WindowsNoEditor\\Engine.ini on their own computer: [SystemSettings] and below it net.AllowEncryption=False.',
+      },
+    },
+  },
   options: {
     size: { 1: 'Small', 2: 'Medium', 3: 'Large' } as Record<number, string>,
     difficulty: { 0: 'Classic', 1: 'Expert', 2: 'Master', 3: 'Journey' } as Record<number, string>,

@@ -1,5 +1,5 @@
 import type { GameId } from '@worldfoundry/backend/contract';
-import { Axe, Bone, Castle, Egg, Factory, Moon, PawPrint, Pickaxe, Skull, TreePine, type LucideIcon } from 'lucide-react';
+import { Axe, Bone, Castle, Egg, Factory, Moon, Orbit, PawPrint, Pickaxe, Skull, TreePine, type LucideIcon } from 'lucide-react';
 
 // How a game looks in the interface. The icons are generic symbols: no logo, cover or other artwork of any
 // game is used. The short name is also what is shown while the list of games has not arrived yet.
@@ -14,6 +14,7 @@ export const GAME_LOOK: Record<GameId, { icon: LucideIcon; shortName: string }> 
   palworld: { icon: PawPrint, shortName: 'Palworld' },
   terraria: { icon: TreePine, shortName: 'Terraria' },
   vrising: { icon: Castle, shortName: 'V Rising' },
+  astroneer: { icon: Orbit, shortName: 'Astroneer' },
 };
 
 // the order of the table above is the order in lists

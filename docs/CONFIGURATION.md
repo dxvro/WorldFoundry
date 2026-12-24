@@ -172,7 +172,7 @@ If the port is already in use at start (and no fallback is possible), start abor
 
 - **LAN access:** By default WorldFoundry listens on `0.0.0.0` and is therefore reachable in the whole network as soon as the firewall allows the port. The address is `http://<computer name>:3000` or `http://<IP address>:3000`; at start the reachable addresses are named in the log. If the interface should be reachable under a name of your own, enter the name in `ALLOWED_HOSTS` of the configuration file (see [Security](#security)). Local only: `HOST=127.0.0.1` (or "This computer only" in the web interface). Details and settings: [Access on the home network](#access-on-the-home-network).
 - **VM:** The VM needs a network bridge (bridged) or port forwards of the hypervisor for TCP 3000 and the ports of the game servers; in the default "NAT" mode it cannot be reached from outside.
-- **Players from the internet:** Forward only the ports of the game servers (e.g. TCP 25565 for Minecraft) on the router to the computer, never those for RCON, telnet or a REST API. **Never expose the web port 3000 to the internet:** the interface is unencrypted (HTTP) and can start programs. Anyone who wants to use it from outside should use a VPN.
+- **Players from the internet:** Forward only the ports of the game servers (e.g. TCP 25565 for Minecraft) on the router to the computer, never those for RCON, telnet, a REST API or the console of Astroneer. **Never expose the web port 3000 to the internet:** the interface is unencrypted (HTTP) and can start programs. Anyone who wants to use it from outside should use a VPN.
 - The login by token or password is the only protective layer, so do not pass it on. If you suspect it has leaked, change the password (System > Password), change the token in the configuration file (at least 8 characters) and restart the service.
 
 ## Web interface password
@@ -220,7 +220,7 @@ Pick one of these, from the safest to the most open. In every case: set your own
 2. **HTTPS through a reverse proxy.** WorldFoundry stays on the home network and a proxy such as Caddy answers on port 443 with a certificate; only 443 (and 80 for the certificate) is forwarded in the router. Anyone on the internet can reach the sign-in page, which is protected by the password rules, the limits of wrong sign-ins (5 per 5 minutes and address, 30 per 15 minutes and account from all addresses together) and of wrong access tokens, and the activity log of failed sign-ins. See the next section.
 3. **A tunnel** (for example Cloudflare Tunnel) works like the reverse proxy without opening a port in the router; set `TRUST_PROXY` to the address the tunnel connects from (usually `loopback`) and the public name in `ALLOWED_HOSTS`.
 
-Game ports (Minecraft 25565 and so on) are separate: forward them in the router for the games friends should join, or let them join over the VPN too.
+Game ports (Minecraft 25565 and so on) are separate: forward them in the router for the games friends should join, or let them join over the VPN too. Astroneer is an exception: its players always use the [public address](USAGE.md#astroneer), so its port has to be forwarded.
 
 ## Friends outside the home network
 
@@ -255,7 +255,7 @@ sudo tailscale up
 
 1. Open [Machines](https://login.tailscale.com/admin/machines) in Tailscale, choose **Share** in the menu of the machine and send your friend the link. They accept it with a Tailscale account of their own and install Tailscale on their device.
 2. Send them an [invitation link](#invitation-links) with the Tailscale address. WorldFoundry accepts its own Tailscale name without an entry in `ALLOWED_HOSTS`.
-3. In a game they connect to the Tailscale name or address of the machine (`100.x.y.z`) and the port of the server.
+3. In a game they connect to the Tailscale name or address of the machine (`100.x.y.z`) and the port of the server. This does not apply to Astroneer, which is joined through its [public address](USAGE.md#astroneer).
 
 A shared machine is reachable on **all** its ports, SSH included, unless the access rules of your Tailscale network say otherwise. Limit friends to what they need under **Access controls**: the default rule allows everything to everyone, so narrow it to your own people and add one for shared friends, with the port of WorldFoundry and those of your game servers:
 
@@ -362,7 +362,7 @@ An isolated server sees:
 
 - its own folder, where it may change everything;
 - the files of the operating system (`/usr`, `/etc`, `/proc`, `/sys`, ...) for reading, without the configuration of WorldFoundry;
-- the programs it needs for reading: its Java, the Steam client library, Proton. Games that run through Proton (ARK: Survival Ascended, V Rising) also get the folder of their own Wine socket in `/tmp/.wine-<user>`.
+- the programs it needs for reading: its Java, the Steam client library, Proton. Games that run through Proton (ARK: Survival Ascended, V Rising, Astroneer) also get the folder of their own Wine socket in `/tmp/.wine-<user>`.
 
 For Steam games WorldFoundry also makes the empty folder `/tmp/dumps`, without which Steam ends the game. An isolated server cannot write there, so Steam saves no crash dumps.
 

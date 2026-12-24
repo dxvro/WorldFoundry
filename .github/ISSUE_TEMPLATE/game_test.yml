@@ -21,6 +21,7 @@ body:
         - Terraria
         - Terraria with tModLoader
         - V Rising
+        - Astroneer
     validations:
       required: true
   - type: input

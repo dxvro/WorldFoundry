@@ -19,6 +19,7 @@ A Linux machine or VM with enough room for the games under test. Rough sizes (se
 | Terraria | 0.1 GB | 1–2 GB | download from terraria.org |
 | Terraria with tModLoader | 0.3 GB | 2–4 GB | download from GitHub and Microsoft; Linux needs libicu |
 | V Rising | 3 GB | 4–8 GB | Windows server through Proton |
+| Astroneer | 4 GB | 6 GB | Windows server through GE-Proton; needs a public IPv4 address and a forwarded UDP port |
 
 Run the big games one after another, not side by side. `scripts/deploy-vm.sh` installs the current build on a VM over SSH.
 
@@ -50,6 +51,15 @@ For Terraria, run the list once with each server program, and in between:
 - Switch a mod off and on, check for updates, update tModLoader, and start each time. Change a setting of a mod, make a backup with settings and restore it.
 - Once on Windows: install, start, stop and update tModLoader, and install a mod.
 
+For Astroneer, in addition. Step 4 goes through the public address here, not the LAN address:
+
+- Leave the public IP address in the settings empty and forward the UDP port in the router. The server registers and comes online. Join from outside the home network with `<public IP>:<port>` under Dedicated Servers.
+- Join from the home network through the same public address, if the router supports NAT loopback.
+- Enter the public IP address by hand and start again: the server comes online and players can join.
+- With the owner left empty, the first player who joins becomes the owner. On a second server with a Steam name as the owner, that player is the owner, also when somebody else joins first.
+- On Linux, join with the network encryption switched on. If that fails, note the version of GE-Proton, switch the encryption off, change `Engine.ini` of the player as described in [USAGE.md](USAGE.md#astroneer) and join again.
+- Import a `.savegame` file from the game on Windows and join that world.
+
 Anything that fails goes into the issue tracker with the console lines and the install log.
 
 ## Results
@@ -67,3 +77,4 @@ Anything that fails goes into the issue tracker with the console lines and the i
 | Terraria | | | |
 | Terraria with tModLoader | before 0.16.0, Linux | 2026-12 | Not passed yet, only partly tried: installed and started with Magic Storage and Serous Common Lib from the Workshop, without players. The steps have not been gone through. |
 | V Rising | | | |
+| Astroneer | | | |

@@ -271,6 +271,22 @@ describe('cloning servers of every game', () => {
     expect(text).toContain('motd=Hi');
   });
 
+  it('does not give the copy of an Astroneer server the id of the original', async () => {
+    env = await ServerEnv.create();
+    const astroneer = await anyGame('astroneer');
+    const saved = (dir: string, ...parts: string[]): string => path.join(dir, 'server', 'Astro', 'Saved', ...parts);
+    const ini = (dir: string): string => saved(dir, 'Config', 'WindowsServer', 'AstroServerSettings.ini');
+    const text = '[/Script/Astro.AstroServerSettings]\nServerGuid=0123ABCD\nserverguid=4567\nOwnerName=Bob\nAutoSaveGameInterval=900\n';
+    await put(ini(env.serverDir(astroneer.id)), text);
+    await put(saved(env.serverDir(astroneer.id), 'SaveGames', 'SAVE_1$2026.12.24-18.30.00.savegame'), 'world');
+    const full = await cloned(astroneer.id, { name: 'Full' });
+    expect(await readFile(ini(full.dir), 'utf8')).toBe('[/Script/Astro.AstroServerSettings]\nOwnerName=Bob\nAutoSaveGameInterval=900\n');
+    expect(await readdir(saved(full.dir, 'SaveGames'))).toEqual(['SAVE_1$2026.12.24-18.30.00.savegame']);
+    expect(await readFile(ini(env.serverDir(astroneer.id)), 'utf8')).toBe(text);
+    const empty = await cloned(astroneer.id, { name: 'Empty', world: false });
+    expect(await exists(saved(empty.dir, 'SaveGames'))).toBe(false);
+  });
+
   it.runIf(process.platform === 'linux')('renames the settings file of a Satisfactory server to the new port', async () => {
     env = await ServerEnv.create();
     const source = await anyGame('satisfactory');

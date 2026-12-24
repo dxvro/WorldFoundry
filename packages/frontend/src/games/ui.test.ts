@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { getCurrentDictionary } from '../i18n';
 import type { ServerView } from '../lib/types';
 import { serverFixture } from '../test/mockApi';
+import { joinHostOf } from './hosted';
 import { GAME_ORDER } from './look';
-import { GAME_UI, tabsOf } from './ui';
+import { GAME_UI, hasMods, tabsOf } from './ui';
 
 const t = getCurrentDictionary();
 const server = (game: ServerView['game'], port: number, settings: unknown): ServerView => serverFixture({ game, port, gameSettings: typeof settings === 'string' ? settings : JSON.stringify(settings) }) as unknown as ServerView;
@@ -29,6 +30,22 @@ describe('the table of games', () => {
     expect(describeServer(server('terraria', 7777, { world: 'Corruption', program: 'vanilla' }))[0]).toEqual(['World Corruption']);
     expect(describeServer(server('terraria', 7777, { world: 'Corruption', program: 'tmodloader' }))[0]).toEqual(['World Corruption', 'tModLoader']);
     expect(describeServer(server('vrising', 9876, { saveName: 'world1', queryPort: 9877 }))).toEqual([['World world1'], 'Port 9876 (UDP), query 9877']);
+    expect(describeServer(server('astroneer', 8777, { maxPlayers: 8, rconPort: 1234 }))).toEqual([[], 'Port 8777']);
+  });
+
+  it('names the public address of an Astroneer server as the one to join, never that of the home network', () => {
+    expect(joinHostOf(server('valheim', 2456, {}), '192.168.1.5')).toBe('192.168.1.5');
+    expect(joinHostOf(server('astroneer', 8777, { publicIp: '8.8.8.8' }), '192.168.1.5')).toBe('8.8.8.8');
+    expect(joinHostOf(server('astroneer', 8777, { publicIp: '' }), '192.168.1.5')).toBeNull();
+    expect(joinHostOf(server('astroneer', 8777, '{'), '192.168.1.5')).toBeNull();
+    // a guest does not get the settings
+    expect(joinHostOf({ game: 'astroneer' }, '192.168.1.5')).toBeNull();
+  });
+
+  it('knows which games have mods, and offers no part for them in the others', () => {
+    expect(GAME_ORDER.filter((game) => !hasMods(game))).toEqual(['astroneer']);
+    expect(tabsOf('astroneer')).toEqual(['overview', 'console', 'players', 'backups', 'config', 'files']);
+    expect(GAME_UI.astroneer.worldFiles).toBe('.savegame,.zip,.tar.gz,.tgz');
   });
 
   it('falls back to the plain port when the stored settings are damaged', () => {

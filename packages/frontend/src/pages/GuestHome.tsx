@@ -10,6 +10,7 @@ import { StatusLed, expectedState, stateLabel } from '../components/status';
 import { Button, EmptyState, ErrorNotice, LoadingBlock } from '../components/ui';
 import { useI18n } from '../i18n';
 import { authApi, serversApi } from '../lib/endpoints';
+import { joinHostOf } from '../games/hosted';
 import { formatJoinAddress, useLanHost } from '../lib/lan';
 import type { GuestServerView, ServerState } from '../lib/types';
 import { useQuery } from '../lib/useQuery';
@@ -17,7 +18,7 @@ import { useVisibleInterval } from '../lib/useVisibleInterval';
 
 const REFRESH_MS = 5000;
 
-function GuestServer({ server, host, onChanged, style }: { server: GuestServerView; host: string | null; onChanged: () => void; style: CSSProperties | undefined }): ReactNode {
+function GuestServer({ server, host: lanHost, onChanged, style }: { server: GuestServerView; host: string | null; onChanged: () => void; style: CSSProperties | undefined }): ReactNode {
   const { t } = useI18n();
   const g = t.guest;
   const [busy, setBusy] = useState<'start' | 'stop' | 'restart' | null>(null);
@@ -41,6 +42,7 @@ function GuestServer({ server, host, onChanged, style }: { server: GuestServerVi
   const known = answer?.before === server ? answer.state : server.state;
   const running = known === 'online' || known === 'starting' || known === 'preparing';
   const state = expectedState(known, busy);
+  const host = joinHostOf(server, lanHost);
   const address = host === null ? null : formatJoinAddress(host, server.port);
   return (
     <li className="panel space-y-3 p-4" style={style}>

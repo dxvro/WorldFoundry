@@ -118,6 +118,7 @@ describe.runIf(process.platform === 'linux')('updating the program of a server',
     { body: { game: 'sevendays', name: 'Navez' }, mod: ['server', 'Mods', 'Own', 'ModInfo.xml'] },
     { body: { game: 'palworld', name: 'Pals' }, mod: ['server', 'Pal', 'Content', 'Paks', '~mods', 'own.pak'] },
     { body: { game: 'vrising', name: 'Castle' }, mod: ['server', 'BepInEx', 'plugins', 'own.dll'] },
+    { body: { game: 'astroneer', name: 'Sylva', password: 'space-pw', ownerName: 'Explorer' }, mod: ['server', 'Astro', 'Saved', 'SaveGames', 'SAVE_1$2026.12.24-18.30.00.savegame'] },
     { body: { game: 'terraria', name: 'Land' }, mod: ['worlds', 'World.wld'] },
   ];
   it.each(GAMES)('$body.game: keeps settings, mods, ports and passwords, and starts with the new program', async ({ body, mod }) => {
