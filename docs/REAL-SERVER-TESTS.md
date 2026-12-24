@@ -60,10 +60,10 @@ Anything that fails goes into the issue tracker with the console lines and the i
 | Project Zomboid | | | |
 | Satisfactory | | | |
 | ARK: Survival Evolved | | | |
-| ARK: Survival Ascended | | | |
+| ARK: Survival Ascended | 0.15.0, Linux through GE-Proton | 2026-12-23 | Not passed yet, only partly tried: the server was installed, started and ran for about a day. The steps have not been gone through. |
 | Valheim | | | |
 | 7 Days to Die | | | |
 | Palworld | | | |
 | Terraria | | | |
-| Terraria with tModLoader | | | |
+| Terraria with tModLoader | before 0.16.0, Linux | 2026-12 | Not passed yet, only partly tried: installed and started with Magic Storage and Serous Common Lib from the Workshop, without players. The steps have not been gone through. |
 | V Rising | | | |

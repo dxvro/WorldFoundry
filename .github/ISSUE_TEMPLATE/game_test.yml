@@ -19,13 +19,15 @@ body:
         - 7 Days to Die
         - Palworld
         - Terraria
+        - Terraria with tModLoader
+        - V Rising
     validations:
       required: true
   - type: input
     id: versions
     attributes:
       label: Versions
-      placeholder: WorldFoundry 0.1.0, Ubuntu 24.04, game server build 12345678
+      placeholder: WorldFoundry 0.16.0, Ubuntu 24.04, game server build 12345678
     validations:
       required: true
   - type: checkboxes

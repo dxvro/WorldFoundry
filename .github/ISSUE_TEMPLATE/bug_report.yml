@@ -21,6 +21,8 @@ body:
         - 7 Days to Die
         - Palworld
         - Terraria
+        - Terraria with tModLoader
+        - V Rising
         - Not game-specific (web interface, install, update)
     validations:
       required: true
@@ -29,7 +31,7 @@ body:
     attributes:
       label: WorldFoundry version
       description: Shown under System in the web interface.
-      placeholder: 0.1.0
+      placeholder: 0.16.0
     validations:
       required: true
   - type: dropdown

@@ -3,7 +3,7 @@
 > **WorldFoundry is not an official product of any game publisher.** The disclaimer of each game is in [TRADEMARKS.md](../TRADEMARKS.md).
 > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
-WorldFoundry runs several Minecraft server instances on one computer. You operate it in a web browser from your local network (LAN).
+WorldFoundry runs several game servers on one computer, of the same or of different games. You operate it in a web browser from your local network (LAN).
 
 This guide covers installing the ready-made packages on **Windows** and **Linux**. The [project README](../README.md) gives a short overview; further documentation is listed there. Everything here is taken from the installer files and the application.
 
@@ -58,11 +58,19 @@ The installers open the player ports above for private networks when you choose 
 The computer needs HTTPS access to these hosts, depending on what you use:
 
 - **Java download:** `api.adoptium.net`, `github.com`, `release-assets.githubusercontent.com`
-- **Minecraft and loader downloads:** `piston-data.mojang.com`, `launcher.mojang.com`, `meta.fabricmc.net`, `fill-data.papermc.io`, `maven.neoforged.net`, `maven.minecraftforge.net`
-- **Mods:** `cdn.modrinth.com` and the Modrinth API
+- **Minecraft and loader downloads:** `piston-meta.mojang.com`, `piston-data.mojang.com`, `launcher.mojang.com`, `meta.fabricmc.net`, `fill.papermc.io`, `fill-data.papermc.io`, `maven.neoforged.net`, `maven.minecraftforge.net`, `files.minecraftforge.net`; `api.mojang.com` to look up players by name
+- **Mods and modpacks from Modrinth:** `api.modrinth.com`, `cdn.modrinth.com`; modpacks can also name files on `github.com` (with `objects.githubusercontent.com` and `release-assets.githubusercontent.com`), `raw.githubusercontent.com` and `gitlab.com`
+- **Mods from CurseForge** (Minecraft, with your own key): `api.curseforge.com`, `edge.forgecdn.net`, `mediafilez.forgecdn.net`
+- **Mods from Thunderstore** (Valheim, V Rising): `thunderstore.io`, `gcdn.thunderstore.io`, `ccdn.thunderstore.io`; the first start of V Rising with mods also needs `unity.bepinex.dev`
+- **Mods from ficsit.app** (Satisfactory): `api.ficsit.app`, `storage.ficsit.app`
+- **Workshop mods** (Project Zomboid, ARK: Survival Evolved): `api.steampowered.com` for names and pictures; the server downloads the mods itself from Steam
+- **GE-Proton** (ARK: Survival Ascended and V Rising on Linux): `api.github.com`, `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com`
 - **Terraria:** `terraria.org`; with tModLoader `api.github.com`, `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com` and `builds.dotnet.microsoft.com`; for its mods `api.steampowered.com`, `steamcommunity.com`, and the hosts of SteamCMD
 - **SteamCMD:** `steamcdn-a.akamaihd.net` for the program itself, then the download servers of Steam (`*.steampowered.com`, `*.steamcontent.com`, `*.steamserver.net` and others that Steam chooses)
 - **Update check (optional):** `api.github.com`, `github.com` and the GitHub download hosts
+- **Discord bot (optional):** `discord.com` and `*.discord.gg`
+
+Your browser loads the pictures of mods directly from the mod sources; without them the interface shows a letter instead.
 
 ### 1.4 Browser
 
@@ -86,6 +94,8 @@ Ready-made packages exist for **Windows x64**, **Linux x64** and **Linux arm64**
 | `worldfoundry-<version>-linux-arm64.tar.gz` | Linux with systemd, ARM 64 bit (e.g. Raspberry Pi 4/5 with a 64-bit system, Ampere/Graviton VMs) |
 | `SHA256SUMS.txt` | Checksums of all files (`sha256sum -c` or `Get-FileHash`) |
 
+The arm64 package is meant for Minecraft. The other games need x64: their server programs, SteamCMD and GE-Proton exist only for Intel and AMD processors.
+
 Each package contains the official Node.js LTS runtime (only the executable, verified against `SHASUMS256.txt` from nodejs.org), the built application with its production dependencies, the matching native SQLite library (libsql) for the target system, and `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`. To build the packages yourself, see [DEVELOPMENT.md](DEVELOPMENT.md#building-the-packages-yourself).
 
 ---
@@ -102,12 +112,12 @@ Each package contains the official Node.js LTS runtime (only the executable, ver
 ### 2.2 Option A: installer (recommended)
 
 1. Open the releases page: <https://github.com/dxvro/WorldFoundry/releases>
-   Download `worldfoundry-0.4.0-setup.exe` (replace `0.4.0` with the version you want) and `SHA256SUMS.txt`.
+   Download `worldfoundry-<version>-setup.exe` (the examples below use 0.16.0; use the version you downloaded) and `SHA256SUMS.txt`.
 
 2. **Optional but recommended: check the checksum.** Open PowerShell in the download folder and run:
 
    ```powershell
-   Get-FileHash .\worldfoundry-0.4.0-setup.exe
+   Get-FileHash .\worldfoundry-0.16.0-setup.exe
    ```
 
    Compare the `Hash` value with the line for the setup file in `SHA256SUMS.txt`. Upper and lower case do not matter.
@@ -137,7 +147,7 @@ Each package contains the official Node.js LTS runtime (only the executable, ver
 **Silent installation (optional, administrator command prompt):**
 
 ```bat
-worldfoundry-0.4.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+worldfoundry-0.16.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 Without `/TASKS`, both tasks (firewall and Start menu) are enabled. To choose them yourself, use `/TASKS="firewall,startmenu"`, or `/TASKS=""` for none. A silent installation shows no token, so read `credentials.txt` afterwards.
@@ -146,7 +156,7 @@ Without `/TASKS`, both tasks (firewall and Start menu) are enabled. To choose th
 
 Use this if you do not want a service or an installation. Note that the portable version is local-only by default.
 
-1. Download `worldfoundry-0.4.0-win-x64.zip` and check its checksum as in step 2 of option A.
+1. Download `worldfoundry-<version>-win-x64.zip` and check its checksum as in step 2 of option A.
 2. Extract the ZIP to a folder where your user account can write, for example `C:\WorldFoundry`. Do not use `Program Files`, because the data is written next to the script.
 3. Double-click `start-portable.cmd`. On the first start, the script creates the folder `data` with the configuration, the data folders and `data\credentials.txt`, which contains the token.
 4. Open `http://localhost:3000` in your browser and log in.
@@ -157,7 +167,7 @@ The portable version does not start with Windows and has no self-update. To upda
 
 ### 2.4 Firewall
 
-If you selected the **Windows-Firewall** task, the rules are already there. They are named `WorldFoundry - Web` and `WorldFoundry - Minecraft`, and they apply to the **Private** network profile only. If Windows classifies your network as **Public**, change it to **Private** in the Windows network settings first.
+If you selected the **Windows Firewall** task, the rules are already there. They are named `WorldFoundry - Web`, `WorldFoundry - Game servers (TCP)` and `WorldFoundry - Game servers (UDP)`, and they apply to the **Private** network profile only. If Windows classifies your network as **Public**, change it to **Private** in the Windows network settings first.
 
 If you did not select the task (or use the portable version), run this in an **administrator** PowerShell. Use your web port if it is not 3000:
 
@@ -179,7 +189,7 @@ If you change the web port in the web interface, the installer rule does not fol
 | Game servers | `C:\ProgramData\WorldFoundry\servers` |
 | Service logs | `C:\ProgramData\WorldFoundry\logs` |
 
-The product was called "WorldFoundry" before it was renamed to WorldFoundry. The program folder, the data folder, the update folder (`C:\ProgramData\WorldFoundry Update`), the Start menu folder and the Windows Firewall rule names keep the old name on purpose, so that existing installations are updated in place and keep their data.
+The files of the self-update are in `C:\ProgramData\WorldFoundry Update`.
 
 - **Service:** `worldfoundry` (display name "WorldFoundry"). It starts automatically with Windows.
 - **Service account:** `NT SERVICE\worldfoundry`, a virtual account without a password. It is not `SYSTEM`. Game servers and mods run under the same account and have no administrator rights.
@@ -198,14 +208,14 @@ The product was called "WorldFoundry" before it was renamed to WorldFoundry. The
 
 ### 2.6 Updating on Windows
 
-- **In the app (recommended):** WorldFoundry shows a banner when a new release exists. Under **System > Updates**, click **Update now** (Update now) and confirm. See section 6.
+- **In the app (recommended):** WorldFoundry shows a banner when a new release exists. Under **System > Updates**, click **Update now** and confirm. See section 6.
 - **By hand:** run the new `worldfoundry-<version>-setup.exe` over the existing installation. The installer stops the service, replaces the program files, starts the service again, and keeps your data, servers, configuration and token.
-- **Earlier pre-release versions:** Installations of earlier pre-release versions (named WorldFoundry, up to 0.4.0) must install this release once by hand; afterwards updates are found automatically.
+- **Version 0.4.0 or older:** install the new version once by hand; afterwards updates are found automatically.
 - **Portable version:** replace the program files with the new ZIP content and keep the `data` folder.
 
 ### 2.7 Uninstalling on Windows
 
-1. Open **Einstellungen > Apps** (Settings > Apps), select **WorldFoundry**, and click **Deinstallieren** (Uninstall).
+1. Open **Settings > Apps** in Windows, select **WorldFoundry**, and click **Uninstall**.
 2. The uninstaller removes the service, the program files and the firewall rules.
 3. **Your data stays** in `C:\ProgramData\WorldFoundry` (servers, worlds, backups, configuration). A later reinstallation finds everything again.
 4. To remove everything, delete that folder by hand. This cannot be undone.
@@ -276,10 +286,10 @@ Install `gzip` the same way if it is missing. `sha256sum`, `useradd`/`groupadd`,
 
 **Step 1: download the package.** Open <https://github.com/dxvro/WorldFoundry/releases> and download:
 
-- `worldfoundry-0.4.0-linux-x64.tar.gz` (Intel or AMD) **or** `worldfoundry-0.4.0-linux-arm64.tar.gz` (ARM 64-bit)
+- `worldfoundry-<version>-linux-x64.tar.gz` (Intel or AMD) **or** `worldfoundry-<version>-linux-arm64.tar.gz` (ARM 64-bit)
 - `SHA256SUMS.txt`
 
-Put both files in the same folder.
+Put both files in the same folder. The examples below use version 0.16.0; use the version you downloaded.
 
 **Step 2: check the checksum.**
 
@@ -287,13 +297,13 @@ Put both files in the same folder.
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
-The output should contain `worldfoundry-0.4.0-linux-x64.tar.gz: OK` (or the arm64 file name). If it says `FAILED`, download the file again and do not install it.
+The output should contain `worldfoundry-0.16.0-linux-x64.tar.gz: OK` (or the arm64 file name). If it says `FAILED`, download the file again and do not install it.
 
 **Step 3: extract the archive.**
 
 ```bash
-tar -xzf worldfoundry-0.4.0-linux-x64.tar.gz
-cd worldfoundry-0.4.0-linux-x64
+tar -xzf worldfoundry-0.16.0-linux-x64.tar.gz
+cd worldfoundry-0.16.0-linux-x64
 ```
 
 **Step 4: run the installer.**
@@ -351,6 +361,7 @@ sudo ufw allow 26900:26910/tcp
 sudo ufw allow 2456:2470/udp
 sudo ufw allow 7777:7790/udp
 sudo ufw allow 8211:8221/udp
+sudo ufw allow 9876:9890/udp
 sudo ufw allow 16261:16280/udp
 sudo ufw allow 26900:26910/udp
 sudo ufw allow 27015:27030/udp
@@ -395,13 +406,13 @@ sudo systemctl stop worldfoundry
 - **By hand:** download the new archive, check its checksum, extract it, and run the installer in the new folder:
 
   ```bash
-  tar -xzf worldfoundry-0.4.0-linux-x64.tar.gz
-  cd worldfoundry-0.4.0-linux-x64
+  tar -xzf worldfoundry-0.16.0-linux-x64.tar.gz
+  cd worldfoundry-0.16.0-linux-x64
   sudo ./install.sh
   ```
 
   The installer stops the service (servers stop cleanly, which can take a few minutes), replaces the program files, keeps the data and configuration, and starts the service again. Database migrations run on start.
-- **Earlier pre-release versions:** Installations of earlier pre-release versions (named WorldFoundry, up to 0.4.0) must install this release once by hand (`install.sh`); afterwards updates are found automatically.
+- **Version 0.4.0 or older:** install the new version once by hand (`install.sh`); afterwards updates are found automatically.
 
 ### 3.6 Uninstalling on Linux
 
@@ -417,7 +428,7 @@ To remove everything:
 sudo /opt/worldfoundry/uninstall.sh --purge
 ```
 
-You are asked to type `ja`. Use `--yes` to skip the question. `--purge` deletes the servers, worlds, backups, configuration and the system user. This cannot be undone.
+You are asked to type `yes`. Use `--yes` to skip the question. `--purge` deletes the servers, worlds, backups, configuration and the system user. This cannot be undone.
 
 ---
 
@@ -441,9 +452,9 @@ You are asked to type `ja`. Use `--yes` to skip the question. `--purge` deletes 
 | Setting | Meaning |
 | --- | --- |
 | Listen on | All network adapters (`0.0.0.0`), one of the addresses of this computer, or `127.0.0.1` (this computer only) |
-| Web-Port | 1 to 65535. The port must be free and must not belong to a Minecraft server. |
+| Web port | 1 to 65535. The port must be free and must not belong to a game server. |
 | Other allowed host names | Extra host names, see above |
-| Öffentliche Adresse | Optional, only displayed to users |
+| Public address (optional) | Shown to everyone as the address to connect to |
 
 Changes take effect after a restart. Click **Restart now**. WorldFoundry stops the running servers cleanly and restarts itself. The browser switches to the new address by itself.
 
@@ -504,14 +515,15 @@ A reset ends all existing sessions. The access token is not changed.
 - **Nothing installs by itself.** An administrator clicks **Update now** and confirms.
 - **What happens during an update:**
   1. The package for your system is downloaded. Its signature and checksum are verified. Servers keep running during the download.
-  2. A countdown starts (default 60 seconds, `UPDATE_COUNTDOWN_SECONDS`, 0 to 600). Players are warned in chat.
+  2. A countdown starts (default 60 seconds, `UPDATE_COUNTDOWN_SECONDS`, 0 to 600). Players are warned with the `say` command, which Minecraft and Terraria show in the game; the other games may not show it.
   3. Running servers are stopped cleanly (the world is saved).
   4. The update service installs the new version. It checks that the new version responds.
   5. The servers that were running are started again.
   The progress and history are shown under **System**. You can cancel during the countdown.
+- **Plan an update:** instead of updating at once, **Plan update** starts it at a time you choose, or as soon as nobody plays on any server.
 - **If the update fails,** the update service restores the previous version. A copy of the database is kept as `<DATA_DIR>/updates/db-before-update.db`.
 - **Available for:** the Windows installer and the Linux installer. Portable and source installations only show a notice with a download link.
-- **Turn it off:** set `UPDATE_CHECK=false` in the configuration file (no checks, no banner, no updates). To disable only the background check, switch off **Automatisch nach Updates suchen** under **System**.
+- **Turn it off:** set `UPDATE_CHECK=false` in the configuration file (no checks, no banner, no updates). To disable only the background check, switch off **Check for updates automatically** under **System**.
 - **Pre-releases:** `UPDATE_CHANNEL=prerelease` also offers pre-release versions. The default is `stable`.
 - **More detail:** the chain of trust (signatures, privilege separation, rollback), the update API and how the owner publishes a release are in [UPDATES.md](UPDATES.md).
 
@@ -533,7 +545,7 @@ A reset ends all existing sessions. The access token is not changed.
 | `This package is for linux-x64, but this computer is linux-arm64` | Wrong archive for the processor | Download the matching archive (`uname -m`). |
 | `The package is incomplete` | Archive not fully extracted | Extract the archive again. |
 | Windows installer stops with an error mentioning the setup log | A step failed | Open the Inno Setup log. By default it is stored in your temp folder, and its file name starts with `Setup Log`. |
-| Server stays in state `preparing` ("Java ... wird installiert") | Java download in progress or stuck | Check the server console. The download needs access to the Java hosts (section 1.3) and enough free disk space. |
+| Server stays in state `preparing` ("Installing Java 21 ...") | Java download in progress or stuck | Check the server console. The download needs access to the Java hosts (section 1.3) and enough free disk space. |
 | Error `JAVA_NOT_AVAILABLE` or `JAVA_PLATFORM_UNSUPPORTED` | No Temurin build for this Java version or platform | Use another Java version, or set `JAVA_AUTO_INSTALL=false` and install Java yourself. |
 | Java download fails | No access to `api.adoptium.net`, `github.com` or `release-assets.githubusercontent.com`, or a proxy blocks it | Allow these hosts. |
 | Server does not start: EULA | The Minecraft EULA has not been accepted for this server | Accept the EULA in the server settings. WorldFoundry never accepts it for you. |
@@ -550,8 +562,8 @@ A reset ends all existing sessions. The access token is not changed.
 | --- | --- |
 | WorldFoundry (Linux) | `journalctl -u worldfoundry -f` |
 | WorldFoundry (Windows, installed) | `C:\ProgramData\WorldFoundry\logs` |
-| Installation of a Minecraft server | `<SERVERS_DIR>/<server ID>/install.log`, also shown in the web interface |
-| Console of a Minecraft server | Web interface, server page |
+| Installation of a game server | `<SERVERS_DIR>/<server ID>/install.log`, also shown in the web interface |
+| Console, log files and crash reports of a game server | Web interface, server page > Console |
 
 For more detail, set `LOG_LEVEL=debug` in the configuration file and restart the service. Set it back to `info` afterwards.
 
@@ -574,7 +586,7 @@ Restart the service after a change (`Restart-Service worldfoundry` or `sudo syst
 | `AUTH_TOKEN` | created by the installer | Access token, at least 8 characters. Enables the login. |
 | `ALLOWED_HOSTS` | empty | Extra host names, without port, comma-separated |
 | `DATA_DIR` | set by the installer (see below) | Database, Java runtimes and backups |
-| `SERVERS_DIR` | set by the installer (see below) | Folder with the Minecraft servers |
+| `SERVERS_DIR` | set by the installer (see below) | Folder with the game servers |
 | `JAVA_AUTO_INSTALL` | `true` | Download missing Java versions automatically |
 | `STOP_TIMEOUT_SECONDS` | `120` | Seconds a server gets to save after `stop` (5 to 3600). Above about 160, also raise the service stop timeout (`stoptimeout` in `worldfoundry-service.xml` on Windows, `TimeoutStopSec` on Linux). |
 | `MOD_BACKUP_KEEP` | `3` | Backups per mod kept after updates (1 to 100) |
@@ -584,5 +596,7 @@ Restart the service after a change (`Restart-Service worldfoundry` or `sudo syst
 | `UPDATE_CHECK` | `true` | Check for new releases |
 | `UPDATE_CHANNEL` | `stable` | `stable` or `prerelease` |
 | `UPDATE_COUNTDOWN_SECONDS` | `60` | Countdown before servers are stopped for an update (0 to 600) |
+
+These are the most common ones. The rest (`BACKUP_DIR`, `TRUST_PROXY`, `HSTS`, `RESOURCE_LIMITS`, `STEAMCMD_PATH`, `RCLONE_PATH`, `TAILSCALE_PATH` and others) is in [CONFIGURATION.md](CONFIGURATION.md#configuration).
 
 Installed locations of `DATA_DIR` and `SERVERS_DIR` are set by the installers: Windows `C:\ProgramData\WorldFoundry\data` and `...\servers`, Linux `/var/lib/worldfoundry` and `/var/lib/worldfoundry/servers`.

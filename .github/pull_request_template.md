@@ -8,7 +8,7 @@
 
 ## Checklist
 
-- [ ] `npm run typecheck` and `npm test` pass
+- [ ] `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` pass
 - [ ] Tests cover the change
 - [ ] Documentation updated where behavior or settings changed
 - [ ] Commits use a no-reply email address

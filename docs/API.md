@@ -12,8 +12,14 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 **Contents**
 
 - [System and loaders](#system-and-loaders)
+- [Usage](#usage)
 - [Servers](#servers)
+  - [Settings files](#settings-files)
+  - [Players](#players)
+- [Changing the Minecraft version](#changing-the-minecraft-version)
+- [Modpacks](#modpacks)
 - [Mod management](#mod-management)
+  - [Mods from Steam Workshop, ficsit.app and Thunderstore](#mods-from-steam-workshop-ficsitapp-and-thunderstore)
   - [Enabling and disabling mods](#enabling-and-disabling-mods)
   - [Update backups](#update-backups)
 - [World backups](#world-backups)
@@ -21,10 +27,17 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 - [Importing and exporting worlds](#importing-and-exporting-worlds)
 - [Installation log](#installation-log)
 - [Autostart](#autostart)
+- [Restart after a crash](#restart-after-a-crash)
+- [What is wrong?](#what-is-wrong)
+- [Planned restarts](#planned-restarts)
+- [Stop when empty](#stop-when-empty)
+- [Notifications](#notifications)
+- [Discord bot](#discord-bot)
 - [Authentication](#authentication)
   - [Signed-in browsers](#signed-in-browsers)
   - [Two-step login](#two-step-login)
   - [Accounts and roles](#accounts-and-roles)
+  - [Invitations](#invitations)
   - [Activity](#activity)
 - [WebSockets](#websockets)
 
@@ -36,6 +49,10 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 - `GET /api/system/update`, `POST /api/system/update/check | apply | cancel | dismiss`, `PATCH /api/system/update/settings`: self-update, see [Updates](UPDATES.md#api)
 - `GET /api/system?rescan`: memory, CPU count, platform, Java installations, and `resourceLimits: { available, reason }` (whether per-server limits work here; `reason`: `platform`, `no-cgroup-v2`, `not-delegated`, `controllers-missing`)
 - `GET /api/system/disk`: `totalBytes` and `freeBytes` of the volume that holds the data folder (`null` when the platform cannot tell), and `backups` as `{ serverId, bytes, count }` per server, largest first
+- `PUT /api/system/sandbox` with `{ enabled }` → `{ sandbox: { enabled, available, reason, signals } }`: the general setting for [isolating game servers](CONFIGURATION.md#isolating-game-servers) (owner only; on by default only in a new installation where it is available); `GET /api/system` has the same object. `reason`: `platform`, `perl-missing`, `kernel`; `signals` tells whether the kernel also keeps a server from ending processes outside.
+- `GET /api/system/tailscale` (owner): the [connection for friends](CONFIGURATION.md#friends-outside-the-home-network): `{ status, version, dnsName, urls, operatorUser, port, setup: { command }, publicLink: { on, url, missing, approvalUrl } }`. `status` is `missing`, `stopped`, `signed-out`, `needs-approval`, `off`, `starting` or `running`; `missing` lists what the owner's login lacks for the public link (`password`, `two-step`). `setup.command` is the command that installs Tailscale and connects this machine (Linux, installed with `install.sh`), otherwise `null`; the API cannot do that itself.
+- `PUT /api/system/tailscale/public-link` (owner) with `{ enabled }` → the same object. `approvalUrl` is set (and `on` is `false`) when Tailscale first wants the owner's permission on that page. Errors: `409 PUBLIC_LINK_NEEDS_LOGIN | TAILSCALE_NOT_RUNNING | TAILSCALE_OUTDATED | PUBLIC_LINK_ADDRESS | PUBLIC_LINK_PORTS_TAKEN | TAILSCALE_OPERATOR` (`details.command` allows the change), `502 TAILSCALE_FAILED`. After a failed switch-off WorldFoundry still refuses visitors and tries again every minute.
+- `GET /api/games` → `{ games }`: the games WorldFoundry knows, with their facts (name, ports, mod sources, license, disclaimer); the same for every user
 - `GET /api/loaders`: available loaders
 - `GET /api/loaders/:loader/mc-versions?snapshots=true`: Minecraft versions of the loader
 - `GET /api/loaders/:loader/versions?mcVersion=`: loader versions (with `stable` and `recommended`)
@@ -63,6 +80,30 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 - `GET /api/servers/:id/clone/preview` answers `{ preview: { totalBytes, worldBytes, freeBytes } }`. `POST /api/servers/:id/clone` with `{ name, world? }` (`world` defaults to `true`) creates a second server from this one in the background (`202 { job }`); `GET /api/servers/:id/clone/job` answers `{ job: { serverId, cloneId, cloneName, status: "running" | "done" | "failed", copiedBytes, totalBytes, warnings, warningRefs, error, errorRef } }` or `{ job: null }`. Owner only, for every game. The new server has `installState: "installing"` until its last file is in place; after a failure or a restart of WorldFoundry in between, it is removed again. Files, settings, passwords, limits and the mod list are taken over; every port is a free one; automatic start, planned restarts, the stop when empty and planned backups are off. Left out: logs, crash reports, temporary folders, the Proton environment, and links that lead out of the server folder (`warnings`). Refused with `409`: `SERVER_RUNNING`, `SERVER_NOT_INSTALLED`, `INSTALL_IN_PROGRESS`, `BACKUP_IN_PROGRESS`, `SERVER_BUSY`, `CLONE_IN_PROGRESS`
 - `GET /api/servers/:id/version/preview?mcVersion=`, `POST /api/servers/:id/version` with `{ mcVersion, loaderVersion?, mode: "in-place" | "copy", name? }`, `GET /api/servers/:id/version/job`: moving a Minecraft server to another version, see [Changing the Minecraft version](#changing-the-minecraft-version)
 - `GET /api/servers/:id/properties`, `PATCH /api/servers/:id/properties`: `server.properties` (port, game mode, difficulty, whitelist, player count, view distance, online mode, MOTD). Comments, order and unknown entries remain unchanged; after writing, the port is also updated in the database.
+- `PUT /api/servers/:id/properties/entries` with `{ set?: { key: value }, remove?: [key] }`: any entry of `server.properties`, as text. The answer adds `restartRequired`, `levelNameChanged` (another world is loaded at the next start) and `liveOverwriteRisk` (the running server may write the file again). `server-port` cannot be removed (`422 PROPERTY_NOT_REMOVABLE`). `GET /api/properties/catalog` answers `{ catalog }`, the known entries with type, category and default.
+
+### Settings files
+
+The text files with the settings of a game, for all games except Minecraft:
+
+- `GET /api/servers/:id/config-files` → `{ files: [{ key, label, description, path, format, exists, sizeBytes }] }`
+- `GET /api/servers/:id/config-files/:key` → `{ file, text }`
+- `PUT /api/servers/:id/config-files/:key` with `{ text }` (the file at most 1 MB) replaces the file, only while the server is stopped (`409 SERVER_RUNNING`). Other errors: `404 CONFIG_FILE_NOT_FOUND`, `413 CONFIG_FILE_TOO_LARGE`, `422 CONFIG_FILE_INVALID`.
+
+### Players
+
+Minecraft. Every answer is the whole view: who is online, the whitelist, operators and bans, and `mode`: `live` (the server is online, changes go through console commands) or `file` (the files are edited):
+
+- `GET /api/servers/:id/players`
+- `POST /api/servers/:id/players/whitelist` with `{ name }`, `DELETE …/players/whitelist/:name`, `POST …/players/whitelist-enabled` with `{ enabled }`
+- `POST /api/servers/:id/players/ops` with `{ name, level? (1 to 4), bypassesPlayerLimit? }`, `DELETE …/players/ops/:name`
+- `POST /api/servers/:id/players/banned-players` with `{ name, reason? }`, `DELETE …/players/banned-players/:name`
+- `POST /api/servers/:id/players/banned-ips` with `{ ip, reason? }`, `DELETE …/players/banned-ips/:ip`
+
+All other games:
+
+- `GET /api/servers/:id/game-players` → `{ online, count, actions: [{ id, label, confirm }], running }`. `actions` are those the game has, such as kick, ban and unban; it is empty for Satisfactory, Valheim and V Rising.
+- `POST /api/servers/:id/game-players/:action` with `{ name }` → `{ sent }`, the command that was sent. Errors: `404 PLAYER_ACTION_NOT_FOUND`, `422 PLAYER_NAME_INVALID`, `409 SERVER_NOT_RUNNING`.
 
 ## Changing the Minecraft version
 
@@ -111,14 +152,11 @@ WorldFoundry searches for mod updates of every installed Minecraft server with m
 
 CurseForge (Minecraft) needs the user's own free API key; WorldFoundry ships none. The key is write-only and stays in the database of this computer:
 
-- `PUT /api/system/sandbox` with `{ enabled }` → `{ sandbox: { enabled, available, reason, signals } }`: the general setting for [isolating game servers](CONFIGURATION.md#isolating-game-servers) (owner only; on by default only in a new installation where it is available); `GET /api/system` has the same object. `reason`: `platform`, `perl-missing`, `kernel`; `signals` tells whether the kernel also keeps a server from ending processes outside.
-- `GET /api/system/tailscale` (owner): the [connection for friends](CONFIGURATION.md#friends-outside-the-home-network): `{ status, version, dnsName, urls, operatorUser, port, setup: { command }, publicLink: { on, url, missing, approvalUrl } }`. `status` is `missing`, `stopped`, `signed-out`, `needs-approval`, `off`, `starting` or `running`; `missing` lists what the owner's login lacks for the public link (`password`, `two-step`). `setup.command` is the command that installs Tailscale and connects this machine (Linux, installed with `install.sh`), otherwise `null`; the API cannot do that itself.
-- `PUT /api/system/tailscale/public-link` (owner) with `{ enabled }` → the same object. `approvalUrl` is set (and `on` is `false`) when Tailscale first wants the owner's permission on that page. Errors: `409 PUBLIC_LINK_NEEDS_LOGIN | TAILSCALE_NOT_RUNNING | TAILSCALE_OUTDATED | PUBLIC_LINK_ADDRESS | PUBLIC_LINK_PORTS_TAKEN | TAILSCALE_OPERATOR` (`details.command` allows the change), `502 TAILSCALE_FAILED`. After a failed switch-off WorldFoundry still refuses visitors and tries again every minute.
 - `GET /api/system/curseforge` → `{ configured }`; `PUT /api/system/curseforge` with `{ apiKey }` checks the key with CurseForge before it is saved (`422 CURSEFORGE_KEY_INVALID` when CurseForge refuses it, `422 CURSEFORGE_KEY_MALFORMED` when it cannot be a key; spaces and invisible characters from copying are dropped); `DELETE /api/system/curseforge` removes it
 - `GET /servers/:serverId/curseforge/search?query&offset` → `{ hits: [{ id, name, summary, author, downloads, iconUrl, websiteUrl, downloadable, installed }], total, offset, limit }`, fixed to the Minecraft version and loader like the Modrinth search
 - `POST /servers/:serverId/curseforge/install` with `{ modId, fileId? }` installs the newest matching file and its required dependencies (`201`, `{ installed }`); projects whose authors allow downloads only on the website give `409 CURSEFORGE_DOWNLOAD_BLOCKED` (`downloadable: false` in the search). Without a key: `409 CURSEFORGE_NOT_CONFIGURED`; other errors: `CURSEFORGE_NOT_FOUND`, `503 CURSEFORGE_RATE_LIMITED`, `422 CURSEFORGE_TOO_MANY`. Installed CurseForge projects carry the project id `cf:<id>`.
 
-Game settings of ARK: Survival Ascended, Valheim, 7 Days to Die, Palworld and Terraria (world, password, player limit, map, mod ids …) change with `PATCH /servers/:serverId/game-settings` and a partial object of the fields the game allows; only while the server is stopped (`409 SERVER_RUNNING`), unknown fields give `400`. The change applies on the next start. `battleye: true` (ARK: Survival Ascended) is accepted only when WorldFoundry runs on Windows, otherwise `422 BATTLEYE_WINDOWS_ONLY`. `crossplay` (ARK: Survival Ascended, default `true`) works on every platform; `false` passes `-ServerPlatform=PC` at start so only Steam players can join.
+Game settings of ARK: Survival Ascended, Valheim, 7 Days to Die, Palworld, Terraria and V Rising (world, password, player limit, map, mod ids …) change with `PATCH /servers/:serverId/game-settings` and a partial object of the fields the game allows; only while the server is stopped (`409 SERVER_RUNNING`), unknown fields give `400`. The change applies on the next start. `battleye: true` (ARK: Survival Ascended) is accepted only when WorldFoundry runs on Windows, otherwise `422 BATTLEYE_WINDOWS_ONLY`. `crossplay` (ARK: Survival Ascended, default `true`) works on every platform; `false` passes `-ServerPlatform=PC` at start so only Steam players can join.
 
 `program` (Terraria, `vanilla` or `tmodloader`, default `vanilla`, also for `POST /servers`) chooses the server program. A change sets `installState` to `pending`: the server starts only after `POST /servers/:serverId/install`. If the program that is still installed is chosen again before that, the server is `installed` at once. `tmodloader` is refused with `422 TMODLOADER_PLATFORM_UNSUPPORTED` on anything but x64 Windows and Linux, and with `409 TMODLOADER_ICU_MISSING` on Linux without the library ICU. Backups, exports and the reset cover the worlds of the chosen program (`worlds` or `worlds-tmodloader`); restoring a backup or importing an export of the other one gives `409 TERRARIA_OTHER_PROGRAM` with `details.found` and `details.current`.
 
@@ -130,13 +168,35 @@ Mods of a Terraria server with tModLoader, from the Steam Workshop. Changes only
 - `POST /servers/:serverId/terraria-mods/update` with `{ name? }` updates one mod, or without a name all that have an update; answers like the installation.
 - `PATCH /servers/:serverId/terraria-mods/:name` with `{ enabled }` → `{ changed }`; switching on also switches on what the mod needs. `DELETE /servers/:serverId/terraria-mods/:name` → `{ removed }`. `409 MOD_REQUIRED_BY_OTHERS` while other mods need it.
 
-Mods the user uploads as a file (not from a mod store), for every game, only while the server is stopped:
+Mods the user uploads as a file (not from a mod store), only while the server is stopped. For Minecraft, Project Zomboid, Satisfactory, ARK: Survival Evolved, 7 Days to Die and Palworld; the other games answer `supported: false`. Archives can be `.zip`, `.tar.gz` or `.tgz`:
 
 - `GET /servers/:serverId/custom-mods` → `{ supported, accept, mods: [{ id, name, location, sizeBytes, active }] }` (Minecraft lists them with the other mods instead).
-- `POST /servers/:serverId/custom-mods?fileName=<name>` with the raw file as the body. Minecraft: a `.jar` into `mods/` or `plugins/`, then registered by the scan (`source: "manual"`). Project Zomboid: a `.zip` with mod folders (`mod.info`, or `42/mod.info` for Build 42) into `data/mods`, added to `Mods=`. Satisfactory: a `.zip` with a plugin folder (`<Name>.uplugin`) into `FactoryGame/Mods/<Name>` (refused if ficsit.app manages that name). ARK: a `.zip` with `<id>.mod` and the folder `<id>` into `ShooterGame/Content/Mods`, added to `ActiveMods`; uploaded ARK mods never trigger `-automanagedmods`. Saving the Workshop lists keeps uploaded mods active. Errors: `422 CUSTOM_MOD_INVALID`, `409 MOD_ALREADY_INSTALLED`, `409 MODS_NOT_SUPPORTED` (Vanilla), `409 SERVER_RUNNING`.
+- `POST /servers/:serverId/custom-mods?fileName=<name>` with the raw file as the body. Minecraft: a `.jar` into `mods/` or `plugins/`, then registered by the scan (`source: "manual"`). Project Zomboid: a `.zip` with mod folders (`mod.info`, or `42/mod.info` for Build 42) into `data/mods`, added to `Mods=`. Satisfactory: a `.zip` with a plugin folder (`<Name>.uplugin`) into `FactoryGame/Mods/<Name>` (refused if ficsit.app manages that name). ARK: a `.zip` with `<id>.mod` and the folder `<id>` into `ShooterGame/Content/Mods`, added to `ActiveMods`; uploaded ARK mods never trigger `-automanagedmods`. 7 Days to Die: a `.zip` with mod folders (`ModInfo.xml`) into `Mods`. Palworld: a `.zip` with `.pak` files into `Pal/Content/Paks/~mods`. Saving the Workshop lists keeps uploaded mods active. Errors: `422 CUSTOM_MOD_INVALID`, `409 MOD_ALREADY_INSTALLED`, `409 MODS_NOT_SUPPORTED` (Vanilla), `409 SERVER_RUNNING`.
 - `DELETE /servers/:serverId/custom-mods/:modId` removes the files and the entry in `Mods=` / `ActiveMods`.
 
 Installing, updating, deleting and enabling/disabling mods are locked while the server is running (`409 SERVER_RUNNING`). Start, installation, deletion and mod changes of a server share one lock and never run at the same time.
+
+### Mods from Steam Workshop, ficsit.app and Thunderstore
+
+Changes only while the server is stopped (`409 SERVER_RUNNING`).
+
+**Steam Workshop** (Project Zomboid and ARK: Survival Evolved; for Terraria see above). WorldFoundry only writes the lists into the settings of the game, and the server downloads the mods itself. An item is `{ id, found, title, previewUrl, sizeBytes, updatedAt, modIds, mapFolders, forZomboid, appId }`:
+
+- `GET /api/workshop/lookup?q=` (Project Zomboid) and `GET /api/ark/workshop/lookup?q=` (ARK) → `{ item }`; `q` is the id or the link. Errors: `422 WORKSHOP_ID_INVALID | WORKSHOP_WRONG_GAME`, `404 WORKSHOP_NOT_FOUND`.
+- `GET /api/servers/:serverId/workshop` → `{ items, mods, maps, detailsError }`; `PUT` with `{ items, mods, maps }`, three complete lists of texts in their order (Workshop ids, mod ids, map folders).
+- `GET /api/servers/:serverId/ark-mods` → `{ mods, detailsError }`; `PUT` with `{ mods }`, the complete list of ids in load order.
+
+**ficsit.app** (Satisfactory):
+
+- `GET /api/servers/:serverId/ficsit/mods` → `{ mods: [{ reference, name, version, dependency, requires }], gameBuild }`
+- `GET /api/servers/:serverId/ficsit/search?query&offset` → `{ hits: [{ reference, name, summary, logo, downloads, installed }], total, offset, limit }`
+- `POST /api/servers/:serverId/ficsit/mods` with `{ reference }` installs the mod and what it needs (`201`, `{ installed }`); `DELETE …/ficsit/mods/:reference` → `{ removed }`. Errors: `404 FICSIT_MOD_NOT_FOUND | MOD_NOT_FOUND`, `409 FICSIT_CONFLICT | MOD_ALREADY_INSTALLED | MOD_REQUIRED_BY_OTHERS`, `422 FICSIT_MOD_INVALID | FICSIT_TOO_MANY | NO_COMPATIBLE_VERSION`, `502 DOWNLOAD_HASH_MISMATCH`.
+
+**Thunderstore** (Valheim and V Rising):
+
+- `GET /api/servers/:serverId/thunderstore/mods` → `{ mods: [{ fullName, name, version, dependency, requires, paths, incomplete? }], bepinex }`
+- `GET /api/servers/:serverId/thunderstore/search?query&ordering&offset` → `{ hits: [{ fullName, name, owner, summary, icon, downloads, serverSide, clientSide, installed }], total, offset, limit }`; `ordering` is `most-downloaded` by default
+- `POST /api/servers/:serverId/thunderstore/mods` with `{ fullName }` installs the mod, what it needs and the BepInEx loader (`201`, `{ installed }`); `DELETE …/thunderstore/mods/:fullName` → `{ removed }`. Errors: `404 THUNDERSTORE_PACKAGE_NOT_FOUND | MOD_NOT_FOUND`, `409 MOD_ALREADY_INSTALLED | MOD_REQUIRED_BY_OTHERS`, `422 THUNDERSTORE_NOT_A_MOD | THUNDERSTORE_PACKAGE_INVALID | THUNDERSTORE_TOO_MANY | THUNDERSTORE_WRONG_LOADER | NO_COMPATIBLE_VERSION`, `502 DOWNLOAD_INVALID_FILE`.
 
 ### Enabling and disabling mods
 
@@ -149,7 +209,7 @@ A disabled mod is named `<name>.jar.disabled` in the same folder; loaders ignore
 
 ### Update backups
 
-After every update, only the newest `MOD_BACKUP_KEEP` (default 3) files per mod remain in `mods_backup/` or `plugins_backup/`; the one just created is never deleted. Files that are not assigned to an update are left untouched. The interface shows the size and "Clean up" (clean up).
+After every update, only the newest `MOD_BACKUP_KEEP` (default 3) files per mod remain in `mods_backup/` or `plugins_backup/`; the one just created is never deleted. Files that are not assigned to an update are left untouched. The interface shows the size and "Clean up".
 
 ## World backups
 
@@ -211,9 +271,9 @@ An existing world (with or without mods) can be brought in and out as an archive
 - `POST /imports/:importId/create-server` with `{ server: <as POST /servers>, importConfig, selection: { jars, install }, acknowledged }` creates the server (EULA as given, free port), puts the world in place, places the chosen jar files (the scan makes them manageable as manual mods and links them to Modrinth through the hash) and installs chosen Modrinth mods including dependencies after the server installation.
 - `POST /servers/:serverId/world/replace` with `{ importId, acknowledged }` only while the server is stopped: safety backup, then swapping the folders; on an error everything is reset.
 
-Project Zomboid, Satisfactory and ARK use the same export routes (`mods` is ignored); the server must be stopped. The archive holds the folders of the game's backup layout and `worldfoundry-game-export.json` (`game`, `levelName`, `worlds`, `configItems`).
+All games except Minecraft use the same export routes (`mods` is ignored); the server must be stopped. The archive holds the folders of the game's backup layout and `worldfoundry-game-export.json` (`game`, `levelName`, `worlds`, `configItems`).
 
-- `POST /servers/:serverId/game-world/import?fileName=<name>` with the raw file as the body (`application/octet-stream`), only while the server is stopped. Accepted: a WorldFoundry export or backup of the same game (Zomboid profile names are renamed to this server's profile), or the game's own format anywhere in a `.zip`/`.tar.gz`: a Zomboid save folder (`map_ver.bin`, plus `db/<name>.db` next to `Saves/`), Satisfactory `.sav` files (also a single `.sav` without an archive), an ARK `SavedArks` folder. The world becomes a manual backup (note "Imported from …") and is restored like one, with a safety backup of the current world first. Answer: `{ backup, safety, warnings, warningRefs, imported: { worlds, configItems } }`. Errors: `422 IMPORT_NO_WORLD`, `422 IMPORT_WRONG_GAME`, `422 BACKUP_INVALID` (the description in the file is damaged or names an invalid world), `409 SERVER_RUNNING`, `409 BACKUP_IN_PROGRESS`. Once the upload is received and unpacked, and until the world is in place, starting the server and everything else that `reset-world` shuts out are refused with `409 SERVER_BUSY` (a restore while the import itself restores with `409 BACKUP_IN_PROGRESS`, a second import with `409 IMPORT_IN_PROGRESS`); other changes, such as saving a settings file or deleting a backup, wait until the import is done.
+- `POST /servers/:serverId/game-world/import?fileName=<name>` with the raw file as the body (`application/octet-stream`), only while the server is stopped. Accepted: a WorldFoundry export or backup of the same game (Zomboid profile names are renamed to this server's profile), or the game's own format anywhere in a `.zip`/`.tar.gz`: a Zomboid save folder (`map_ver.bin`, plus `db/<name>.db` next to `Saves/`), Satisfactory `.sav` files (also a single `.sav` without an archive), an ARK `SavedArks` folder, a map folder of ARK: Survival Ascended with `<Map>_WP.ark`, a Valheim world (`<name>.fwl` with `<name>.db`), a 7 Days to Die save folder with `main.ttw`, a Palworld world folder with `Level.sav`, a Terraria `.wld` file (also without an archive), a V Rising save folder with `AutoSave_<n>` folders. The world becomes a manual backup (note "Imported from …") and is restored like one, with a safety backup of the current world first. Answer: `{ backup, safety, warnings, warningRefs, imported: { worlds, configItems } }`. Errors: `422 IMPORT_NO_WORLD`, `422 IMPORT_WRONG_GAME`, `422 BACKUP_INVALID` (the description in the file is damaged or names an invalid world), `409 SERVER_RUNNING`, `409 BACKUP_IN_PROGRESS`. Once the upload is received and unpacked, and until the world is in place, starting the server and everything else that `reset-world` shuts out are refused with `409 SERVER_BUSY` (a restore while the import itself restores with `409 BACKUP_IN_PROGRESS`, a second import with `409 IMPORT_IN_PROGRESS`); other changes, such as saving a settings file or deleting a backup, wait until the import is done.
 - Dimensions: Vanilla, Fabric, Forge and NeoForge store Nether and End in the world folder (`DIM-1`, `DIM1`), Paper next to it (`<name>_nether/DIM-1`, `<name>_the_end/DIM1`). On import, the data is rearranged into the format of the target server; the single-player save from `level.dat` is taken over as `playerdata/<UUID>.dat`.
 
 **Reset** (every game):
@@ -257,7 +317,7 @@ The rules look only at what the server itself printed in this run (the last 500 
 
 ## Planned restarts
 
-`PATCH /api/servers/:id` with `{ restartSchedule: { times: ["04:00", "16:00"], timeZone: "Europe/Berlin", warnMinutes: 5 } }` or `{ restartSchedule: null }` (off). A server that is online at one of the times is restarted; a server that is stopped stays stopped, and a time missed while WorldFoundry was not running is not caught up. `warnMinutes` (0 to 60) before the restart and once more one minute before, the players are told in the game (Minecraft and Terraria `say`, ARK `ServerChat`, Palworld `broadcast`, 7 Days to Die `say`, Project Zomboid `servermsg`; Valheim, Satisfactory and V Rising have no such command, so only the console shows it). The server answers `restartSchedule` and `nextRestartAt`.
+`PATCH /api/servers/:id` with `{ restartSchedule: { times: ["04:00", "16:00"], timeZone: "Europe/Berlin", warnMinutes: 5 } }` or `{ restartSchedule: null }` (off). A server that is online at one of the times is restarted; a server that is stopped stays stopped, and a time missed while WorldFoundry was not running is not caught up. `warnMinutes` (0 to 60) before the restart and once more one minute before, the players are told in the game (Minecraft and Terraria `say`, both ARK games `ServerChat`, Palworld `broadcast`, 7 Days to Die `say`, Project Zomboid `servermsg`, V Rising `announce`; Valheim and Satisfactory have no such command, so only the console shows it). The server answers `restartSchedule` and `nextRestartAt`.
 
 ## Stop when empty
 

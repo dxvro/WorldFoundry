@@ -8,11 +8,24 @@
 **Contents**
 
 - [Configuration](#configuration)
+  - [World import and disk space](#world-import-and-disk-space)
+  - [Backups on another disk](#backups-on-another-disk)
+  - [Checking backups](#checking-backups)
+  - [Backup copies (NAS or cloud)](#backup-copies-nas-or-cloud)
   - [Running without the project folder](#running-without-the-project-folder)
 - [Access on the home network](#access-on-the-home-network)
 - [Ports and network](#ports-and-network)
 - [Web interface password](#web-interface-password)
+- [Guest access](#guest-access)
+- [Accounts for friends](#accounts-for-friends)
+  - [Invitation links](#invitation-links)
+- [Access from outside the home network](#access-from-outside-the-home-network)
+- [Friends outside the home network](#friends-outside-the-home-network)
+- [Discord bot](#discord-bot)
+- [HTTPS with a reverse proxy](#https-with-a-reverse-proxy)
 - [Security](#security)
+- [Memory and CPU limits per server](#memory-and-cpu-limits-per-server)
+- [Isolating game servers](#isolating-game-servers)
 
 Installation steps are in [INSTALL.md](INSTALL.md) (its section 8 lists the same variables for the installed packages), the interface is described in [USAGE.md](USAGE.md).
 
@@ -22,7 +35,7 @@ Optional, through environment variables or a configuration file (template: `.env
 
 | Variable               | Default                          | Meaning                                                                                   |
 | ---------------------- | -------------------------------- | ----------------------------------------------------------------------------------------- |
-| `HOST`                 | `0.0.0.0`                        | Address the server binds to. A setting under **System > Network & access** (Network & access) takes precedence (see [Access on the home network](#access-on-the-home-network)) |
+| `HOST`                 | `0.0.0.0`                        | Address the server binds to. A setting under **System > Network & access** takes precedence (see [Access on the home network](#access-on-the-home-network)) |
 | `PORT`                 | `3000`                           | HTTP port, can also be changed in the web interface                                       |
 | `CONFIG_FILE`          | `<project>/.env`                 | Path of the configuration file (only as a real environment variable, not inside the file itself) |
 | `DATA_DIR`             | `<project>/data`                 | Database, Java runtimes (`runtimes/`) and backups (`backups/`)                            |
@@ -33,13 +46,13 @@ Optional, through environment variables or a configuration file (template: `.env
 | `AUTH_TOKEN`           | (empty = a password is created)  | Access token, at least 8 characters, better 16 or more (the log warns otherwise). Enables the login for the whole API. At the same time the first password of the web interface and the machine access (`Authorization: Bearer`) for scripts and the update service, see [Password](#web-interface-password) |
 | `RCLONE_PATH`          | (empty = `rclone` from `PATH`)   | The rclone program for [backup copies](#backup-copies-nas-or-cloud) to cloud storage. The remotes come from rclone's configuration of the account WorldFoundry runs under |
 | `TAILSCALE_PATH`       | (empty = `tailscale` from `PATH`) | The tailscale program for [connecting friends](#friends-outside-the-home-network). On Windows the folder of its installer is searched as well |
-| `STEAMCMD_PATH`        | (empty = download into data)     | Existing SteamCMD for Steam game servers (Project Zomboid). Without it SteamCMD is downloaded from Valve into `<DATA_DIR>/steamcmd` |
+| `STEAMCMD_PATH`        | (empty = download into data)     | Existing SteamCMD for the games that are installed from Steam. Without it SteamCMD is downloaded from Valve into `<DATA_DIR>/steamcmd` |
 | `ALLOWED_ORIGINS`      | (empty)                          | Comma-separated additional origins (the Vite dev proxy needs no entry)                    |
 | `TRUST_PROXY`          | (empty)                          | Comma-separated addresses of reverse proxies (IPs, CIDR ranges, or `loopback`) whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed; see [HTTPS](#https-with-a-reverse-proxy) |
 | `HSTS`                 | `false`                          | `true` tells browsers that came over HTTPS to use only HTTPS for this host name, on **every** port, for 180 days; read [HTTPS](#https-with-a-reverse-proxy) first |
 | `ALLOWED_HOSTS`        | (empty)                          | Comma-separated additional host names without port, e.g. `craft.example.lan` (see [Security](#security)). More can be added in the web interface |
 | `FRONTEND_DIR`         | `<code>/../frontend/dist`        | Folder with the built web interface                                                       |
-| `JAVA_AUTO_INSTALL`    | `true`                           | Install a missing Java version automatically (`true`/`false`, also `1`/`0`, `ja`/`nein`)  |
+| `JAVA_AUTO_INSTALL`    | `true`                           | Install a missing Java version automatically (`true`/`false`, also `1`/`0`, `yes`/`no`, `on`/`off`)  |
 | `MOD_BACKUP_KEEP`      | `3`                              | Backups per mod in `mods_backup/` or `plugins_backup/` that remain after updates (1 to 100) |
 | `MOD_UPDATE_CHECK_HOURS` | `6`                            | Hours between two automatic searches for mod updates (0 to 168; `0`: only after a server start) |
 | `RESOURCE_LIMITS`      | `true`                           | Memory and CPU limits per server (Linux, see below; `false` switches them off)            |
@@ -47,7 +60,7 @@ Optional, through environment variables or a configuration file (template: `.env
 | `UPDATE_REPO`          | `dxvro/WorldFoundry`            | GitHub repository (`owner/name`) whose releases are checked                               |
 | `UPDATE_CHANNEL`       | `stable`                         | `stable` or `prerelease` (then also pre-release versions such as `1.0.0-rc.1`)            |
 | `UPDATE_COUNTDOWN_SECONDS` | `60`                         | Countdown before the servers are stopped for an update (0 to 600)                         |
-| `IMPORT_MAX_MB`        | `262144`                         | Largest archive file allowed for a world import, in MB (16 to 1048576; the default is 256 GB); unpacked, at most four times that is allowed. The real limit is the free disk space: an import needs room for the upload, the unpacked world and, when replacing a world, the safety backup (see [World import and disk space](
+| `IMPORT_MAX_MB`        | `262144`                         | Largest archive file allowed for a world import, in MB (16 to 1048576; the default is 256 GB); unpacked, at most four times that is allowed. The real limit is the free disk space: an import needs room for the upload, the unpacked world and, when replacing a world, the safety backup (see [World import and disk space](#world-import-and-disk-space)) |
 | `STOP_TIMEOUT_SECONDS` | `120`                            | Wait time after `stop` before a server is killed (5 to 3600); do not choose it too tight for large worlds, otherwise data can be lost while saving |
 
 Development only (Vite): `FRONTEND_PORT` (default 5173), `FRONTEND_HOST` (default `localhost`) and `BACKEND_PORT` (default `PORT`, otherwise 3000). See [DEVELOPMENT.md](DEVELOPMENT.md).
@@ -87,7 +100,7 @@ A backup is only called broken when the archive itself is at fault; if there is 
 
 ### Backup copies (NAS or cloud)
 
-**System > Backup copies** copies every finished backup to a second place, so a failed disk or a stolen computer does not take the backups with it:
+**System > Backups and notifications > Backup copies** copies every finished backup to a second place, so a failed disk or a stolen computer does not take the backups with it:
 
 - **A folder**: a second disk or a mounted NAS share, for example `/mnt/nas/worldfoundry` or `\\nas\worldfoundry` (mapped to a drive letter or as a UNC path) on Windows. The folder must exist. When it is set up, WorldFoundry writes a marker file (`.worldfoundry-backups`) into it and copies only while the marker is there: a share that is not mounted leaves an empty mount point, and nothing is written onto the local disk below it. On Linux allow the folder for the service like `BACKUP_DIR` above (`ReadWritePaths=`).
 - **rclone**: any storage [rclone](https://rclone.org/) knows (S3, Backblaze B2, Google Drive, SFTP, a WebDAV NAS, …). Set the remote up once with `rclone config` as the account WorldFoundry runs under (Linux service: `sudo -u worldfoundry rclone config`), then enter `remote:folder`.
@@ -122,7 +135,7 @@ The same addresses are shown under **System > Network & access**, at the end of 
 | Setting | Meaning |
 | --- | --- |
 | Listen on | all network adapters (`0.0.0.0`), one of the detected addresses of this computer, or `127.0.0.1` (this computer only). An address that does not belong to the computer is rejected. |
-| Web-Port | 1 to 65535; must be free (a real bind test like when starting a Minecraft server) and must not belong to a Minecraft server. The port WorldFoundry is currently listening on does not count as occupied. |
+| Web port | 1 to 65535; must be free (a real bind test like when starting a game server) and must not belong to a game server. The port WorldFoundry is currently listening on does not count as occupied. |
 | Other allowed host names | e.g. `minecraft.fritz.box`; extends the host check (see [Security](#security)) in addition to `ALLOWED_HOSTS`. |
 | Public address (optional) | optional, shown to everyone as the address (`minecraft.fritz.box:3000` or a full `http://` address); its host name is allowed automatically. |
 
@@ -155,15 +168,16 @@ If the port is already in use at start (and no fallback is possible), start abor
 | ------------------------- | ----------------------------------------------- | --------------------------------- |
 | TCP 3000 (`PORT`)         | Web interface and API                           | Devices on the LAN that should manage servers |
 | TCP 25565 (per server)    | Minecraft server; further servers need further ports (default of the installation: 25565-25575) | Players |
+| Ports of the other games  | See the table in [INSTALL.md](INSTALL.md#12-network-and-ports); each server page shows its own | Players |
 
 - **LAN access:** By default WorldFoundry listens on `0.0.0.0` and is therefore reachable in the whole network as soon as the firewall allows the port. The address is `http://<computer name>:3000` or `http://<IP address>:3000`; at start the reachable addresses are named in the log. If the interface should be reachable under a name of your own, enter the name in `ALLOWED_HOSTS` of the configuration file (see [Security](#security)). Local only: `HOST=127.0.0.1` (or "This computer only" in the web interface). Details and settings: [Access on the home network](#access-on-the-home-network).
-- **VM:** The VM needs a network bridge (bridged) or port forwards of the hypervisor for TCP 3000 and the Minecraft ports; in the default "NAT" mode it cannot be reached from outside.
-- **Players from the internet:** Forward only the Minecraft ports (e.g. TCP 25565) on the router to the computer. **Never expose the web port 3000 to the internet:** the interface is unencrypted (HTTP) and can start programs. Anyone who wants to use it from outside should use a VPN.
+- **VM:** The VM needs a network bridge (bridged) or port forwards of the hypervisor for TCP 3000 and the ports of the game servers; in the default "NAT" mode it cannot be reached from outside.
+- **Players from the internet:** Forward only the ports of the game servers (e.g. TCP 25565 for Minecraft) on the router to the computer, never those for RCON, telnet or a REST API. **Never expose the web port 3000 to the internet:** the interface is unencrypted (HTTP) and can start programs. Anyone who wants to use it from outside should use a VPN.
 - The login by token or password is the only protective layer, so do not pass it on. If you suspect it has leaked, change the password (System > Password), change the token in the configuration file (at least 8 characters) and restart the service.
 
 ## Web interface password
 
-`AUTH_TOKEN` enables a login. The token from the configuration (generated randomly by the installer) is the **first password**. Under **System > Password** (Password) you can set your own (at least 10 characters, strength indicator):
+`AUTH_TOKEN` enables a login. The token from the configuration (generated randomly by the installer) is the **first password**. Under **System > Password** you can set your own (at least 10 characters, strength indicator):
 
 - **Stored** is only a scrypt hash (N=2^15, r=8, p=1, random salt per password, compared with `timingSafeEqual`) in the database (`app_settings`), never the password itself.
 - **Applies to the login in the browser.** Once a password is set, only it opens the web interface, no longer the token.
@@ -324,7 +338,7 @@ ALLOWED_HOSTS=worldfoundry.example.org
 
 ## Security
 
-- **Host check (DNS rebinding):** Every request, also `GET` and WebSocket setup, needs a `Host` header with an IP address (IPv4/IPv6), `localhost`, `*.localhost`, the computer name (case-insensitive, also with `.local`, `.lan`, `.home`, `.home.arpa` or `.fritz.box`) the name of this machine in Tailscale, or an entry from `ALLOWED_HOSTS`. Otherwise the API answers `403 HOST_FORBIDDEN`, likewise for a missing `Host`. This prevents a web page with redirected DNS resolution from reaching the API in the browser of a LAN user. The Vite dev proxy over `localhost` is allowed. Anyone who reaches the interface under a name of their own enters it in `ALLOWED_HOSTS`.
+- **Host check (DNS rebinding):** Every request, also `GET` and WebSocket setup, needs a `Host` header with an IP address (IPv4/IPv6), `localhost`, `*.localhost`, the computer name (case-insensitive, also with `.local`, `.lan`, `.home`, `.home.arpa` or `.fritz.box`), the name of this machine in Tailscale, or an entry from `ALLOWED_HOSTS`. Otherwise the API answers `403 HOST_FORBIDDEN`, likewise for a missing `Host`. This prevents a web page with redirected DNS resolution from reaching the API in the browser of a LAN user. The Vite dev proxy over `localhost` is allowed. Anyone who reaches the interface under a name of their own enters it in `ALLOWED_HOSTS`.
 - **Origin check:** For all requests except `GET`/`HEAD` and for every WebSocket setup, an existing `Origin` header must match the `Host` of the request, otherwise `403 ORIGIN_FORBIDDEN`. This prevents a foreign web page from controlling the server in the browser of a LAN user. Requests without `Origin` (curl, scripts) are allowed.
 - **Login (optional):** With `AUTH_TOKEN`, every route except `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login`, `POST /api/auth/logout` and the two routes behind an [invitation link](#invitation-links) requires a login through `Authorization: Bearer <token>` or through an HttpOnly/SameSite=Strict cookie. `POST /api/auth/login` with `{ "token": "..." }` opens a session and sets its cookie (a random value; the database keeps only its SHA-256). A session ends after 30 days without use, 90 days after the sign-in in any case, with `POST /api/auth/logout` (for good, also for a copy of the cookie), with `POST /api/auth/logout-all` (every browser; **System > Password > Sign out on all devices**) and with every change of the password or the token. WebSockets use the same cookie or the bearer header. The token is compared in constant time. If a password is set in the web interface, it applies instead of the token for `POST /api/auth/login` (hash: scrypt, see [Password](#web-interface-password)); the bearer access with the token remains. After 5 wrong logins within 5 minutes, the IP address is blocked with `429 TOO_MANY_ATTEMPTS`; for guesses from many addresses see the next point. Without HTTPS the token is transmitted unencrypted on the LAN; the login protects against random access, not against eavesdroppers on the network. For HTTPS see [HTTPS with a reverse proxy](#https-with-a-reverse-proxy). Without a login, `/api/health` returns only `status` and `database`.
 - **Limit per account:** After 30 wrong logins for one account within 15 minutes, from all addresses together, logins to it from the internet get `429 TOO_MANY_ATTEMPTS` until the 15 minutes are over, also with the right password. The owner and the guest password share one limit, each account of a friend has its own, and names without an account are answered alike. A wrong code of the two-step login counts too. It never applies to this computer, the home network and Tailscale (private, link-local and `100.64.0.0/10` addresses), nor to an address from where the account signed in and still is (for the login without a name: from where the owner did, not a guest). Strangers can therefore not lock you out as long as you open WorldFoundry under its address in the home network or over Tailscale. A device at home that reaches it under a public address, for example a public IPv6 address, counts as from the internet. Whoever comes through a public link always counts as from the internet. Behind a reverse proxy it needs `TRUST_PROXY`; without it every visitor seems to come from the proxy, and only the limit per address applies. Confirming the current password while signed in has a limit of its own with the same numbers. Setting the password of a guest or a friend tells whether it is the owner's, so that is possible 30 times in 15 minutes, for everybody.
@@ -340,7 +354,7 @@ The limits do not work on Windows and macOS, on systems without cgroup v2, and w
 
 ## Isolating game servers
 
-All game servers run as the same system user as WorldFoundry. Without isolation, a harmful mod or plugin can therefore read what WorldFoundry can read: the database, `secret.key`, the configuration, the backups and the other servers. **System > Access > Isolate game servers** (Linux, owner only) puts every server into a sandbox of the Linux kernel (Landlock). It needs no root rights and no separate system users, and applies to each server at its next start.
+All game servers run as the same system user as WorldFoundry. Without isolation, a harmful mod or plugin can therefore read what WorldFoundry can read: the database, `secret.key`, the configuration, the backups and the other servers. **System > Network and access > Isolate game servers** (Linux, owner only) puts every server into a sandbox of the Linux kernel (Landlock). It needs no root rights and no separate system users, and applies to each server at its next start.
 
 It is on by default in a new installation where the requirements below are met. If they are not met at the first start, the log says so, and later starts try again until there is a server. An installation that already has a database, also one restored from a backup, keeps its state: an update never switches it on. Switched off, it stays off.
 

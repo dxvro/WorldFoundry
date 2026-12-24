@@ -61,14 +61,19 @@ For every game:
 - **Actions in the search** (Ctrl+K): type "stop", "restart" or "back up" and the name of a server
 - **Live console** with command input and history (RCON, telnet or the REST API where the game has one)
 - **Players:** who is online, and kick, ban and admin lists where the game supports them
+- **Updates of the game servers** in place, with a backup first; worlds, settings and mods stay
+- **Clone a server** to try something out, or **reset its world** and keep the settings and mods
 - **Settings files** of the game in an editor
 - **Guest access** for friends: a second password that can only start, stop and restart servers, or **accounts of their own** with the role operator or guest, limited to chosen servers and created with an **invitation link**; friends elsewhere connect through Tailscale or a public link, and an **activity log** of who did what
 - **Notifications** to Discord, ntfy or any webhook when a server crashes, a backup fails or is broken, or an update is out
 - **Discord bot** (your own, optional): friends on your list see, start and stop their servers with commands in Discord ([set-up](docs/CONFIGURATION.md#discord-bot))
-- **Backups** by hand or on a schedule, with restore, also while the server runs: the game saves first, or (Satisfactory, Valheim, V Rising, which have no save command) the server restarts briefly for it. Scheduled backups are tried out, so that a broken one is noticed
+- **Backups** by hand or on a schedule, with restore, also while the server runs: the game saves first, or (Satisfactory, Valheim, V Rising, which have no save command) the server restarts briefly for it. Scheduled backups are tried out, so that a broken one is noticed. Copies can go to a second disk, a NAS or cloud storage (rclone)
 - **Import and export** of worlds
 - **Mods:** from the mod source of the game (table above) and your own mod files
+- **Limits and isolation** (Linux): a memory and CPU limit per server, and a sandbox that keeps a harmful mod away from the other servers and the data of WorldFoundry
+- **Two-step login**, and a list of the browsers that are signed in
 - **Autostart** of individual servers, restarts at set times of day with a warning in the game, a restart after a crash (a few times, then it stays down) and a clean stop that saves the world first
+- **Dark and light theme**, on the phone as well as on a large screen
 - **Home-screen app:** add WorldFoundry to a phone's home screen or install it as a desktop app (see [docs/INSTALL.md](docs/INSTALL.md#adding-to-the-home-screen))
 
 For Minecraft in addition:

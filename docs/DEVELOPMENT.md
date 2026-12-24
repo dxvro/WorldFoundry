@@ -54,7 +54,7 @@ Afterwards the interface is reachable at `http://localhost:3000`. The backend se
 
 Check: `http://localhost:3000/api/health`
 
-Stop with Ctrl+C (or `SIGINT`/`SIGTERM`/`SIGBREAK`/`SIGHUP`): first all running Minecraft servers are stopped cleanly with `stop` (world data is saved), and only after the wait time has passed are leftover processes killed. After that the web server and the database close. A second Ctrl+C during shutdown is deliberately ignored.
+Stop with Ctrl+C (or `SIGINT`/`SIGTERM`/`SIGBREAK`/`SIGHUP`): first all running game servers are stopped cleanly with the stop command of the game (world data is saved), and only after the wait time has passed are leftover processes killed. After that the web server and the database close. A second Ctrl+C during shutdown is deliberately ignored.
 
 ## Tests
 
@@ -88,13 +88,13 @@ npm run package -- --target win-x64      # or linux-x64, linux-arm64
 `scripts/package.mjs` builds the frontend and backend if needed (`--skip-build` uses the existing build), installs the backend's production dependencies from `package-lock.json` for the **target system** (also for cross builds; the matching `@libsql/<platform>` package is checked and, if needed, fetched directly from the npm registry with the SHA-512 integrity from the lock file), downloads the current Node.js LTS runtime from nodejs.org (`--node-version vX.Y.Z` fixes a version) and verifies it against `SHASUMS256.txt`, downloads WinSW 2.12.0 for Windows (SHA-256 pinned in `scripts/lib/pins.mjs`), and writes `release/<target>/` together with the archive `release/worldfoundry-<version>-<target>.(zip|tar.gz)` and `.sha256`. Downloads are restricted to `nodejs.org`, `github.com` and `registry.npmjs.org`. On a machine with the same target system, the script finally starts the bundled Node executable as a probe (libsql and application load). The Windows installer is built from `release/win-x64` with Inno Setup 6:
 
 ```
-ISCC.exe /DAppVersion=0.1.0 installer\windows\worldfoundry.iss
+ISCC.exe /DAppVersion=0.16.0 installer\windows\worldfoundry.iss
 ```
 
 CI and release workflows do not use the runner's pre-installed Inno Setup; they install the pinned version **6.7.4** via `scripts/ci/install-inno-setup.ps1` and verify its SHA-256 before running it. To raise the version, update the version, download URL and SHA-256 together at the top of `scripts/ci/install-inno-setup.ps1`.
 
 ### Installing on a test machine
 
-`scripts/deploy-vm.sh <user@host>` builds the Linux package, copies it to the machine with `scp` and runs `install.sh` there over `ssh`, exactly as a user would. The first run adds `--open-firewall`; later runs update the installation and keep data and configuration. `--skip-build` reuses the last package, `--arch arm64` deploys the ARM build, and options after `--` go to `install.sh`. Set up a key first (`ssh-copy-id <user@host>`) and run the script in a real terminal, because `sudo` on the machine asks for the password. SteamCMD games also need `sudo apt install lib32gcc-s1` on the machine.
+`scripts/deploy-vm.sh <user@host>` builds the Linux package, copies it to the machine with `scp` and runs `install.sh` there over `ssh`, exactly as a user would. The first run adds `--open-firewall`; later runs update the installation and keep data and configuration. `--skip-build` reuses the last package, `--arch arm64` deploys the ARM build, and options after `--` go to `install.sh`. Set up a key first (`ssh-copy-id <user@host>`) and run the script in a real terminal, because `sudo` on the machine asks for the password. `install.sh` also installs the libraries SteamCMD and Proton need.
 
-The GitHub workflows (`.github/workflows/ci.yml` and `release.yml`) check every push (typecheck, lint, tests, build, package build, and on Ubuntu additionally a real installation with `install.sh`) and, on a tag `v<version>`, produce all three packages including the installer and create a GitHub release. The tag must match the version in `packages/backend/package.json`, and the tagged commit must have passed its CI run on `main` first: the release waits for that run (up to two hours) and does not run the tests a second time. Push to `main`, wait for CI, then push the tag. The signing of releases is described in [UPDATES.md](UPDATES.md#how-the-owner-publishes-an-update).
+The GitHub workflows (`.github/workflows/ci.yml` and `release.yml`) check every push (typecheck, lint, tests, build, package build, on Ubuntu a real installation with `install.sh`, and on Ubuntu and Windows a self-update from start to finish) and, on a tag `v<version>`, produce all three packages including the installer and create a GitHub release. The tag must match the version in `packages/backend/package.json`, and the tagged commit must have passed its CI run on `main` first: the release waits for that run (up to two hours) and does not run the tests a second time. Push to `main`, wait for CI, then push the tag. The signing of releases is described in [UPDATES.md](UPDATES.md#how-the-owner-publishes-an-update).

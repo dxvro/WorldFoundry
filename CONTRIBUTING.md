@@ -21,6 +21,7 @@ You need Node.js 22 or newer. The full guide is in [docs/DEVELOPMENT.md](docs/DE
 npm install
 npm run dev        # backend on port 3000, web interface on http://localhost:5173
 npm run typecheck
+npm run lint
 npm test           # backend, frontend, scripts and the email check
 ```
 
@@ -31,7 +32,7 @@ Tests run without network, without Java and without real game servers: every gam
 1. Fork the repository and create a branch from `main`.
 2. Keep the change focused: one fix or feature per pull request.
 3. Add or update tests. A bug fix comes with a test that fails without it.
-4. Run `npm run typecheck` and `npm test`. Both must pass; CI runs them on Linux and Windows.
+4. Run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`. All must pass; CI runs them on Linux and Windows (lint only on Linux).
 5. Update the documentation (`README.md`, `docs/`) when behavior or settings change.
 6. Fill in the pull request template.
 
