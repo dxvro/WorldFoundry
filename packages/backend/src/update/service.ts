@@ -672,14 +672,20 @@ export class UpdateService {
   }
 
   private async announce(message: string): Promise<void> {
-    for (const { serverId, status } of this.options.manager.statuses()) {
-      if (status.state !== 'online' && status.state !== 'starting') continue;
-      try {
-        await this.options.manager.sendCommand(serverId, `say [WorldFoundry] ${message}`);
-      } catch {
-        // a server that just went away needs no warning
-      }
-    }
+    const { manager } = this.options;
+    const running = manager.statuses().filter(({ status }) => status.state === 'online' || status.state === 'starting');
+    // side by side: a server that does not answer must not hold up the warnings of the others
+    await Promise.all(
+      running.map(async ({ serverId }) => {
+        try {
+          await manager.tellPlayers(serverId, `[WorldFoundry] ${message}`);
+        } catch (error) {
+          // a server that just went away needs no warning
+          if (error instanceof AppError && error.code === 'SERVER_NOT_RUNNING') return;
+          this.logger.warn({ err: error, serverId }, 'The update warning could not be sent to the game');
+        }
+      }),
+    );
   }
 
   private async warnAndStop(job: Job, countdown: number): Promise<void> {

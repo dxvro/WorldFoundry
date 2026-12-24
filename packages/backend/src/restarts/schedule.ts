@@ -3,7 +3,6 @@
 import { nextSlot, type BackupCalendar } from '../backups/calendar.js';
 import type { Db } from '../db/client.js';
 import { servers, type Server } from '../db/schema.js';
-import type { GameAdapters } from '../games/adapters.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import { msg } from '../messages.js';
 import type { ProcessManager } from '../process/manager.js';
@@ -32,9 +31,6 @@ export function warnSteps(warnMinutes: number): number[] {
   return warnMinutes <= 0 ? [] : [...new Set([warnMinutes, 1])].filter((minutes) => minutes <= warnMinutes);
 }
 
-// keep the text safe inside quoted console commands
-const consoleSafe = (text: string): string => text.replace(/["\r\n]/g, '');
-
 interface Plan {
   // the restart that is waited for
   due: number;
@@ -49,7 +45,6 @@ interface Plan {
 export interface RestartSchedulerOptions {
   db: Db;
   manager: ProcessManager;
-  games: GameAdapters;
   checkMs?: number;
   logger?: Logger;
   now?: () => number;
@@ -143,11 +138,8 @@ export class RestartScheduler {
 
   private async warn(server: Server, minutes: number): Promise<void> {
     this.options.manager.announce(server.id, msg('SCHEDULED_RESTART_WARNING', { minutes }));
-    const adapter = this.options.games.forServer(server);
-    const command = adapter.announce?.(consoleSafe(warningText(minutes)));
-    if (command === undefined) return;
     try {
-      await this.options.manager.sendCommand(server.id, command);
+      await this.options.manager.tellPlayers(server.id, warningText(minutes));
     } catch (error) {
       this.logger.warn({ err: error, serverId: server.id }, 'The restart warning could not be sent to the game');
     }

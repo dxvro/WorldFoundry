@@ -515,7 +515,7 @@ A reset ends all existing sessions. The access token is not changed.
 - **Nothing installs by itself.** An administrator clicks **Update now** and confirms.
 - **What happens during an update:**
   1. The package for your system is downloaded. Its signature and checksum are verified. Servers keep running during the download.
-  2. A countdown starts (default 60 seconds, `UPDATE_COUNTDOWN_SECONDS`, 0 to 600). Players are warned with the `say` command, which Minecraft and Terraria show in the game; the other games may not show it.
+  2. A countdown starts (default 60 seconds, `UPDATE_COUNTDOWN_SECONDS`, 0 to 600). Players are warned in the game (Valheim and Satisfactory have no command for that).
   3. Running servers are stopped cleanly (the world is saved).
   4. The update service installs the new version. It checks that the new version responds.
   5. The servers that were running are started again.

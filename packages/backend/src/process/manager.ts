@@ -276,6 +276,13 @@ export class ProcessManager implements ServerRuntimeGuard {
     await this.console.send(this.instances.get(serverId), command);
   }
 
+  // Shows a message to everyone in the game with the command its game has for that; nothing happens without one
+  async tellPlayers(serverId: string, text: string): Promise<void> {
+    // some games quote the text in their command
+    const command = this.instances.get(serverId)?.game?.announce?.(text.replace(/["\r\n]/g, ''));
+    if (command !== undefined) await this.sendCommand(serverId, command);
+  }
+
   // Graceful stop of everything, force kill of whatever is left. Safe to call more than once.
   async shutdown(timeoutMs: number): Promise<void> {
     this.shuttingDown = true;

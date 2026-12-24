@@ -503,6 +503,9 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
       expect(online.status.playerCount).toBe(1);
       const history = (await call<{ lines: Array<{ text: string }> }>('GET', `/api/servers/${created.id}/console/history`)).body.lines.map((line) => line.text);
       expect(history.some((line) => line.includes('odin-rules'))).toBe(false);
+      // Valheim has no command for a message to the players: nothing is sent
+      await app.services.manager.tellPlayers(created.id, 'Back soon');
+      expect(app.services.manager.history(created.id).some((line) => line.stream === 'input')).toBe(false);
     });
     const launched = JSON.parse(await readFile(dir(created.id, 'server', 'fake-valheim-args.json'), 'utf8')) as { args: string[]; env: { SteamAppId: string; LD_LIBRARY_PATH: string } };
     expect(launched.args).toEqual(['-nographics', '-batchmode', '-name', 'Midgard', '-port', '2456', '-world', 'Yggdrasil', '-password', 'odin-rules', '-public', '0', '-savedir', dir(created.id, 'data')]);
@@ -647,6 +650,8 @@ describe.runIf(process.platform === 'linux')('servers of the newer games', () =>
       await waitFor(async () => ((await server(created.id)).status.players.length > 0 ? true : undefined), 5000);
       expect((await server(created.id)).status.players).toEqual(['Bob', 'Alice Smith']);
       expect((await call('POST', `/api/servers/${created.id}/game-players/kick`, { name: 'Alice Smith' })).body).toEqual({ sent: 'KickPlayer 76561198000000002' });
+      await app.services.manager.tellPlayers(created.id, 'Back "soon"\n');
+      expect(app.services.manager.history(created.id)).toContainEqual(expect.objectContaining({ stream: 'input', text: 'ServerChat Back soon' }));
     });
     const args = JSON.parse(await readFile(dir(created.id, 'server', 'ShooterGame', 'Binaries', 'Linux', 'fake-ark-args.json'), 'utf8')) as string[];
     expect(args[0]).toMatch(/^Ragnarok_WP\?listen\?SessionName=Dino Land\?Port=7777\?RCONEnabled=True\?RCONPort=\d+\?ServerPassword=join!me\?ServerAdminPassword=[\w-]+$/);

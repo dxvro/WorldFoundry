@@ -486,7 +486,7 @@ export function createServices(options: ServiceOptions): Services {
   };
   const remoteCopies = new RemoteCopiesService({ db, offsite, backups, backupsDir, logger, freeSpace });
   const backupScheduler = new BackupScheduler(backups, timings.backupCheckMs, logger);
-  const restartScheduler = new RestartScheduler({ db, manager, games, logger, ...(timings.restartCheckMs === undefined ? {} : { checkMs: timings.restartCheckMs }) });
+  const restartScheduler = new RestartScheduler({ db, manager, logger, ...(timings.restartCheckMs === undefined ? {} : { checkMs: timings.restartCheckMs }) });
   const autostart = new AutostartService({ db, manager, logger });
   const servers = new ServerService({
     db,

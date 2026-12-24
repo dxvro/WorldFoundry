@@ -1,8 +1,10 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appSettings, updateHistory } from '../src/db/schema.js';
 import type { AppEvent } from '../src/events/bus.js';
+import { GAME_IDS } from '../src/games/types.js';
+import { AppError } from '../src/http/errors.js';
 import { UpdateService } from '../src/update/service.js';
 import type { SystemUpdateState, UpdatePhase } from '../src/update/types.js';
 import { buildRelease, FakeGithub, makeKeys, type TestKeys } from './fake-github.js';
@@ -17,14 +19,17 @@ let github: FakeGithub;
 let keys: TestKeys;
 let updateDir: string;
 let events: AppEvent[];
+let logs: string[];
 
 async function setup(overrides: { timings?: Record<string, number>; mode?: 'service' | 'portable' } = {}): Promise<void> {
   github = new FakeGithub();
   keys = makeKeys();
   updateDir = await scratchDir('cm-updater-');
   await mkdir(path.join(updateDir, 'request'), { recursive: true });
+  logs = [];
   env = await ServerEnv.create({
-    config: { updateCheck: true, updateRepo: 'owner/repo', updateDir, updateCountdownSeconds: 0 },
+    config: { updateCheck: true, updateRepo: 'owner/repo', updateDir, updateCountdownSeconds: 0, logLevel: 'warn' },
+    logStream: { write: (chunk) => void logs.push(chunk) },
     update: {
       currentVersion: '0.1.0',
       fetch: github.fetch,
@@ -239,6 +244,73 @@ describe('applying an update', () => {
     release('0.2.0', { withoutSignature: true });
     const result = await env.services.update.checkNow();
     expect(result).toMatchObject({ updateAvailable: true, canApply: false, canApplyReason: expect.stringContaining('signed checksums') });
+  });
+
+  it('warns with the command of the game, and a server that does not answer does not hold up the others', async () => {
+    release('0.2.0');
+    const first = await startedServer();
+    const second = await startedServer();
+    // stands in for a game whose command is not "say"
+    vi.spyOn(env.services.games.get('minecraft'), 'announce').mockImplementation((text) => `ServerChat ${text}`);
+    const { manager } = env.services;
+    const send = manager.sendCommand.bind(manager);
+    let unstick: () => void = () => undefined;
+    const stuck = new Promise<void>((resolve) => (unstick = resolve));
+    vi.spyOn(manager, 'sendCommand').mockImplementation(async (id, command) => {
+      if (id === first) await stuck;
+      await send(id, command);
+    });
+    await env.services.update.checkNow();
+    await env.services.update.apply({ confirm: true, countdownSeconds: 3 });
+    const sent = (id: string): string[] => manager.history(id).filter((line) => line.stream === 'input').map((line) => line.text);
+    try {
+      await waitFor(() => (sent(second).length > 0 ? true : undefined), 5000, 'warning of the second server');
+      expect(sent(first)).toEqual([]);
+    } finally {
+      unstick();
+    }
+    await waitPhase('installing');
+    for (const id of [first, second]) {
+      expect(sent(id)[0]).toBe('ServerChat [WorldFoundry] Software update: the server will be stopped in 3 seconds and will start again automatically afterwards.');
+      expect(sent(id).some((line) => line.startsWith('say '))).toBe(false);
+    }
+  });
+
+  it('goes on when a warning fails, and logs it unless the server just went away', async () => {
+    release('0.2.0');
+    const broken = await startedServer();
+    const gone = await startedServer();
+    const fine = await startedServer();
+    const { manager } = env.services;
+    const send = manager.sendCommand.bind(manager);
+    vi.spyOn(manager, 'sendCommand').mockImplementation(async (id, command) => {
+      if (id === broken) throw new AppError(502, 'COMMAND_FAILED', 'The server did not take the command.');
+      if (id === gone) throw new AppError(409, 'SERVER_NOT_RUNNING', 'The server is not running.');
+      await send(id, command);
+    });
+    await env.services.update.checkNow();
+    await env.services.update.apply({ confirm: true, countdownSeconds: 1 });
+    await waitPhase('installing');
+    expect(manager.history(fine).some((line) => line.text.includes('in 1 seconds'))).toBe(true);
+    const failures = logs.filter((line) => line.includes('The update warning could not be sent to the game'));
+    expect(failures.length).toBeGreaterThan(0);
+    expect(failures.every((line) => line.includes(broken))).toBe(true);
+  });
+
+  it('knows the command of every game that has one', () => {
+    const commands = Object.fromEntries(GAME_IDS.map((game) => [game, env.services.games.get(game).announce?.('Hi all') ?? null]));
+    expect(commands).toEqual({
+      minecraft: 'say Hi all',
+      zomboid: 'servermsg "Hi all"',
+      satisfactory: null,
+      ark: 'ServerChat Hi all',
+      asa: 'ServerChat Hi all',
+      valheim: null,
+      sevendays: 'say "Hi all"',
+      palworld: 'broadcast Hi all',
+      terraria: 'say Hi all',
+      vrising: 'announce Hi all',
+    });
   });
 
   it('can be cancelled during the countdown without stopping anything', async () => {
