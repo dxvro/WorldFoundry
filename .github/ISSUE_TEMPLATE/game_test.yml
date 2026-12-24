@@ -28,7 +28,7 @@ body:
     id: versions
     attributes:
       label: Versions
-      placeholder: WorldFoundry 0.17.0, Ubuntu 24.04, game server build 12345678
+      placeholder: WorldFoundry 0.18.0, Ubuntu 24.04, game server build 12345678
     validations:
       required: true
   - type: checkboxes

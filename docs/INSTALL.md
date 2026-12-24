@@ -114,12 +114,12 @@ Each package contains the official Node.js LTS runtime (only the executable, ver
 ### 2.2 Option A: installer (recommended)
 
 1. Open the releases page: <https://github.com/dxvro/WorldFoundry/releases>
-   Download `worldfoundry-<version>-setup.exe` (the examples below use 0.17.0; use the version you downloaded) and `SHA256SUMS.txt`.
+   Download `worldfoundry-<version>-setup.exe` (the examples below use 0.18.0; use the version you downloaded) and `SHA256SUMS.txt`.
 
 2. **Optional but recommended: check the checksum.** Open PowerShell in the download folder and run:
 
    ```powershell
-   Get-FileHash .\worldfoundry-0.17.0-setup.exe
+   Get-FileHash .\worldfoundry-0.18.0-setup.exe
    ```
 
    Compare the `Hash` value with the line for the setup file in `SHA256SUMS.txt`. Upper and lower case do not matter.
@@ -149,7 +149,7 @@ Each package contains the official Node.js LTS runtime (only the executable, ver
 **Silent installation (optional, administrator command prompt):**
 
 ```bat
-worldfoundry-0.17.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+worldfoundry-0.18.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 Without `/TASKS`, both tasks (firewall and Start menu) are enabled. To choose them yourself, use `/TASKS="firewall,startmenu"`, or `/TASKS=""` for none. A silent installation shows no token, so read `credentials.txt` afterwards.
@@ -297,7 +297,7 @@ Install `gzip` the same way if it is missing. `sha256sum`, `useradd`/`groupadd`,
 - `worldfoundry-<version>-linux-x64.tar.gz` (Intel or AMD) **or** `worldfoundry-<version>-linux-arm64.tar.gz` (ARM 64-bit)
 - `SHA256SUMS.txt`
 
-Put both files in the same folder. The examples below use version 0.17.0; use the version you downloaded.
+Put both files in the same folder. The examples below use version 0.18.0; use the version you downloaded.
 
 **Step 2: check the checksum.**
 
@@ -305,13 +305,13 @@ Put both files in the same folder. The examples below use version 0.17.0; use th
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
-The output should contain `worldfoundry-0.17.0-linux-x64.tar.gz: OK` (or the arm64 file name). If it says `FAILED`, download the file again and do not install it.
+The output should contain `worldfoundry-0.18.0-linux-x64.tar.gz: OK` (or the arm64 file name). If it says `FAILED`, download the file again and do not install it.
 
 **Step 3: extract the archive.**
 
 ```bash
-tar -xzf worldfoundry-0.17.0-linux-x64.tar.gz
-cd worldfoundry-0.17.0-linux-x64
+tar -xzf worldfoundry-0.18.0-linux-x64.tar.gz
+cd worldfoundry-0.18.0-linux-x64
 ```
 
 **Step 4: run the installer.**
@@ -415,8 +415,8 @@ sudo systemctl stop worldfoundry
 - **By hand:** download the new archive, check its checksum, extract it, and run the installer in the new folder:
 
   ```bash
-  tar -xzf worldfoundry-0.17.0-linux-x64.tar.gz
-  cd worldfoundry-0.17.0-linux-x64
+  tar -xzf worldfoundry-0.18.0-linux-x64.tar.gz
+  cd worldfoundry-0.18.0-linux-x64
   sudo ./install.sh
   ```
 

@@ -4,7 +4,7 @@
 
 WorldFoundry runs dedicated game servers on one of your own computers and is operated in the browser, from a PC, tablet or phone on your network. Creating, starting, monitoring, backing up, importing and exporting servers works without a command line.
 
-**Status: early preview (0.17.x).** Expect bugs and breaking changes, and make backups. How far each game is:
+**Status: early preview (0.18.x).** Expect bugs and breaking changes, and make backups. How far each game is:
 
 - **Minecraft** works and runs real servers.
 - **Project Zomboid** has run against a real server with real player data.
@@ -14,10 +14,10 @@ WorldFoundry runs dedicated game servers on one of your own computers and is ope
 
 Every game except Minecraft and Project Zomboid is marked **Experimental** in the interface, which asks for a confirmation before such a server is created. Please report what does not work in the [issue tracker](https://github.com/dxvro/WorldFoundry/issues).
 
-## New in 0.17
+## New in 0.18
 
-- **Astroneer** is the eleventh game: servers with console, players, owner, password, backups and import of save games. It needs a public IPv4 address and a port forwarded in the router, see [Astroneer](#astroneer). There are no mods for it yet
-- **The warning before an update of WorldFoundry** now reaches the players in every game that has a chat command. Before, it used the command of Minecraft everywhere
+- **Mod settings:** WorldFoundry finds the settings files of your mods, says which mod each one belongs to where it can tell, and lets you change them as a form or as text. For every game with mods except Palworld, see [Settings of mods](docs/USAGE.md#settings-of-mods)
+- **Player password for Satisfactory:** set, change or remove the password players need to join, and claim a new server, without opening the game
 
 All versions and their changes are on the [Releases page](https://github.com/dxvro/WorldFoundry/releases).
 
@@ -65,7 +65,7 @@ For every game:
 - **Players:** who is online, and kick, ban and admin lists where the game supports them
 - **Updates of the game servers** in place, with a backup first; worlds, settings and mods stay
 - **Clone a server** to try something out, or **reset its world** and keep the settings and mods
-- **Settings files** of the game in an editor
+- **Settings files** of the game in an editor, and the **settings of mods** as a form with the descriptions, limits and defaults from the file (not for Palworld and Astroneer)
 - **Guest access** for friends: a second password that can only start, stop and restart servers, or **accounts of their own** with the role operator or guest, limited to chosen servers and created with an **invitation link**; friends elsewhere connect through Tailscale or a public link, and an **activity log** of who did what
 - **Notifications** to Discord, ntfy or any webhook when a server crashes, a backup fails or is broken, or an update is out
 - **Discord bot** (your own, optional): friends on your list see, start and stop their servers with commands in Discord ([set-up](docs/CONFIGURATION.md#discord-bot))
