@@ -93,6 +93,39 @@ export type { ConsoleStream, ServerState } from './process/types.js';
 export type { GameAvailability, GameDefinition, GameId, GamePort, HostPlatform, ModSourceInfo } from './games/types.js';
 export type * from './worldio/dto.js';
 
+// How the interface reads a settings file of a mod; 'forge' is the format of Forge up to Minecraft 1.12
+export type ModConfigFormat = 'ini' | 'toml' | 'json' | 'yaml' | 'properties' | 'forge' | 'lua' | 'text';
+
+export interface ModConfigFile {
+  // relative to the server folder, with "/"; identifies the file in the API
+  path: string;
+  // for display: the path inside the settings folder it was found in
+  name: string;
+  // name of the mod it belongs to; null when that cannot be told
+  mod: string | null;
+  format: ModConfigFormat;
+  sizeBytes: number;
+  // ISO time
+  modifiedAt: string;
+  // Sections of the file that belong to the game and not to a mod, [] for a file of a mod. Compared without upper/lower
+  // case with the section path joined by "."; "" is the top level; "*" at the end matches any rest
+  gameSections: string[];
+}
+
+export interface ModConfigList {
+  files: ModConfigFile[];
+  // there are more files than the list shows
+  truncated: boolean;
+}
+
+export interface ModConfigText {
+  file: ModConfigFile;
+  // without a byte order mark
+  text: string;
+  // hash of the bytes on the disk; saving needs it, so nobody overwrites what somebody else changed meanwhile
+  version: string;
+}
+
 export interface ErrorBody {
   // params: the dynamic parts of the message (host, name, number, ...); details repeats them when nothing else is in there
   error: { code: string; message: string; details?: unknown; params?: MessageParams };

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { chmod, link, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -117,6 +118,26 @@ describe.skipIf(process.platform === 'win32')('links planted in a server folder'
       expect((await env.call('PUT', await url(server), { text: 'PVP=false\n' })).status).toBe(200);
       expect(await readFile(real, 'utf8')).toContain('PVP=false');
     });
+  });
+
+  it('settings files of mods are neither listed, shown nor written through a link', async () => {
+    const server = await env.addServer({ loader: 'fabric' });
+    const dir = env.serverDir(server.id);
+    const base = `/api/servers/${server.id}/mod-configs`;
+    await mkdir(path.join(dir, 'config'), { recursive: true });
+    await writeFile(path.join(dir, 'config', 'good.toml'), 'a = 1\n');
+    await writeFile(path.join(outside, 'secret.toml'), SECRET);
+    await plant(path.join(outside, 'secret.toml'), path.join(dir, 'config', 'file.toml'));
+    await plant(outside, path.join(dir, 'config', 'folder'));
+    await plant(outside, path.join(dir, 'defaultconfigs'));
+    const list = await env.call<{ files: Array<{ path: string }>; truncated: boolean }>('GET', base);
+    expect([list.body.files.map((file) => file.path), list.body.truncated]).toEqual([['config/good.toml'], false]);
+    const version = createHash('sha256').update(SECRET).digest('hex');
+    for (const file of ['config/file.toml', 'config/folder/secret.toml', 'defaultconfigs/secret.toml']) {
+      expectRefused(await env.call('GET', `${base}/file?path=${encodeURIComponent(file)}`));
+      expectRefused(await env.call('PUT', `${base}/file`, { path: file, text: 'mine', version }));
+    }
+    expect(await readFile(path.join(outside, 'secret.toml'), 'utf8')).toBe(SECRET);
   });
 
   it('ARK: the list of mods is not read or saved through a link', async () => {

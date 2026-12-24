@@ -19,6 +19,7 @@ This page describes the web interface and how servers are created, installed and
   - [Supported loaders](#supported-loaders)
   - [Java detection](#java-detection)
   - [Automatic Java installation](#automatic-java-installation)
+- [Settings of mods](#settings-of-mods)
 - [Worlds, backups and mods](#worlds-backups-and-mods)
 
 ## Web interface
@@ -37,6 +38,7 @@ The interface works on phone, tablet and desktop. It is dark by default; the sun
   - **Console:** history, live lines, command history, filter, copy and download of the shown lines, reconnecting without gaps or duplicates. **Log files** next to it shows the logs and crash reports in the server folder with a search and a download.
   - **Players:** who is online, with the actions of the game; for Minecraft also the whitelist, operators and ban lists
   - **Mods:** the installed mods and the mod source of the game
+  - **Mod settings:** the settings files of the installed mods, see [Settings of mods](#settings-of-mods)
   - **Crossplay** (ARK: Survival Ascended)
   - **World & backups:** backups, schedule, import, export and reset of the world
   - **Settings:** General (name, memory, Java, start and restart options, limits, isolation, update, delete with name confirmation), World settings (Minecraft) or Settings files (all other games)
@@ -210,6 +212,27 @@ If the matching Java version is missing for a server, WorldFoundry installs it i
 **Procedure at start (without waiting inside the request):** `POST /api/servers/:id/start` answers immediately. If Java is missing, the server enters the new state `preparing` (interface: "Preparing") with the message "Installing Java 21 ...". Progress and steps appear in the server's console (system lines), in the status (`message`) and as the event `java.install`. The installation runs in the background **without** holding the server lock (otherwise it would block, for example, saving properties); the server still counts as running, which is why deleting, mod changes, installation and a second start are rejected with `409`. Once the runtime is there, the normal start path runs again under the lock (port, EULA and files are checked again) and the state goes through `starting` to `online`. An error (download, checksum, port in use ...) ends as `crashed` with a readable message and console line. **Stop, force-stop and restart** cancel the preparation (state `offline`, no process); the download continues for other servers. **When the application shuts down**, preparations are cancelled and the running installation including its `.tmp` folder is cleaned up. In the interface, the stop button is called **Cancel** during this phase.
 
 The list of runtimes with origin, "Install Java N" and "Remove" (only if no running server uses it, otherwise `409 JAVA_IN_USE`) is in the settings of a Minecraft server.
+
+## Settings of mods
+
+**Mod settings** on the server page shows the settings files of the mods, which mod each one belongs to, and lets you change them.
+
+- Most mods write their settings file at the first start of the server. After adding a mod, start the server once; the file then appears in the list.
+- Files can be changed while the server is stopped. A change takes effect at the next start.
+- Files are changed, never created or deleted. A file of more than 1 MB cannot be opened here.
+
+| Game | Where the files are (in the server folder) |
+| --- | --- |
+| Minecraft with Fabric, Forge or NeoForge | `config/`, `defaultconfigs/` and `<world>/serverconfig/` |
+| Minecraft with Paper | `plugins/<plugin>/` and `config/` |
+| Valheim, V Rising | `server/BepInEx/config/` |
+| Terraria with tModLoader | `tmodloader/ModConfigs/` |
+| Satisfactory | `server/FactoryGame/Configs/` |
+| 7 Days to Die | `server/Mods/<mod>/`; the files of the mod itself, as many mods have no separate settings |
+| Project Zomboid | the sandbox settings `data/Server/<profile>_SandboxVars.lua`, where each mod has a table of its own, and `data/Lua/` |
+| ARK (both games) | `GameUserSettings.ini` and `Game.ini` in `server/ShooterGame/Saved/Config/`, where a mod reads a section named by its author |
+
+Palworld takes mods as `.pak` files, which have no settings files. Astroneer has no mods in WorldFoundry.
 
 ## Worlds, backups and mods
 

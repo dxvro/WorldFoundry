@@ -1,6 +1,6 @@
 import { access, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { minecraftLayout, type BackupLayout } from '../../backups/world.js';
+import { minecraftLayout, readLevelName, type BackupLayout } from '../../backups/world.js';
 import type { Server } from '../../db/schema.js';
 import { AppError } from '../../http/errors.js';
 import type { LoaderCatalog } from '../../installer/catalog.js';
@@ -16,6 +16,7 @@ import { msg } from '../../messages.js';
 import { downloadToTmp } from '../../mods/downloader.js';
 import { removeQuietly } from '../../mods/files.js';
 import { rethrowFsError } from '../../mods/fs-errors.js';
+import { getLoaderProfile } from '../../mods/profile.js';
 import { buildJavaArgs } from '../../process/command.js';
 import { EULA_URL, writeEulaFile } from '../../process/eula.js';
 import { classifyLine, parseMinecraftPlayerCount } from '../../process/patterns.js';
@@ -24,7 +25,7 @@ import { loadProperties, saveProperties } from '../../properties/store.js';
 import { DEFAULT_PORT, readTyped } from '../../properties/typed.js';
 import { gameDefinition } from '../registry.js';
 import { parseModpackRef, type ModpackService } from '../../modpacks/service.js';
-import type { GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
+import type { GameAdapter, InstallContext, LogSource, ModConfigSource, StartPlan } from '../types.js';
 
 const INSTALLER_TIMEOUT_MS = 10 * 60_000;
 const TAIL_LINES = 15;
@@ -296,6 +297,19 @@ export class MinecraftAdapter implements GameAdapter {
         javaPath: runtime.path,
       },
     };
+  }
+
+  async modConfigs(server: Server, dir: string): Promise<ModConfigSource[]> {
+    const profile = getLoaderProfile(server.loader);
+    if (profile === null) return [];
+    const formats = { cfg: 'forge' } as const;
+    // the file, or the folder it lies in, carries the id of the mod, which is mostly the beginning of its name
+    const shared = { formats, maxDepth: 4, modOf: ([first = '', ...rest], { installed }) => installed(rest.length > 0 ? first : first.replace(/\.[^.]*$/, '')) } satisfies Partial<ModConfigSource>;
+    const config: ModConfigSource = { folder: 'config', ...shared };
+    if (profile.contentDir === 'plugins') return [{ folder: 'plugins', formats, minDepth: 1, maxDepth: 4, modOf: ([folder = null]) => folder }, config];
+    // settings per world; a world without a usable name has none that could be found
+    const world = await readLevelName(dir).catch(() => null);
+    return [config, { folder: 'defaultconfigs', ...shared }, ...(world === null ? [] : [{ folder: `${world}/serverconfig`, ...shared }])];
   }
 
   logSources(_server: Server, dir: string): LogSource[] {

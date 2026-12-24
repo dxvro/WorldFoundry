@@ -173,20 +173,27 @@ interface ToggleProps {
   onChange: (checked: boolean) => void;
   label: string;
   description?: ReactNode;
+  // id of a further text about the switch, such as an error below it
+  describedBy?: string | undefined;
   disabled?: boolean;
 }
 
-export function Toggle({ checked, onChange, label, description, disabled = false }: ToggleProps): ReactNode {
+export function Toggle({ checked, onChange, label, description, describedBy, disabled = false }: ToggleProps): ReactNode {
   const id = useId();
+  const descriptions = cx(description !== undefined && `${id}-hint`, describedBy);
   return (
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
-        <p id={`${id}-label`} className="font-medium">
+        <p id={`${id}-label`} className="font-medium [overflow-wrap:anywhere]">
           {label}
         </p>
-        {description === undefined ? null : <p className="hint">{description}</p>}
+        {description === undefined ? null : (
+          <p id={`${id}-hint`} className="hint">
+            {description}
+          </p>
+        )}
       </div>
-      <Switch checked={checked} onChange={onChange} labelledBy={`${id}-label`} disabled={disabled} className="mt-0.5" />
+      <Switch checked={checked} onChange={onChange} labelledBy={`${id}-label`} {...(descriptions === '' ? {} : { describedBy: descriptions })} disabled={disabled} className="mt-0.5" />
     </div>
   );
 }
@@ -197,12 +204,14 @@ interface SwitchProps {
   // either the id of a visible label or a text for the accessible name
   labelledBy?: string;
   label?: string;
+  // ids of the texts that describe it
+  describedBy?: string;
   disabled?: boolean;
   title?: string;
   className?: string;
 }
 
-export function Switch({ checked, onChange, labelledBy, label, disabled = false, title, className }: SwitchProps): ReactNode {
+export function Switch({ checked, onChange, labelledBy, label, describedBy, disabled = false, title, className }: SwitchProps): ReactNode {
   return (
     <button
       type="button"
@@ -210,6 +219,7 @@ export function Switch({ checked, onChange, labelledBy, label, disabled = false,
       aria-checked={checked}
       {...(labelledBy === undefined ? {} : { 'aria-labelledby': labelledBy })}
       {...(label === undefined ? {} : { 'aria-label': label })}
+      {...(describedBy === undefined ? {} : { 'aria-describedby': describedBy })}
       {...(title === undefined ? {} : { title })}
       disabled={disabled}
       onClick={() => onChange(!checked)}

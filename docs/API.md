@@ -15,6 +15,7 @@ Login, host and origin checks are described in [CONFIGURATION.md](CONFIGURATION.
 - [Usage](#usage)
 - [Servers](#servers)
   - [Settings files](#settings-files)
+  - [Settings files of mods](#settings-files-of-mods)
   - [Players](#players)
 - [Changing the Minecraft version](#changing-the-minecraft-version)
 - [Modpacks](#modpacks)
@@ -89,6 +90,16 @@ The text files with the settings of a game, for all games except Minecraft:
 - `GET /api/servers/:id/config-files` → `{ files: [{ key, label, description, path, format, exists, sizeBytes }] }`
 - `GET /api/servers/:id/config-files/:key` → `{ file, text }`
 - `PUT /api/servers/:id/config-files/:key` with `{ text }` (the file at most 1 MB) replaces the file, only while the server is stopped (`409 SERVER_RUNNING`). Other errors: `404 CONFIG_FILE_NOT_FOUND`, `413 CONFIG_FILE_TOO_LARGE`, `422 CONFIG_FILE_INVALID`.
+
+### Settings files of mods
+
+The files in which mods keep their settings. Most mods write them at the first start of the server. [USAGE.md](USAGE.md#settings-of-mods) lists the folders per game.
+
+- `GET /api/servers/:id/mod-configs` → `{ files, truncated }` with `files: [{ path, name, mod, format, sizeBytes, modifiedAt, gameSections }]`. `path` is relative to the server folder and names the file in the other two routes; `mod` is the mod it belongs to, or `null` when that cannot be told; `format` is `ini`, `toml`, `json`, `yaml`, `properties`, `forge` (Forge up to Minecraft 1.12), `lua` or `text`. `gameSections` names the sections that belong to the game itself: compared without case with the section path joined by `.`, `""` is the top level and `*` at the end matches any rest. The list has at most 500 files, those in the upper folders first. `truncated` says that there may be more: the search also ends after a few seconds, and in folders with very many entries or links. Without settings files the list is empty. ARK, ARK: Survival Ascended and Project Zomboid keep the settings of mods in files of the game, so these are listed also without mods as soon as they exist.
+- `GET /api/servers/:id/mod-configs/file?path=…` → `{ file, text, version }`. `version` stands for the content on the disk.
+- `PUT /api/servers/:id/mod-configs/file` with `{ path, text, version }` → `{ file, text, version }` replaces the text of a file that exists, only while the server is stopped (`409 SERVER_RUNNING`). `version` is the one the text was read with: when the file has changed since, the answer is `409 CONFIG_FILE_CHANGED`. The byte order mark and the encoding stay, also those of a file that is neither UTF-8 nor UTF-16: it is read and saved as Windows-1252, and a new character that this encoding does not have is refused (`422 CONFIG_FILE_CHARACTER`).
+
+Errors: `404 CONFIG_FILE_NOT_FOUND` (also for every path that is not a settings file of a mod), `413 CONFIG_FILE_TOO_LARGE` (over 1 MB), `422 CONFIG_FILE_INVALID` (not a text file, or a text that cannot be saved), `422 CONFIG_FILE_DAMAGED` (the file holds something that saving it as text would change), `409 CONFIG_FILE_REFUSED` (the system does not let WorldFoundry read or write the file, for example for a missing permission), `409 SERVER_FILE_OUTSIDE` (a link that leads out of the server folder).
 
 ### Players
 

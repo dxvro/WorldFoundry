@@ -19,6 +19,7 @@ import { registerJavaRoutes } from './http/routes/java.js';
 import { registerModRoutes } from './http/routes/mods.js';
 import { registerModpackRoutes } from './http/routes/modpacks.js';
 import { registerCurseForgeRoutes } from './http/routes/curseforge.js';
+import { registerModConfigRoutes } from './http/routes/mod-configs.js';
 import { registerConfigFileRoutes } from './http/routes/config-files.js';
 import { registerLogRoutes } from './http/routes/logs.js';
 import { registerWorkshopRoutes } from './http/routes/workshop.js';
@@ -149,6 +150,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerModpackRoutes(app, services.modpacks, services.modpackUpdates);
   registerCurseForgeRoutes(app, services.curseforge, services.mods);
   registerConfigFileRoutes(app, services.configFiles);
+  registerModConfigRoutes(app, services.modConfigs);
   registerLogRoutes(app, services.logFiles);
   registerWorkshopRoutes(app, services.workshop);
   registerFicsitRoutes(app, services.ficsit);

@@ -24,6 +24,7 @@ import { createInstallerRunner, type InstallerRunner } from './installer/runner.
 import { InstallService } from './installer/service.js';
 import { GameAdapters } from './games/adapters.js';
 import { ConfigFilesService } from './games/config-files.js';
+import { ModConfigsService } from './games/mod-configs.js';
 import { LogFilesService } from './logs/service.js';
 import { GamePlayersService } from './games/players.js';
 import { SteamWorkshopClient, ZomboidWorkshopService, type WorkshopApi } from './games/zomboid/workshop.js';
@@ -209,6 +210,7 @@ export interface Services {
   games: GameAdapters;
   curseforge: CurseForgeService;
   configFiles: ConfigFilesService;
+  modConfigs: ModConfigsService;
   logFiles: LogFilesService;
   workshop: ZomboidWorkshopService;
   ficsit: FicsitService;
@@ -723,6 +725,7 @@ export function createServices(options: ServiceOptions): Services {
     ...(options.restart?.delayMs === undefined ? {} : { delayMs: options.restart.delayMs }),
   });
   const configFiles = new ConfigFilesService({ db, serversDir: config.serversDir, lock, bus, games, guard });
+  const modConfigs = new ModConfigsService({ db, serversDir: config.serversDir, lock, games, guard });
   const logFiles = new LogFilesService({ db, serversDir: config.serversDir, games });
   const workshopClient = options.workshopApi ?? new SteamWorkshopClient(options.fetch ?? fetch);
   const workshop = new ZomboidWorkshopService({ db, serversDir: config.serversDir, lock, guard, api: workshopClient });
@@ -777,5 +780,5 @@ export function createServices(options: ServiceOptions): Services {
   const gamePlayers = new GamePlayersService({ db, games, manager });
   const notify = new NotifyService({ db, bus, logger, secrets, ...(options.notifyFetch === undefined ? {} : { fetch: options.notifyFetch }) });
   const discord = new DiscordBotService({ db, bus, manager, activity, secrets, logger, ...options.discord });
-  return { lock, leftovers, bus, secrets, catalog, games, curseforge, configFiles, logFiles, workshop, ficsit, satisfactoryAccess, thunderstore, usage, usageHistory, storage, notify, discord, gamePlayers, arkMods, terrariaMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, worldResets, customMods };
+  return { lock, leftovers, bus, secrets, catalog, games, curseforge, configFiles, modConfigs, logFiles, workshop, ficsit, satisfactoryAccess, thunderstore, usage, usageHistory, storage, notify, discord, gamePlayers, arkMods, terrariaMods, java, manager, sandbox, install, servers, versions, clones, modWatch, properties, players, mods, modpacks, modpackUpdates, backups, backupScheduler, restartScheduler, idleStop, autostart, update, network, tailscale, restart, auth, users, invites, activity, offsite, remoteCopies, exports: exportsService, imports, gameWorlds, worldResets, customMods };
 }

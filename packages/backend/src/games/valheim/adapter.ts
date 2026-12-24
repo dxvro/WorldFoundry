@@ -15,8 +15,8 @@ import { takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
-import { bepinexInstalled, VALHEIM_THUNDERSTORE } from '../thunderstore-profiles.js';
-import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
+import { bepinexConfigs, bepinexInstalled, VALHEIM_THUNDERSTORE } from '../thunderstore-profiles.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, ModConfigSource, StartPlan, WorldImportSupport } from '../types.js';
 import { findFiles, moveInto, noWorld } from '../../worldio/game-world.js';
 
 export const VALHEIM_APP_ID = 896660;
@@ -268,6 +268,10 @@ export class ValheimAdapter implements GameAdapter {
       // BepInEx, when mods are installed
       { dir: path.join(binaryDir(dir), 'BepInEx'), match: /^LogOutput\.log/i, kind: 'log' },
     ];
+  }
+
+  async modConfigs(): Promise<ModConfigSource[]> {
+    return [bepinexConfigs(VALHEIM_THUNDERSTORE)];
   }
 
   configFiles(_server: Server, dir: string): ConfigFile[] {

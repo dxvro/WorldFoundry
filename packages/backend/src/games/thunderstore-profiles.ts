@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { statServerFile } from '../lib/server-files.js';
-import type { GameId } from './types.js';
+import type { GameId, ModConfigSource } from './types.js';
 
 // What differs between the games whose mods come from Thunderstore (thunderstore.ts holds what they share). A file of
 // its own, as the adapters ask here whether BepInEx is installed.
@@ -48,3 +48,16 @@ export const isForeignLoader = (profile: ThunderstoreProfile, fullName: string):
 // The adapter then starts the server with BepInEx. A link that leads out of the server folder is refused.
 export const bepinexInstalled = async (profile: ThunderstoreProfile, serverDir: string): Promise<boolean> =>
   (await statServerFile(serverDir, path.join(serverDir, profile.programFolder, profile.loaderFile)))?.isFile() === true;
+
+// BepInEx writes a .cfg per plugin at the first start and names the plugin in its first line
+const PLUGIN_HEADER = /^#+ *Settings file was created by plugin (.{1,200}) v\S+\s*$/m;
+
+export const bepinexConfigs = (profile: ThunderstoreProfile): ModConfigSource => ({
+  folder: `${profile.programFolder}/BepInEx/config`,
+  maxDepth: 3,
+  formats: { cfg: 'ini' },
+  modOf: async (parts, { head }) => {
+    if (parts.length === 1 && parts[0]?.toLowerCase() === 'bepinex.cfg') return 'BepInEx';
+    return PLUGIN_HEADER.exec(await head())?.[1]?.trim() || null;
+  },
+});

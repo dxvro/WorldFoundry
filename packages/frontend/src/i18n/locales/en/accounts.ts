@@ -133,6 +133,7 @@ export const activity = {
     'PATCH /api/servers/:serverId/properties': 'Changed the server properties',
     'PUT /api/servers/:serverId/properties/entries': 'Changed the server properties',
     'PUT /api/servers/:serverId/config-files/:key': 'Edited a configuration file',
+    'PUT /api/servers/:serverId/mod-configs/file': 'Changed the settings of a mod',
     'POST /api/servers/:serverId/mods': 'Installed a mod',
     'POST /api/servers/:serverId/curseforge/install': 'Installed a CurseForge mod',
     'PATCH /api/servers/:serverId/mods/:modId': 'Switched a mod on or off',

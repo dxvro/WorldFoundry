@@ -141,6 +141,17 @@ export const errors = {
     LOG_FILE_NOT_FOUND: 'This log file does not exist any more.',
     LOG_FILE_TOO_LARGE: 'The unpacked log is too large to be shown here. It can be downloaded.',
     LOG_FILE_DAMAGED: 'The packed log is damaged and cannot be shown.',
+    CONFIG_FILE_NOT_FOUND: 'This settings file does not exist any more.',
+    CONFIG_FILE_CHANGED: 'The file has changed on the disk since it was opened here. Nothing was saved.',
+    CONFIG_FILE_REFUSED: (p: Details) => {
+      const reasons: Record<string, string> = { permission: 'missing permission', 'in-use': 'file in use', 'read-only': 'read-only drive', io: 'drive error' };
+      const reason = reasons[text(opt(p, 'reason')) ?? ''];
+      return `${named(p) === undefined ? 'The settings file' : `"${named(p)}"`} could not be ${opt(p, 'action') === 'save' ? 'saved' : 'read'}${reason === undefined ? '' : ` (${reason})`}.`;
+    },
+    CONFIG_FILE_CHARACTER: (p: Details) =>
+      `${named(p) === undefined ? 'The file' : `"${named(p)}"`} is saved in an old encoding (Windows-1252), which does not have ${text(opt(p, 'character')) === undefined ? 'one of the characters in the text' : `the character "${String(p.character)}"`}. Nothing was saved. Please use other characters, or convert the file to UTF-8 if the mod can read that.`,
+    CONFIG_FILE_DAMAGED: (p: Details) =>
+      `${named(p) === undefined ? 'The file' : `"${named(p)}"`} holds something that cannot be kept as text, and saving it here would damage it. Nothing was saved. Please change the file with another program.`,
     CONFIG_FILE_TOO_LARGE: 'The file is too large to be edited here.',
     GAME_FEATURE_UNSUPPORTED: (p: Details) => (text(p.game) === undefined ? 'This part of WorldFoundry is not available for this game yet.' : `This part of WorldFoundry is not available for ${p.game} servers yet.`),
     STEAMCMD_FAILED: (p: Details) => (opt(p, 'reason') === 'lib32' ? 'SteamCMD needs 32-bit libraries on Linux. On Debian or Ubuntu install them with: sudo apt install lib32gcc-s1' : 'SteamCMD did not confirm the installation. The details are in the installation log.'),

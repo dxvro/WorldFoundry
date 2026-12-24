@@ -361,6 +361,9 @@ export interface ErrorParamsMap {
   DOWNLOAD_FAILED: { status: number };
   FILE_EXISTS: { file: string; name?: string };
   FILE_LOCKED: { fileName: string };
+  CONFIG_FILE_REFUSED: { name: string; action: 'read' | 'save'; reason: 'permission' | 'in-use' | 'read-only' | 'io' };
+  CONFIG_FILE_CHARACTER: { name: string; character: string };
+  CONFIG_FILE_DAMAGED: { name: string };
   DELETE_KEEPS_FILLING: { name: string };
   DELETE_REFUSED: { name: string; reason: 'permission' | 'in-use' | 'read-only' | 'io' };
   MOD_FILE_MISSING: { file: string; name: string };

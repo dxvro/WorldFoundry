@@ -17,7 +17,7 @@ import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { foldKey, splitLines, unreadableConfig } from '../setting-key.js';
 import { allocatePorts, allocateSingle, exists, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, StartPlan } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, ModConfigSource, StartPlan } from '../types.js';
 import { sevenDaysCustomMods } from './custom-mods.js';
 import { sevenDaysWorldImport } from './world-import.js';
 
@@ -469,6 +469,11 @@ export class SevenDaysAdapter implements GameAdapter {
         return level;
       },
     };
+  }
+
+  // a mod has no folder of its own for settings: they are among its files, next to the description of the mod itself
+  async modConfigs(): Promise<ModConfigSource[]> {
+    return [{ folder: 'server/Mods', minDepth: 1, maxDepth: 4, skip: /^modinfo\.xml$/i, modOf: ([folder = null]) => folder }];
   }
 
   configFiles(_server: Server, dir: string): ConfigFile[] {

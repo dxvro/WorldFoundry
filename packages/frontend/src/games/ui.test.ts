@@ -4,7 +4,7 @@ import type { ServerView } from '../lib/types';
 import { serverFixture } from '../test/mockApi';
 import { joinHostOf } from './hosted';
 import { GAME_ORDER } from './look';
-import { GAME_UI, hasMods, tabsOf } from './ui';
+import { GAME_UI, hasMods, loadsMods, tabsOf } from './ui';
 
 const t = getCurrentDictionary();
 const server = (game: ServerView['game'], port: number, settings: unknown): ServerView => serverFixture({ game, port, gameSettings: typeof settings === 'string' ? settings : JSON.stringify(settings) }) as unknown as ServerView;
@@ -46,6 +46,22 @@ describe('the table of games', () => {
     expect(GAME_ORDER.filter((game) => !hasMods(game))).toEqual(['astroneer']);
     expect(tabsOf('astroneer')).toEqual(['overview', 'console', 'players', 'backups', 'config', 'files']);
     expect(GAME_UI.astroneer.worldFiles).toBe('.savegame,.zip,.tar.gz,.tgz');
+  });
+
+  it('offers the settings of mods after the mods themselves, for every game that has some', () => {
+    for (const game of GAME_ORDER) {
+      expect(tabsOf(game).includes('mod-settings'), game).toBe(hasMods(game));
+      if (!hasMods(game)) continue;
+      const first = tabsOf(game).findIndex((part) => ['mods', 'workshop', 'ficsit', 'thunderstore'].includes(part));
+      expect(first, game).toBeGreaterThan(0);
+      expect(tabsOf(game).indexOf('mod-settings'), game).toBeGreaterThan(first);
+    }
+    expect(loadsMods(serverFixture({ loader: 'vanilla' }) as unknown as ServerView)).toBe(false);
+    expect(loadsMods(serverFixture({ loader: 'paper' }) as unknown as ServerView)).toBe(true);
+    expect(loadsMods(server('terraria', 7777, { program: 'vanilla' }))).toBe(false);
+    expect(loadsMods(server('terraria', 7777, { program: 'tmodloader' }))).toBe(true);
+    expect(loadsMods(server('astroneer', 8777, {}))).toBe(false);
+    expect(loadsMods({ ...server('valheim', 2456, {}), loader: 'vanilla' })).toBe(true);
   });
 
   it('falls back to the plain port when the stored settings are damaged', () => {

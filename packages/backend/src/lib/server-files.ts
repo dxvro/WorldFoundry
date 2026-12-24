@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { constants, type Stats } from 'node:fs';
-import { copyFile, lstat, mkdir, open, readdir, readlink, realpath, rm, stat, type FileHandle } from 'node:fs/promises';
+import { constants, type Dirent, type Stats } from 'node:fs';
+import { copyFile, lstat, mkdir, open, opendir, readdir, readlink, realpath, rm, stat, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { AppError } from '../http/errors.js';
 import { renameWithRetry } from './fs-retry.js';
@@ -69,7 +69,7 @@ export const labelOf = (root: string, target: string): string => path.relative(r
 export type DeleteRefusedReason = 'permission' | 'in-use' | 'read-only' | 'io';
 
 const KEEPS_FILLING_CODES: ReadonlySet<string> = new Set(['ENOTEMPTY', 'EEXIST', 'ELOOP', 'ENOTDIR']);
-const REFUSED_REASONS: Readonly<Record<string, { reason: DeleteRefusedReason; text: string }>> = {
+export const REFUSED_REASONS: Readonly<Record<string, { reason: DeleteRefusedReason; text: string }>> = {
   EACCES: { reason: 'permission', text: 'missing permission' },
   EPERM: { reason: 'permission', text: 'missing permission' },
   EBUSY: { reason: 'in-use', text: 'file in use' },
@@ -425,6 +425,28 @@ export async function statServerFile(root: string, file: string): Promise<Stats 
     if (isErrno(error, 'ENOENT', 'ENOTDIR')) return null;
     throw error;
   }
+}
+
+// Where a path in the server folder really leads, without links: relative to that folder, with "/", and "." for itself
+export async function realServerPath(root: string, target: string): Promise<string> {
+  const { root: realRoot, real, missing } = await locate(root, target);
+  return labelOf(realRoot, path.join(real, ...missing));
+}
+
+// The entries of a folder, at most `max` of them: a server could put any number there. `real` is its path without links,
+// relative to the server folder (realServerPath).
+export async function listServerFolder(root: string, folder: string, max: number): Promise<{ real: string; entries: Dirent[]; more: boolean }> {
+  const { root: realRoot, real: target, missing } = await locate(root, folder);
+  if (missing.length > 0) throw missingError(folder);
+  const real = labelOf(realRoot, target);
+  return pinned(target, labelOf(root, folder), async (place) => {
+    const entries: Dirent[] = [];
+    for await (const entry of await opendir(place)) {
+      if (entries.length >= max) return { real, entries, more: true };
+      entries.push(entry);
+    }
+    return { real, entries, more: false };
+  });
 }
 
 // Makes the folder with those above it. Returns its real path.

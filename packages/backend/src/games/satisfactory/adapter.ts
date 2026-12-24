@@ -14,7 +14,7 @@ import { takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { parseGameSettings, requireProgram, steamInstall } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, ModConfigSource, StartPlan } from '../types.js';
 import { healthCheck, SatisfactoryClients } from './api.js';
 import { satisfactoryWorldImport } from './world-import.js';
 import { satisfactoryCustomMods } from './custom-mods.js';
@@ -205,6 +205,11 @@ export class SatisfactoryAdapter implements GameAdapter {
       // Unreal Engine puts every crash into a folder of its own
       { dir: path.join(saved, 'Crashes'), root: saved, match: /\.(?:log|runtime-xml)$/i, kind: 'crash', depth: 1 },
     ];
+  }
+
+  // the mod loader writes <Mod>.cfg or <Mod>/<name>.cfg, which are JSON
+  async modConfigs(): Promise<ModConfigSource[]> {
+    return [{ folder: 'server/FactoryGame/Configs', maxDepth: 3, formats: { cfg: 'json' }, modOf: ([first = '', ...rest]) => (rest.length > 0 ? first : first.replace(/\.[^.]*$/, '')) }];
   }
 
   configFiles(_server: Server, dir: string): ConfigFile[] {

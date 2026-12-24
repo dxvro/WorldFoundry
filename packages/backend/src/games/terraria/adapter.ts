@@ -16,10 +16,10 @@ import { readConfigText, writePlainConfigText } from '../config-files.js';
 import { takenPorts } from '../ports.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, exists, parseGameSettings, requireProgram, safeText } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, LogSource, ProgramUpdateSupport, StartPlan, WorldImportSupport } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, ModConfigSource, ProgramUpdateSupport, StartPlan, WorldImportSupport } from '../types.js';
 import { findFiles, moveInto, noWorld } from '../../worldio/game-world.js';
 import { setIniValues } from '../zomboid/ini.js';
-import { modsDir, tmodloaderDir, writeEnabled } from './mod-store.js';
+import { modNames, modsDir, tmodloaderDir, writeEnabled } from './mod-store.js';
 import { fetchTmodloader, latestTmodloader, requireTmodloaderHost } from './tmodloader.js';
 
 // The official dedicated server comes as one zip per version from terraria.org; the list names the current one.
@@ -434,6 +434,22 @@ export class TerrariaAdapter implements GameAdapter {
     return [
       { dir, match: /^server-crashlog\.txt$/i, kind: 'crash' },
       ...(parseTerrariaSettings(server).program === 'tmodloader' ? [{ dir: path.join(binaryDir(dir), 'tModLoader-Logs'), match: /^server\.log$/i, kind: 'log' as const }] : []),
+    ];
+  }
+
+  // <Mod>_<Config>.json. Both names may hold a "_", so an installed mod decides where the first one ends.
+  async modConfigs(server: Server, dir: string): Promise<ModConfigSource[]> {
+    if (parseTerrariaSettings(server).program !== 'tmodloader') return [];
+    const installed = await modNames(dir);
+    return [
+      {
+        folder: MOD_SETTINGS,
+        modOf: ([file = '']) => {
+          const [known] = installed.filter((name) => file.startsWith(`${name}_`)).sort((a, b) => b.length - a.length);
+          const end = file.indexOf('_');
+          return known ?? (end > 0 ? file.slice(0, end) : null);
+        },
+      },
     ];
   }
 

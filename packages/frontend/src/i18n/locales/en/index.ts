@@ -9,6 +9,7 @@ import { console } from './console';
 import { diagnosis } from './diagnosis';
 import { config } from './config';
 import { mods } from './mods';
+import { modSettings } from './modSettings';
 import { store } from './store';
 import { curseforge } from './curseforge';
 import { backups } from './backups';
@@ -51,6 +52,7 @@ export const en = {
   diagnosis,
   config,
   mods,
+  modSettings,
   store,
   curseforge,
   backups,

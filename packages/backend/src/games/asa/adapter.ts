@@ -11,12 +11,12 @@ import { msg } from '../../messages.js';
 import type { LineEvent } from '../../process/patterns.js';
 import { ServerNameSchema } from '../../servers/schemas.js';
 import type { SteamCmd } from '../../steam/steamcmd.js';
-import { listedPlayers, type Rcon } from '../ark/adapter.js';
+import { arkModConfigs, listedPlayers, type Rcon } from '../ark/adapter.js';
 import { takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { allocatePorts, allocateSingle, exists, parseGameSettings, requireProgram, safeText, steamInstall } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan, WorldImportSupport } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, ModConfigSource, StartPlan, WorldImportSupport } from '../types.js';
 import { findDirs, moveInto, noWorld } from '../../worldio/game-world.js';
 import { ensureProton, installedProton, protonVersion, requireVulkanLoader, wineLaunch } from './proton.js';
 
@@ -319,6 +319,11 @@ export class AsaAdapter implements GameAdapter {
       { dir: path.join(savedDir(dir), 'Logs'), match: /\.log$/i, kind: 'log' },
       { dir: path.join(savedDir(dir), 'Logs'), match: /\.crashstack$/i, kind: 'crash' },
     ];
+  }
+
+  // the Windows build writes WindowsServer, also under Proton
+  async modConfigs(): Promise<ModConfigSource[]> {
+    return arkModConfigs('WindowsServer');
   }
 
   configFiles(_server: Server, dir: string): ConfigFile[] {

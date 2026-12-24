@@ -16,7 +16,7 @@ import { portsOf, takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { exists, parseGameSettings, requireProgram, steamInstall } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, ModConfigSource, StartPlan } from '../types.js';
 import { readIniValues, setIniValues } from './ini.js';
 import { zomboidWorldImport } from './world-import.js';
 import { zomboidCustomMods } from './custom-mods.js';
@@ -54,6 +54,10 @@ export const CreateZomboidSchema = z
     maxRamMb: z.number().int().min(1024).max(262_144).default(4096),
   })
   .strict();
+
+// What the game itself has in <profile>_SandboxVars.lua (build 41 and 42): SandboxVars with its values and tables. The
+// options of a mod stand in a table with the name the mod chose. Listed with and without the name of the outer table.
+const SANDBOX_SECTIONS = ['', 'Basement', 'Map', 'ZombieLore', 'ZombieConfig', 'MultiplierConfig'].flatMap((name) => [name, name === '' ? 'SandboxVars' : `SandboxVars.${name}`]);
 
 export const parseZomboidSettings = (server: Pick<Server, 'gameSettings'>): ZomboidSettings => parseGameSettings(ZomboidSettingsSchema, server);
 
@@ -187,6 +191,14 @@ export class ZomboidAdapter implements GameAdapter {
       // older ones are moved into a folder per day
       { dir: path.join(dataDir(dir), 'Logs'), match: /\.txt$/i, kind: 'log', depth: 1 },
       { dir: binaryDir(dir), match: /^hs_err_pid\d+\.log$/i, kind: 'crash' },
+    ];
+  }
+
+  async modConfigs(server: Server): Promise<ModConfigSource[]> {
+    return [
+      { folder: 'data/Server', files: [`${parseZomboidSettings(server).profile}_SandboxVars.lua`], gameSections: SANDBOX_SECTIONS },
+      // where the scripts of a mod write their own files
+      { folder: 'data/Lua', maxDepth: 3 },
     ];
   }
 

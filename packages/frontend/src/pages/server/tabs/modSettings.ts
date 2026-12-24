@@ -1,0 +1,1 @@
+export { ModConfigTab } from '../ModConfigTab';

@@ -1,4 +1,4 @@
-import type { GamesInfo } from '@worldfoundry/backend/contract';
+import type { GamesInfo, ModConfigList, ModConfigText } from '@worldfoundry/backend/contract';
 import { request } from './api';
 import type {
   LogFileInfo,
@@ -380,6 +380,13 @@ export const configFilesApi = {
     request(`${server(id)}/config-files/${enc(key)}`, signal === undefined ? {} : { signal }),
   write: (id: string, key: string, text: string): Promise<{ file: ConfigFileInfo; text: string }> =>
     request(`${server(id)}/config-files/${enc(key)}`, { method: 'PUT', body: { text } }),
+};
+
+// the settings files of the installed mods; `path` identifies a file
+export const modConfigsApi = {
+  list: (id: string, signal?: AbortSignal): Promise<ModConfigList> => request(`${server(id)}/mod-configs`, signal === undefined ? {} : { signal }),
+  read: (id: string, path: string, signal?: AbortSignal): Promise<ModConfigText> => request(`${server(id)}/mod-configs/file`, { query: { path }, ...(signal === undefined ? {} : { signal }) }),
+  write: (id: string, input: { path: string; text: string; version: string }): Promise<ModConfigText> => request(`${server(id)}/mod-configs/file`, { method: 'PUT', body: input }),
 };
 
 export const logsApi = {

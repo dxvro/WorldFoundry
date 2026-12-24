@@ -17,7 +17,7 @@ import { takenPorts } from '../ports.js';
 import { steamProgramUpdate } from '../program-update.js';
 import { gameDefinition } from '../registry.js';
 import { exists, parseGameSettings, requireProgram, steamInstall } from '../steam-game.js';
-import type { ConfigFile, GameAdapter, InstallContext, LogSource, StartPlan } from '../types.js';
+import type { ConfigFile, GameAdapter, InstallContext, LogSource, ModConfigSource, StartPlan } from '../types.js';
 import { getSectionValue } from './ini.js';
 import { arkWorldImport } from './world-import.js';
 import { arkCustomMods, customArkIds } from './custom-mods.js';
@@ -74,6 +74,24 @@ export const CreateArkSchema = z
     rconPort: z.number().int().min(1024).max(65535).optional(),
   })
   .strict();
+
+// The mods of both ARK games have no files of their own: each reads a section of GameUserSettings.ini or Game.ini that its
+// author named. These are the sections of the game itself.
+const ARK_SECTIONS = [
+  'ServerSettings',
+  'SessionSettings',
+  'MessageOfTheDay',
+  'MultiHome',
+  'ModInstaller',
+  'ScalabilityGroups',
+  // the options of an official map
+  'Ragnarok',
+  '/Script/Engine.*',
+  '/Script/ShooterGame.*',
+];
+export const arkModConfigs = (platformDir: string): ModConfigSource[] => [
+  { folder: `server/ShooterGame/Saved/Config/${platformDir}`, files: ['GameUserSettings.ini', 'Game.ini'], gameSections: ARK_SECTIONS },
+];
 
 export const parseArkSettings = (server: Pick<Server, 'gameSettings'>): ArkSettings => parseGameSettings(ArkSettingsSchema, server);
 
@@ -315,6 +333,10 @@ export class ArkAdapter implements GameAdapter {
       { dir: path.join(savedDir(dir), 'Logs'), match: /\.log$/i, kind: 'log' },
       { dir: path.join(savedDir(dir), 'Logs'), match: /\.crashstack$/i, kind: 'crash' },
     ];
+  }
+
+  async modConfigs(): Promise<ModConfigSource[]> {
+    return arkModConfigs(this.platformDir);
   }
 
   configFiles(_server: Server, dir: string): ConfigFile[] {

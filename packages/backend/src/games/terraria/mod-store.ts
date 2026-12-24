@@ -1,7 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { assertInServer, openServerFile, readServerText, writeServerFile } from '../../lib/server-files.js';
+import { assertInServer, listServerFolder, openServerFile, readServerText, writeServerFile } from '../../lib/server-files.js';
 import { isModName, MOD_VERSION, readTmod, type TmodInfo } from './tmod.js';
 
 // The mods of a server with tModLoader: Mods/<internal name>.tmod, and Mods/enabled.json with the names of those it loads.
@@ -102,6 +102,12 @@ export async function readMods(dir: string): Promise<ModStore> {
   for (const file of files.filter((name) => !mods.has(name.slice(0, -'.tmod'.length))).slice(0, MAX_OWN_FILES)) own.push(await readOwn(dir, file, enabled));
   return { mods, own };
 }
+
+// The internal names of the mods whose files are there, also those that are switched off
+export const modNames = async (dir: string): Promise<string[]> => {
+  const { entries } = await listServerFolder(dir, modsDir(dir), 5000).catch(() => ({ entries: [] }));
+  return entries.flatMap(({ name }) => (/\.tmod$/i.test(name) ? [name.slice(0, -'.tmod'.length)] : []));
+};
 
 // Writes the names of the mods of the list that are switched on, with those they need. Names WorldFoundry does not know
 // belong to files the user put there, and stay as they are. `removed`: the name of a mod that is no longer in the list

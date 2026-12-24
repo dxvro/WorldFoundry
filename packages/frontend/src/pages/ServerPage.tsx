@@ -15,7 +15,7 @@ import { preparingMajor } from '../lib/java';
 import { useGlide } from '../lib/motion';
 import { Link, serverPath, useRouter, type ServerTab } from '../lib/router';
 import { useLive } from '../live/LiveProvider';
-import { GAME_UI, preloadServerTab, tabsOf } from '../games/ui';
+import { GAME_UI, loadsMods, preloadServerTab, tabsOf } from '../games/ui';
 import { GameTile } from '../games/GameTile';
 import { joinHostOf } from '../games/hosted';
 import { formatJoinAddress, useLanHost } from '../lib/lan';
@@ -34,6 +34,7 @@ const GROUP_OF: Record<ServerTab, Group> = {
   workshop: 'mods',
   ficsit: 'mods',
   thunderstore: 'mods',
+  'mod-settings': 'mods',
   crossplay: 'crossplay',
   backups: 'backups',
   config: 'settings',
@@ -90,9 +91,10 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
     players: t.server.tabs.players,
     mods: names.plural,
     store: names.store,
-    workshop: t.server.tabs.workshop,
+    workshop: ui.plainMods === true ? t.server.groups.mods : t.server.tabs.workshop,
     ficsit: t.server.tabs.ficsit,
     thunderstore: t.server.tabs.thunderstore,
+    'mod-settings': t.server.tabs['mod-settings'],
     crossplay: t.server.tabs.crossplay,
     backups: t.server.tabs.backups,
     config: t.server.tabs.config,
@@ -218,6 +220,11 @@ export function ServerPage({ id, tab }: { id: string; tab: ServerTab }): ReactNo
             ))}
           </ul>
         </nav>
+      ) : null}
+      {activeGroup === 'mods' && tab !== 'mod-settings' && ui.tabs['mod-settings'] !== undefined && loadsMods(server) ? (
+        <p className="hint">
+          {t.modSettings.pointer.before} <Link to={serverPath(server.id, 'mod-settings')}>{t.modSettings.pointer.link}</Link>.
+        </p>
       ) : null}
 
       <div role="region" aria-label={partLabel[tab]}>

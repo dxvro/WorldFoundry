@@ -22,7 +22,8 @@ export type SettingControl =
 interface SettingRowProps {
   // the key in the file
   name: string;
-  // absent for an entry that is not known: it is shown under its key
+  // absent for an entry that is not known: it is shown under its key. The label can also be the key itself, with a help
+  // text of its own, which may have several lines or be empty.
   text: { label: string; help: string } | undefined;
   control: SettingControl;
   value: string;
@@ -43,13 +44,14 @@ export function SettingRow({ name, text, control, value, dirty, notes, warning, 
   const { t } = useI18n();
   const [reveal, setReveal] = useState(false);
   const listId = useId();
+  const errorId = useId();
   const label = text?.label ?? name;
   const hint = (
     <>
-      {text === undefined ? null : <span className="block text-dim">{text.help}</span>}
+      {text === undefined || text.help === '' ? null : <span className="block whitespace-pre-line text-dim [overflow-wrap:anywhere]">{text.help}</span>}
       <span className="block [overflow-wrap:anywhere]">
-        {text === undefined ? null : <span className="num">{name}</span>}
-        {text === undefined ? null : ' · '}
+        {label === name ? null : <span className="num">{name}</span>}
+        {label === name ? null : ' · '}
         {notes.join(' · ')}
         {dirty ? <span className="chip chip-accent ml-2">{t.world.field.changed}</span> : null}
       </span>
@@ -62,9 +64,9 @@ export function SettingRow({ name, text, control, value, dirty, notes, warning, 
   if (control.kind === 'boolean') {
     return (
       <li className={cx('space-y-1', rowClass)} data-testid="property-row" data-key={name}>
-        <Toggle checked={control.checked} onChange={(checked) => onChange(String(checked))} label={label} description={hint} disabled={disabled} />
+        <Toggle checked={control.checked} onChange={(checked) => onChange(String(checked))} label={label} description={hint} describedBy={error === undefined ? undefined : errorId} disabled={disabled} />
         {error === undefined ? null : (
-          <p role="alert" className="text-sm text-bad">
+          <p id={errorId} role="alert" className="text-sm text-bad">
             {error}
           </p>
         )}
@@ -173,7 +175,7 @@ export function RemovedRow({ name, disabled = false, onUndo }: { name: string; d
   );
 }
 
-export function SettingsCategory({ title, description, children }: { title: string; description: string; children: ReactNode }): ReactNode {
+export function SettingsCategory({ title, description, children }: { title: string; description?: string; children: ReactNode }): ReactNode {
   return (
     <Section title={title} description={description}>
       <ul className="divide-y divide-line overflow-hidden well">{children}</ul>

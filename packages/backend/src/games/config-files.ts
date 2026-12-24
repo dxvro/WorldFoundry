@@ -38,7 +38,7 @@ export interface ConfigFilesOptions {
   guard: ServerRuntimeGuard;
 }
 
-type TextEncoding = 'utf8' | 'utf8-bom' | 'utf16le' | 'utf16be';
+type TextEncoding = 'utf8' | 'utf8-bom' | 'utf16le' | 'utf16be' | 'windows-1252';
 
 // Unreal writes an ini file as UTF-16 with a byte order mark as soon as it holds a character outside of ASCII
 function encodingOf(head: Buffer): TextEncoding {
@@ -54,7 +54,19 @@ const decode = (bytes: Buffer): string => {
   return new TextDecoder(encoding === 'utf16le' ? 'utf-16le' : encoding === 'utf16be' ? 'utf-16be' : 'utf-8').decode(bytes);
 };
 
-function encode(text: string, encoding: TextEncoding): Buffer {
+// The byte of each character of Windows-1252, asked from the decoder: it gives every byte a character of its own, also the
+// five that the encoding leaves undefined.
+const windows1252 = new Map(Array.from({ length: 256 }, (_, byte) => [new TextDecoder('windows-1252').decode(Uint8Array.of(byte)), byte]));
+
+// the first character Windows-1252 does not have
+export const notInWindows1252 = (text: string): string | null => {
+  for (const character of text) if (!windows1252.has(character)) return character;
+  return null;
+};
+
+// With 'windows-1252' the text must have no other characters (notInWindows1252)
+export function encodeConfig(text: string, encoding: TextEncoding): Buffer {
+  if (encoding === 'windows-1252') return Buffer.from(Array.from(text, (character) => windows1252.get(character) ?? 0x3f));
   if (encoding === 'utf8') return Buffer.from(text, 'utf8');
   if (encoding === 'utf8-bom') return Buffer.from(`\ufeff${text}`, 'utf8');
   const bytes = Buffer.from(`\ufeff${text}`, 'utf16le');
@@ -85,24 +97,31 @@ export interface ConfigText {
   encoding: TextEncoding;
 }
 
-// A settings file for the code that writes values of WorldFoundry into it; a missing one is empty. Bytes that are no
-// UTF-8 come from an old editor and are read as Windows-1252, but written as UTF-8: the games read a file without a byte
-// order mark as UTF-8, and the values of WorldFoundry must arrive.
-export async function readConfigText(root: string, file: string): Promise<ConfigText> {
-  const bytes = await readServerFile(root, file).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return Buffer.alloc(0);
-    throw error;
-  });
+// Bytes that are no UTF-8 come from an old editor, or a program that writes its own old encoding, and are read as
+// Windows-1252. `name`: for the message when it is no text
+export function decodeConfig(bytes: Buffer, name: string): ConfigText {
   const encoding = encodingOf(bytes);
   const content = encoding === 'utf8-bom' ? bytes.subarray(3) : bytes;
   const old = (encoding === 'utf8' || encoding === 'utf8-bom') && !isUtf8(content);
   const text = old ? new TextDecoder('windows-1252').decode(content) : decode(bytes);
   // UTF-16 without its mark, UTF-32 or no text at all
-  if (text.includes('\u0000')) throw unreadableConfig(path.basename(file), 'it is not saved as UTF-8 text');
-  return { text, encoding };
+  if (text.includes('\u0000')) throw unreadableConfig(name, 'it is not saved as UTF-8 text');
+  return { text, encoding: old && encoding === 'utf8' ? 'windows-1252' : encoding };
 }
 
-export const writeConfigText = (root: string, file: string, { text, encoding }: ConfigText): Promise<void> => writeServerFile(root, file, encode(text, encoding));
+// A settings file for the code that writes values of WorldFoundry into it; a missing one is empty. Windows-1252 is
+// written back as UTF-8: the games read a file without a byte order mark as UTF-8, and the values of WorldFoundry must
+// arrive.
+export async function readConfigText(root: string, file: string): Promise<ConfigText> {
+  const bytes = await readServerFile(root, file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return Buffer.alloc(0);
+    throw error;
+  });
+  const { text, encoding } = decodeConfig(bytes, path.basename(file));
+  return { text, encoding: encoding === 'windows-1252' ? 'utf8' : encoding };
+}
+
+export const writeConfigText = (root: string, file: string, { text, encoding }: ConfigText): Promise<void> => writeServerFile(root, file, encodeConfig(text, encoding));
 
 // UTF-8 without a byte order mark, for games that do not need the mark or would take it for a part of the first line (Java)
 export const writePlainConfigText = (root: string, file: string, text: string): Promise<void> => writeServerFile(root, file, text);
@@ -170,7 +189,7 @@ export class ConfigFilesService {
       const file = this.find(server, key);
       const adapter = this.options.games.forServer(server);
       // the size in the encoding of the file counts, so everything that is saved can be opened again
-      const bytes = encode(text, await existingEncoding(this.root(server, file), file.file));
+      const bytes = encodeConfig(text, await existingEncoding(this.root(server, file), file.file));
       if (bytes.length > MAX_CONFIG_BYTES) throw new AppError(413, 'CONFIG_FILE_TOO_LARGE', 'The text is too large.');
       const others = await this.options.db.select().from(servers);
       const columns = (await adapter.checkConfig?.(server, file, text, others)) ?? {};

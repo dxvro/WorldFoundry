@@ -1,5 +1,6 @@
 import type { CommandWrap } from '../process/sandbox.js';
 import type { BackupLayout } from '../backups/world.js';
+import type { ModConfigFormat } from '../contract.js';
 import type { Server } from '../db/schema.js';
 import type { AppError } from '../http/errors.js';
 import type { Msg, Text } from '../messages.js';
@@ -248,6 +249,8 @@ export interface GameAdapter {
 
   // Settings files the interface offers as text; none for Minecraft, which has its own editors
   configFiles?(server: Server, dir: string): ConfigFile[];
+  // Where the mods of this server keep their settings files (games/mod-configs.ts); absent: the game has no such files
+  modConfigs?(server: Server, dir: string): Promise<ModConfigSource[]>;
   // Where the game writes log files and crash reports; absent: only the installation log is offered
   logSources?(server: Server, dir: string): LogSource[];
   // Checks a new text of a file before it is written; returns columns of the server row that change with it
@@ -280,6 +283,32 @@ export interface ConfigFile {
   // relative to the server folder, for display
   display: string;
   format: 'ini' | 'lua' | 'json' | 'text';
+}
+
+// A folder with settings files of mods. The same rule finds the files and decides which paths a request may name.
+export interface ModConfigSource {
+  // relative to the server folder, with "/" on every system
+  folder: string;
+  // only these files directly in the folder, whether or not a mod is installed; absent: every settings file in it
+  files?: readonly string[];
+  // how many folders may lie between `folder` and a file: at least (default 0) and at most (default 0)
+  minDepth?: number;
+  maxDepth?: number;
+  // names of files that are no settings
+  skip?: RegExp;
+  // where an ending means another format than usual (mod-configs.ts)
+  formats?: Readonly<Record<string, ModConfigFormat>>;
+  // the sections that belong to the game (ModConfigFile.gameSections)
+  gameSections?: readonly string[];
+  // The mod a file belongs to; `parts` is its path inside `folder`. Absent: it cannot be told
+  modOf?(parts: readonly string[], help: ModConfigHelp): string | null | Promise<string | null>;
+}
+
+export interface ModConfigHelp {
+  // the first lines of the file
+  head(): Promise<string>;
+  // the name of the installed mod (table `mods`) that a file or folder of this name belongs to
+  installed(name: string): string | null;
 }
 
 export interface PlayerAction {

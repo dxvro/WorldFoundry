@@ -12,7 +12,7 @@ export const server = {
     body: 'This server does not exist (any more). It may have been deleted.',
   },
   back: 'Overview',
-  tabs: { overview: 'Overview', console: 'Console', config: 'General', files: 'Settings files', workshop: 'Steam Workshop', ficsit: 'ficsit.app', thunderstore: 'Thunderstore', world: 'World settings', players: 'Players', crossplay: 'Crossplay', backups: 'Backups' },
+  tabs: { overview: 'Overview', console: 'Console', config: 'General', files: 'Settings files', workshop: 'Steam Workshop', ficsit: 'ficsit.app', thunderstore: 'Thunderstore', 'mod-settings': 'Mod settings', world: 'World settings', players: 'Players', crossplay: 'Crossplay', backups: 'Backups' },
   // the areas of a server; mods and settings have parts of their own
   groups: { overview: 'Overview', console: 'Console', players: 'Players', mods: 'Mods', crossplay: 'Crossplay', backups: 'World & backups', settings: 'Settings' },
   partsLabel: (area: string) => `Parts of ${area}`,
