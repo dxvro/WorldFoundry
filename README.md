@@ -8,11 +8,11 @@ WorldFoundry runs dedicated game servers on one of your own computers and is ope
 
 - **Minecraft** works and runs real servers.
 - **Project Zomboid** has run against a real server with real player data.
-- **ARK: Survival Ascended** runs a real server on Linux (the Windows server through GE-Proton), but has not gone through the [full checklist](docs/REAL-SERVER-TESTS.md) yet.
+- **Satisfactory**, **Valheim** and **ARK: Survival Ascended** (on Linux the Windows server through GE-Proton) work and run real servers. They have not gone through every step of the [checklist](docs/REAL-SERVER-TESTS.md) yet.
 - **Terraria with tModLoader** has been installed and started for real on Linux, with a mod from the Workshop, but without players.
-- **All other games** (Satisfactory, ARK: Survival Evolved, Valheim, 7 Days to Die, Palworld, V Rising, Astroneer, and Terraria without tModLoader) are tested only against simulated servers in the test suite, **not yet against the real game servers**.
+- **All other games** (ARK: Survival Evolved, 7 Days to Die, Palworld, V Rising, Astroneer, and Terraria without tModLoader) are tested only against simulated servers in the test suite, **not yet against the real game servers**.
 
-Every game except Minecraft and Project Zomboid is marked **Experimental** in the interface, which asks for a confirmation before such a server is created. Please report what does not work in the [issue tracker](https://github.com/dxvro/WorldFoundry/issues).
+The games of the last two points are marked **Experimental** in the interface, which asks for a confirmation before such a server is created. Please report what does not work in the [issue tracker](https://github.com/dxvro/WorldFoundry/issues).
 
 ## New in 0.18
 
@@ -27,10 +27,10 @@ All versions and their changes are on the [Releases page](https://github.com/dxv
 | --- | --- | --- | --- |
 | Minecraft: Java Edition | Works | Downloaded from the official source of the loader (Vanilla, Fabric, Paper, NeoForge, Forge) | Modrinth; CurseForge (needs your own free API key) |
 | Project Zomboid | Works: install, start, stop, console, settings files, backups (also while running). Runs a real server (build 42) | SteamCMD, anonymous login | Steam Workshop (ids, mod ids, maps in order) |
-| Satisfactory | Early: install, start, clean stop (Linux), readiness through the server API, settings files, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | ficsit.app (server builds, mod loader, dependencies) |
+| Satisfactory | Works: install, start, clean stop (Linux), readiness through the server API, player password, settings files, backups (also while running). Runs a real server | SteamCMD, anonymous login | ficsit.app (server builds, mod loader, dependencies) |
 | ARK: Survival Evolved | Early: install, start, RCON console, players with kick/ban, clean stop with SaveWorld, settings files, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Steam Workshop (ActiveMods, downloaded by the server) |
-| ARK: Survival Ascended | New: install (Windows files; on Linux through GE-Proton), RCON console, players with kick/ban, clean stop, settings files, backups (also while running). Runs a real server on Linux; full test still open | SteamCMD, anonymous login | CurseForge project ids (downloaded by the server) |
-| Valheim | New: install, start, clean stop (SIGINT), world, password and visibility as settings, admin lists, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Thunderstore: mods with dependencies and the BepInEx loader |
+| ARK: Survival Ascended | Works: install (Windows files; on Linux through GE-Proton), RCON console, players with kick/ban, clean stop, settings files, backups (also while running). Runs a real server on Linux | SteamCMD, anonymous login | CurseForge project ids (downloaded by the server) |
+| Valheim | Works: install, start, clean stop (SIGINT), world, password and visibility as settings, admin lists, backups (also while running). Runs a real server | SteamCMD, anonymous login | Thunderstore: mods with dependencies and the BepInEx loader |
 | 7 Days to Die | New: install, telnet console, players with kick/ban, clean stop, serverconfig.xml, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Own mods (Mods folder) |
 | Palworld | New: install, REST API for readiness, players, kick/ban and clean stop, PalWorldSettings.ini, backups (also while running). Not yet tested against a real server | SteamCMD, anonymous login | Own mods (.pak) |
 | Terraria | New: install, console, players, clean stop with exit, serverconfig.txt, backups (also while running), tModLoader as the server program. Started for real only with tModLoader on Linux, without players | Download from terraria.org; tModLoader from GitHub, its .NET runtime from Microsoft | Steam Workshop (tModLoader): by link, with the mods they need |
@@ -135,7 +135,7 @@ Some pages were written for the Minecraft part first and are still being extende
 - [docs/CONFIGURATION.md](docs/CONFIGURATION.md): environment variables, network access, password, security
 - [docs/API.md](docs/API.md): HTTP API, backups, world import and export, WebSockets
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): running from source, tests and building packages
-- [docs/REAL-SERVER-TESTS.md](docs/REAL-SERVER-TESTS.md): the checklist a game goes through before it loses the Experimental mark
+- [docs/REAL-SERVER-TESTS.md](docs/REAL-SERVER-TESTS.md): the checklist for testing a game against its real server, and the results so far
 - [docs/INSTALL.md](docs/INSTALL.md) and [docs/UPDATES.md](docs/UPDATES.md): the installation packages and self-update
 
 ## Adding a game

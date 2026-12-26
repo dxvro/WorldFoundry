@@ -6,7 +6,7 @@ Thank you for helping. WorldFoundry is a free, volunteer project under the GPL-3
 
 ## Ways to help
 
-- **Test a game against a real server.** Most games are only tested against simulated servers so far (see the status in the [README](README.md)). A report like "Valheim 0.220 on Ubuntu 24.04: install and start work, the player count stays 0" is very valuable.
+- **Test a game against a real server.** Several games are only tested against simulated servers so far (see the status in the [README](README.md)). A report like "Valheim 0.220 on Ubuntu 24.04: install and start work, the player count stays 0" is very valuable.
 - **Report bugs** with the [bug report form](https://github.com/dxvro/WorldFoundry/issues/new/choose).
 - **Suggest a game or a feature** with the matching form.
 - **Send a pull request** for a fix, a test, documentation or a new game adapter.

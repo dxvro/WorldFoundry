@@ -1,6 +1,6 @@
 # Testing against real game servers
 
-The test suite runs every game against a simulated server. A game is only marked as tested (`tested: true` in `packages/backend/src/games/registry.ts`, no "Experimental" mark in the interface) once a release has gone through this list against the real dedicated server. Record the result per game at the end of this file.
+The test suite runs every game against a simulated server. A game is only marked as tested (`tested: true` in `packages/backend/src/games/registry.ts`, no "Experimental" mark in the interface) once a release has run it against the real dedicated server and it works there: by going through this list, or because the maintainer runs such a server and confirms it. Record the result per game at the end of this file.
 
 ## Machine
 
@@ -68,10 +68,10 @@ Anything that fails goes into the issue tracker with the console lines and the i
 | --- | --- | --- | --- |
 | Minecraft | 0.5.0, Fabric 0.20.1, Minecraft 26.3 | 2026-12-08 | Passed steps 1–14. Two fixes found on the way: rebuildable LOD caches (`lss-lod`, `vss-lod`) are left out of backups, and player data rewritten during a running backup no longer breaks it. A modded 18 GB world with one player: 1.7 GB RAM; running backup 10.2 GB, 6 minutes with saving paused. |
 | Project Zomboid | | | |
-| Satisfactory | | | |
+| Satisfactory | not noted | 2026-12-26 | Works on a real server, confirmed by the maintainer. The single steps were not recorded. |
 | ARK: Survival Evolved | | | |
-| ARK: Survival Ascended | 0.15.0, Linux through GE-Proton | 2026-12-23 | Not passed yet, only partly tried: the server was installed, started and ran for about a day. The steps have not been gone through. |
-| Valheim | | | |
+| ARK: Survival Ascended | 0.15.0 to 0.18.0, Linux through GE-Proton | 2026-12-26 | Works on a real server, confirmed by the maintainer. The single steps were not recorded. |
+| Valheim | 0.18.0, Linux | 2026-12-26 | Works on a real server, confirmed by the maintainer. The single steps were not recorded. |
 | 7 Days to Die | | | |
 | Palworld | | | |
 | Terraria | | | |

@@ -134,7 +134,7 @@ export const gamesFixture = (): Record<string, unknown> => ({
       ],
     }),
     game('zomboid', 'Project Zomboid', 'available', 'Not an official Project Zomboid product. Not approved by or associated with The Indie Stone.'),
-    game('satisfactory', 'Satisfactory', 'available', 'Not an official Satisfactory product. Not approved by or associated with Coffee Stain Studios or Coffee Stain Publishing.', { tested: false }),
+    game('satisfactory', 'Satisfactory', 'available', 'Not an official Satisfactory product. Not approved by or associated with Coffee Stain Studios or Coffee Stain Publishing.'),
     game('ark', 'ARK: Survival Evolved', 'planned', 'Not an official ARK product. Not approved by or associated with Studio Wildcard or Snail Games.', { tested: false }),
   ],
 });

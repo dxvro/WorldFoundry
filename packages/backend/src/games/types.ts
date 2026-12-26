@@ -42,8 +42,8 @@ export interface GameDefinition {
   id: GameId;
   name: string;
   availability: GameAvailability;
-  // true once a release has run the game against its real dedicated server (install, start, players, clean stop,
-  // backup and restore); false: built and tested only against a simulated server, so the interface asks first
+  // true once a release has run the game against its real dedicated server and it works there (docs/REAL-SERVER-TESTS.md
+  // says how far each one was checked); false: built and tested only against a simulated server, so the interface asks first
   tested: boolean;
   // the optional parts of the server API this game has
   features: GameFeature[];

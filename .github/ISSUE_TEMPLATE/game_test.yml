@@ -4,7 +4,7 @@ labels: [game-test]
 body:
   - type: markdown
     attributes:
-      value: Most games are only tested against simulated servers so far. Reports from real servers help a lot, also when everything works.
+      value: Several games are only tested against simulated servers so far. Reports from real servers help a lot, also when everything works.
   - type: dropdown
     id: game
     attributes:

@@ -48,6 +48,10 @@ describe('game registry', () => {
     }
   });
 
+  it('asks for a confirmation only for games that have not run on a real server yet', () => {
+    expect(GAMES.filter((game) => game.tested).map((game) => game.id).sort()).toEqual(['asa', 'minecraft', 'satisfactory', 'valheim', 'zomboid']);
+  });
+
   it('recognises game ids', () => {
     expect(isGameId('zomboid')).toBe(true);
     expect(isGameId('tetris')).toBe(false);
